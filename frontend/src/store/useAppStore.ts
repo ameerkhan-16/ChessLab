@@ -1,0 +1,455 @@
+import { create } from "zustand";
+import { apiRequest, setAuthToken } from "../lib/api";
+import { isOfflineStandaloneMode, setOfflineStandaloneMode } from "../lib/offlineStorage";
+import { getAppTheme } from "../lib/themes";
+import { createInitialTree, STANDARD_FEN } from "../lib/variationTree";
+import {
+  AppThemeId,
+  Collection,
+  EngineEvalResult,
+  EngineSettings,
+  GameDetail,
+  GameReview,
+  GameSummary,
+  SavedVariation,
+  User,
+  VariationNode,
+} from "../types/chess";
+
+export type AppTab =
+  | "analysis"
+  | "library"
+  | "play"
+  | "explorer"
+  | "analytics"
+  | "training"
+  | "tools";
+
+export interface ToastItem {
+  id: string;
+  type: "info" | "success" | "error";
+  message: string;
+}
+
+export interface RegisterPayload {
+  email?: string;
+  phone?: string;
+  username: string;
+  password: string;
+  confirm_password: string;
+}
+
+export interface RegisterResult {
+  verificationRequired: boolean;
+  devVerificationCode?: string | null;
+  deliveryMode?: string | null;
+  contact: string;
+}
+
+interface AppState {
+  user: User | null;
+  authChecked: boolean;
+  pendingVerification: {
+    contact: string;
+    devCode?: string | null;
+    deliveryMode?: string | null;
+  } | null;
+
+  activeTab: AppTab;
+  theme: "dark" | "light";
+  appThemeId: AppThemeId;
+  boardThemeId: string;
+  pieceThemeId: string;
+
+  collections: Collection[];
+  games: GameSummary[];
+  activeGame: GameDetail | null;
+  activeReview: GameReview | null;
+  variationTree: VariationNode;
+  activeNodeId: string;
+  savedVariations: SavedVariation[];
+  boardOrientation: "white" | "black";
+
+  engineSettings: EngineSettings;
+  liveEval: EngineEvalResult | null;
+  engineAnalyzing: boolean;
+  reviewProgress: { running: boolean; done: number; total: number };
+
+  toasts: ToastItem[];
+  pushToast: (message: string, type?: "info" | "success" | "error") => void;
+  dismissToast: (id: string) => void;
+
+  setActiveTab: (tab: AppTab) => void;
+  setTheme: (theme: "dark" | "light") => void;
+  setAppThemeId: (id: AppThemeId) => void;
+  setBoardThemeId: (id: string) => void;
+  setPieceThemeId: (id: string) => void;
+  setBoardOrientation: (o: "white" | "black") => void;
+  setEngineSettings: (patch: Partial<EngineSettings>) => void;
+  setLiveEval: (ev: EngineEvalResult | null) => void;
+  setEngineAnalyzing: (v: boolean) => void;
+  setReviewProgress: (p: { running: boolean; done: number; total: number }) => void;
+  setVariationTree: (tree: VariationNode) => void;
+  setActiveNodeId: (id: string) => void;
+
+  bootstrapAuth: () => Promise<void>;
+  enterOfflineMode: () => Promise<void>;
+  login: (emailOrUsername: string, password: string) => Promise<void>;
+  register: (payload: RegisterPayload) => Promise<RegisterResult>;
+  verifyAccount: (contactOrUsername: string, code: string) => Promise<void>;
+  clearPendingVerification: () => void;
+  logout: () => void;
+
+  fetchCollections: () => Promise<void>;
+  fetchGames: (params?: Record<string, string>) => Promise<void>;
+  selectGame: (gameId: string) => Promise<void>;
+  refreshActiveReview: (gameId: string) => Promise<void>;
+  refreshSavedVariations: (gameId: string) => Promise<void>;
+  setActiveReview: (rev: GameReview | null) => void;
+}
+
+const DEFAULT_TREE = createInitialTree(STANDARD_FEN, []);
+
+function applyDomTheme(theme: "dark" | "light", appThemeId: AppThemeId) {
+  const root = document.documentElement;
+  root.setAttribute("data-app-theme", appThemeId);
+  if (theme === "light") {
+    root.classList.remove("dark");
+    root.classList.add("light");
+  } else {
+    root.classList.remove("light");
+    root.classList.add("dark");
+  }
+}
+
+if (!localStorage.getItem("chesslab_v3_theme_init")) {
+  localStorage.setItem("chesslab_app_theme", "daylight");
+  localStorage.setItem("chesslab_theme", "light");
+  localStorage.setItem("chesslab_board_theme", "walnut");
+  localStorage.setItem("chesslab_v3_theme_init", "1");
+}
+
+const INITIAL_APP_THEME =
+  (localStorage.getItem("chesslab_app_theme") as AppThemeId) || "daylight";
+const INITIAL_MODE =
+  (localStorage.getItem("chesslab_theme") as "dark" | "light") ||
+  getAppTheme(INITIAL_APP_THEME).mode;
+
+export const useAppStore = create<AppState>((set, get) => ({
+  user: null,
+  authChecked: false,
+  pendingVerification: null,
+  activeTab: "analysis",
+  theme: INITIAL_MODE,
+  appThemeId: INITIAL_APP_THEME,
+  boardThemeId: localStorage.getItem("chesslab_board_theme") || "walnut",
+  pieceThemeId: localStorage.getItem("chesslab_piece_theme") || "standard",
+
+  collections: [],
+  games: [],
+  activeGame: null,
+  activeReview: null,
+  variationTree: DEFAULT_TREE,
+  activeNodeId: "root",
+  savedVariations: [],
+  boardOrientation: "white",
+
+  engineSettings: {
+    engineId: (localStorage.getItem("chesslab_engine_id") as any) || "stockfish-19-lite",
+    profile: (localStorage.getItem("chesslab_engine_profile") as any) || "balanced",
+    depth: Number(localStorage.getItem("chesslab_engine_depth")) || 18,
+    highDepthUnlocked: true,
+    movetimeMs: 0,
+    multiPv: 3,
+    useMultiThread: false,
+    autoAnalyze: true,
+  },
+  liveEval: null,
+  engineAnalyzing: false,
+  reviewProgress: { running: false, done: 0, total: 0 },
+
+  toasts: [],
+  pushToast: (message, type = "info") => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    set((s) => ({ toasts: [...s.toasts, { id, type, message }] }));
+    window.setTimeout(() => {
+      get().dismissToast(id);
+    }, 4500);
+  },
+  dismissToast: (id) =>
+    set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+
+  setActiveTab: (activeTab) => set({ activeTab }),
+  setTheme: (theme) => {
+    const currentApp = getAppTheme(get().appThemeId);
+    const nextAppThemeId: AppThemeId =
+      currentApp.mode === theme
+        ? get().appThemeId
+        : theme === "light"
+        ? "daylight"
+        : "midnight";
+    localStorage.setItem("chesslab_theme", theme);
+    localStorage.setItem("chesslab_app_theme", nextAppThemeId);
+    applyDomTheme(theme, nextAppThemeId);
+    set({ theme, appThemeId: nextAppThemeId });
+    if (get().user) {
+      apiRequest("/api/auth/preferences", {
+        method: "PATCH",
+        body: JSON.stringify({ preferences: { theme, app_theme: nextAppThemeId } }),
+      }).catch(() => {});
+    }
+  },
+  setAppThemeId: (appThemeId) => {
+    const info = getAppTheme(appThemeId);
+    localStorage.setItem("chesslab_app_theme", appThemeId);
+    localStorage.setItem("chesslab_theme", info.mode);
+    applyDomTheme(info.mode, appThemeId);
+    set({ appThemeId, theme: info.mode });
+    if (get().user) {
+      apiRequest("/api/auth/preferences", {
+        method: "PATCH",
+        body: JSON.stringify({ preferences: { theme: info.mode, app_theme: appThemeId } }),
+      }).catch(() => {});
+    }
+  },
+  setBoardThemeId: (boardThemeId) => {
+    localStorage.setItem("chesslab_board_theme", boardThemeId);
+    set({ boardThemeId });
+    if (get().user) {
+      apiRequest("/api/auth/preferences", {
+        method: "PATCH",
+        body: JSON.stringify({ preferences: { board_theme: boardThemeId } }),
+      }).catch(() => {});
+    }
+  },
+  setPieceThemeId: (pieceThemeId) => {
+    localStorage.setItem("chesslab_piece_theme", pieceThemeId);
+    set({ pieceThemeId });
+    if (get().user) {
+      apiRequest("/api/auth/preferences", {
+        method: "PATCH",
+        body: JSON.stringify({ preferences: { piece_theme: pieceThemeId } }),
+      }).catch(() => {});
+    }
+  },
+  setBoardOrientation: (boardOrientation) => set({ boardOrientation }),
+  setEngineSettings: (patch) =>
+    set((s) => {
+      const next = { ...s.engineSettings, ...patch };
+      if (patch.engineId) localStorage.setItem("chesslab_engine_id", patch.engineId);
+      if (patch.profile) localStorage.setItem("chesslab_engine_profile", patch.profile);
+      if (patch.depth !== undefined) localStorage.setItem("chesslab_engine_depth", String(patch.depth));
+      return { engineSettings: next };
+    }),
+  setLiveEval: (liveEval) => set({ liveEval }),
+  setEngineAnalyzing: (engineAnalyzing) => set({ engineAnalyzing }),
+  setReviewProgress: (reviewProgress) => set({ reviewProgress }),
+  setVariationTree: (variationTree) => set({ variationTree }),
+  setActiveNodeId: (activeNodeId) => set({ activeNodeId }),
+  setActiveReview: (activeReview) => set({ activeReview }),
+
+  bootstrapAuth: async () => {
+    applyDomTheme(get().theme, get().appThemeId);
+    if (isOfflineStandaloneMode()) {
+      setAuthToken("offline-local-token");
+      try {
+        const user = await apiRequest<User>("/api/auth/me");
+        const localAppTheme = localStorage.getItem("chesslab_app_theme") as AppThemeId | null;
+        const localTheme = localStorage.getItem("chesslab_theme") as "dark" | "light" | null;
+        const prefAppTheme =
+          localAppTheme || (user.preferences?.app_theme as AppThemeId) || "daylight";
+        const prefTheme = localTheme || user.preferences?.theme || getAppTheme(prefAppTheme).mode;
+        applyDomTheme(prefTheme, prefAppTheme);
+        set({
+          user,
+          authChecked: true,
+          theme: prefTheme,
+          appThemeId: prefAppTheme,
+        });
+        await Promise.all([get().fetchCollections(), get().fetchGames()]);
+        return;
+      } catch {
+        set({ authChecked: true });
+        return;
+      }
+    }
+    const token = localStorage.getItem("chesslab_token");
+    if (!token) {
+      set({ authChecked: true });
+      return;
+    }
+    setAuthToken(token);
+    try {
+      const user = await apiRequest<User>("/api/auth/me");
+      const localAppTheme = localStorage.getItem("chesslab_app_theme") as AppThemeId | null;
+      const localTheme = localStorage.getItem("chesslab_theme") as "dark" | "light" | null;
+      const prefAppTheme =
+        localAppTheme || (user.preferences?.app_theme as AppThemeId) || "daylight";
+      const prefTheme = localTheme || user.preferences?.theme || getAppTheme(prefAppTheme).mode;
+      applyDomTheme(prefTheme, prefAppTheme);
+      set({
+        user,
+        authChecked: true,
+        theme: prefTheme,
+        appThemeId: prefAppTheme,
+        boardThemeId: localStorage.getItem("chesslab_board_theme") || user.preferences?.board_theme || get().boardThemeId,
+        pieceThemeId: localStorage.getItem("chesslab_piece_theme") || user.preferences?.piece_theme || get().pieceThemeId,
+      });
+      await Promise.all([get().fetchCollections(), get().fetchGames()]);
+    } catch {
+      setAuthToken(null);
+      set({ user: null, authChecked: true });
+    }
+  },
+
+  enterOfflineMode: async () => {
+    setOfflineStandaloneMode(true);
+    setAuthToken("offline-local-token");
+    const user = await apiRequest<User>("/api/auth/me");
+    set({ user, authChecked: true, pendingVerification: null });
+    await Promise.all([get().fetchCollections(), get().fetchGames()]);
+    get().pushToast("Entered Offline Standalone Mode", "success");
+  },
+
+  login: async (emailOrUsername, password) => {
+    setOfflineStandaloneMode(false);
+    const res = await apiRequest<{
+      access_token: string;
+      user: User;
+      verification_required?: boolean;
+    }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email_or_username: emailOrUsername, password }),
+    });
+    setAuthToken(res.access_token);
+    set({ user: res.user, authChecked: true, pendingVerification: null });
+    await Promise.all([get().fetchCollections(), get().fetchGames()]);
+    get().pushToast(`Welcome back, ${res.user.username}!`, "success");
+  },
+
+  register: async (payload) => {
+    const res = await apiRequest<{
+      access_token: string;
+      user: User;
+      verification_required?: boolean;
+      delivery_mode?: string | null;
+      dev_verification_code?: string | null;
+    }>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    setAuthToken(res.access_token);
+    const contact = payload.email || payload.phone || payload.username;
+    if (res.verification_required) {
+      set({
+        pendingVerification: {
+          contact,
+          devCode: res.dev_verification_code,
+          deliveryMode: res.delivery_mode,
+        },
+        authChecked: true,
+      });
+      return {
+        verificationRequired: true,
+        devVerificationCode: res.dev_verification_code,
+        deliveryMode: res.delivery_mode,
+        contact,
+      };
+    }
+    set({ user: res.user, authChecked: true });
+    await Promise.all([get().fetchCollections(), get().fetchGames()]);
+    get().pushToast(`Account created for ${res.user.username}!`, "success");
+    return { verificationRequired: false, contact };
+  },
+
+  verifyAccount: async (contactOrUsername, code) => {
+    const res = await apiRequest<{ verified: boolean; access_token: string; user: User }>(
+      "/api/auth/verify",
+      {
+        method: "POST",
+        body: JSON.stringify({ contact_or_username: contactOrUsername, code }),
+      }
+    );
+    setAuthToken(res.access_token);
+    set({ user: res.user, authChecked: true, pendingVerification: null });
+    await Promise.all([get().fetchCollections(), get().fetchGames()]);
+    get().pushToast(`Account verified! Welcome, ${res.user.username}!`, "success");
+  },
+
+  clearPendingVerification: () => set({ pendingVerification: null }),
+
+  logout: () => {
+    setOfflineStandaloneMode(false);
+    setAuthToken(null);
+    set({
+      user: null,
+      pendingVerification: null,
+      collections: [],
+      games: [],
+      activeGame: null,
+      activeReview: null,
+      variationTree: createInitialTree(STANDARD_FEN, []),
+      activeNodeId: "root",
+      savedVariations: [],
+    });
+  },
+
+  fetchCollections: async () => {
+    const collections = await apiRequest<Collection[]>("/api/collections");
+    set({ collections });
+  },
+
+  fetchGames: async (params) => {
+    const merged = { limit: "2000", ...(params || {}) };
+    const qs = `?${new URLSearchParams(merged).toString()}`;
+    const games = await apiRequest<GameSummary[]>(`/api/games${qs}`);
+    set({ games });
+    const currentActive = get().activeGame;
+    if (!currentActive && games.length > 0) {
+      await get().selectGame(games[0].id);
+    } else if (currentActive) {
+      await get().refreshActiveReview(currentActive.id);
+    }
+  },
+
+  selectGame: async (gameId: string) => {
+    const game = await apiRequest<GameDetail>(`/api/games/${gameId}`);
+    const tree = createInitialTree(game.initial_fen, game.moves_json);
+    const firstNode = tree.children[0]?.id || "root";
+    const orientation = game.user_color === "black" ? "black" : "white";
+
+    set({
+      activeGame: game,
+      variationTree: tree,
+      activeNodeId: firstNode,
+      boardOrientation: orientation,
+      activeReview: null,
+      savedVariations: [],
+    });
+
+    await Promise.all([
+      get().refreshActiveReview(gameId),
+      get().refreshSavedVariations(gameId),
+    ]);
+  },
+
+  refreshActiveReview: async (gameId: string) => {
+    try {
+      const res = await apiRequest<{ exists: boolean; review: GameReview | null }>(
+        `/api/reviews/${gameId}`
+      );
+      set({ activeReview: res.exists ? res.review : null });
+    } catch {
+      set({ activeReview: null });
+    }
+  },
+
+  refreshSavedVariations: async (gameId: string) => {
+    try {
+      const vars = await apiRequest<SavedVariation[]>(`/api/variations/${gameId}`);
+      set({ savedVariations: vars });
+    } catch {
+      set({ savedVariations: [] });
+    }
+  },
+}));

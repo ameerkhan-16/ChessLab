@@ -1,0 +1,1573 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Chess } from "chess.js";
+import { Arrow } from "react-chessboard";
+import {
+  Brain,
+  Calendar,
+  CheckCircle2,
+  Flame,
+  Grid2x2Check,
+  Lightbulb,
+  Radio,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Target,
+  Trophy,
+} from "lucide-react";
+import { apiRequest } from "../lib/api";
+import { explainMoveLocally } from "../lib/offlineCoach";
+import { StockfishEngineClient } from "../lib/stockfishWorker";
+import { useResponsiveBoardSize } from "../lib/useResponsiveBoardSize";
+import { useAppStore } from "../store/useAppStore";
+import { TrainingPuzzle } from "../types/chess";
+import { AnalysisBoard } from "./AnalysisBoard";
+import { EvalBar } from "./EvalBar";
+import { OfflineCoachBubble } from "./OfflineCoachBubble";
+
+type TrainingMode =
+  | "daily"
+  | "general"
+  | "patterns"
+  | "personal"
+  | "guess_move"
+  | "live";
+
+const DIFFICULTY_OPTIONS = [
+  { id: "all", label: "All Difficulties" },
+  { id: "beginner", label: "Beginner (< 1100)" },
+  { id: "intermediate", label: "Intermediate (1100–1499)" },
+  { id: "advanced", label: "Advanced (1500–1899)" },
+  { id: "hard", label: "Hard (1900–2199)" },
+  { id: "master", label: "Master (2200+)" },
+] as const;
+
+const MODE_THEME_OPTIONS = [
+  { id: "all", label: "All Modes & Themes" },
+  { id: "mate:2_plus", label: "Find the Mate (2+ Moves)" },
+  { id: "mate:1", label: "Mate in 1" },
+  { id: "mate:2", label: "Mate in 2" },
+  { id: "mate:3", label: "Mate in 3" },
+  { id: "mate:4", label: "Mate in 4" },
+  { id: "mate:5_plus", label: "Mate in 5+" },
+  { id: "theme:fork", label: "Fork" },
+  { id: "theme:pin", label: "Pin" },
+  { id: "theme:skewer", label: "Skewer" },
+  { id: "theme:discovered_attack", label: "Discovered Attack" },
+  { id: "theme:back_rank", label: "Back Rank" },
+  { id: "theme:deflection", label: "Deflection" },
+  { id: "theme:hanging_piece", label: "Hanging Piece" },
+  { id: "theme:promotion", label: "Promotion" },
+  { id: "theme:endgame", label: "Endgame" },
+  { id: "theme:sacrifice", label: "Sacrifice" },
+] as const;
+
+function getPuzzleLine(puzzle: any): string[] {
+  if (!puzzle) return [];
+  if (Array.isArray(puzzle.solution_line_uci) && puzzle.solution_line_uci.length > 0) {
+    return puzzle.solution_line_uci;
+  }
+  if (Array.isArray(puzzle.pv_uci) && puzzle.pv_uci.length > 0) {
+    return puzzle.pv_uci;
+  }
+  return puzzle.best_move_uci ? [puzzle.best_move_uci] : [];
+}
+
+function formatWrongMoveCoachNote(fenBefore: string, moveUci: string, moveSan: string, theme?: string): string {
+  const local = explainMoveLocally({ fenBefore, moveUci, moveSan });
+  const chessAfter = new Chess(fenBefore);
+  let detail = "";
+  try {
+    const mv = chessAfter.move({
+      from: moveUci.slice(0, 2),
+      to: moveUci.slice(2, 4),
+      promotion: moveUci[4] || undefined,
+    });
+    if (mv) {
+      if (chessAfter.inCheck()) {
+        detail = `${moveSan} gives check, but the opponent can escape or capture safely without losing decisively.`;
+      } else if (local.tags.includes("undefended_landing")) {
+        detail = `${moveSan} places the piece on an undefended square where it misses the tactic.`;
+      } else {
+        detail = `${moveSan} does not force the ${(theme || "tactical").replace(/_/g, " ")} win — check for a more forcing check, capture, or double attack.`;
+      }
+    }
+  } catch {
+    detail = `${moveSan} misses the tactical motif.`;
+  }
+  return `${detail} Try another move on the board!`;
+}
+
+export const TrainingView: React.FC = () => {
+  const { games, boardThemeId, pieceThemeId, engineSettings, pushToast } = useAppStore();
+  const boardSize = useResponsiveBoardSize(460, 285);
+
+  const [mode, setMode] = useState<TrainingMode>("daily");
+  const [puzzleMeta, setPuzzleMeta] = useState<any>(null);
+
+  // Personal SM-2 Puzzles
+  const [puzzles, setPuzzles] = useState<TrainingPuzzle[]>([]);
+  const [stats, setStats] = useState<any>(null);
+  const [themeFilter, setThemeFilter] = useState("all");
+  const [dueOnly, setDueOnly] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [feedback, setFeedback] = useState<{ solved: boolean; text: string } | null>(null);
+  const [hintArrows, setHintArrows] = useState<Arrow[]>([]);
+  const [aiExplain, setAiExplain] = useState<string | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [practiceVsSf, setPracticeVsSf] = useState(false);
+  const [practiceFen, setPracticeFen] = useState<string | null>(null);
+  const [personalSolvedFen, setPersonalSolvedFen] = useState<string | null>(null);
+  const [personalSolved, setPersonalSolved] = useState(false);
+  const startTimeRef = useRef<number>(Date.now());
+
+  // Daily Puzzle
+  const [dailyPuzzle, setDailyPuzzle] = useState<any>(null);
+  const [dailyFen, setDailyFen] = useState<string | null>(null);
+  const [dailySolved, setDailySolved] = useState(false);
+  const [dailyStepIdx, setDailyStepIdx] = useState(0);
+  const [dailyLastUci, setDailyLastUci] = useState<string | null>(null);
+  const [dailyBusy, setDailyBusy] = useState(false);
+  const [dailyFeedback, setDailyFeedback] = useState<{ solved: boolean; headline?: string; text: string } | null>(null);
+  const [dailyArrows, setDailyArrows] = useState<Arrow[]>([]);
+
+  // Simplified Tactical Puzzles (2 clean controls: Difficulty + Mode/Theme)
+  const [generalPuzzles, setGeneralPuzzles] = useState<any[]>([]);
+  const [genIdx, setGenIdx] = useState(0);
+  const [genTier, setGenTier] = useState<string>("all");
+  const [genModeTheme, setGenModeTheme] = useState<string>("all");
+  const [genFen, setGenFen] = useState<string | null>(null);
+  const [genSolved, setGenSolved] = useState(false);
+  const [genStepIdx, setGenStepIdx] = useState(0);
+  const [genLastUci, setGenLastUci] = useState<string | null>(null);
+  const [genBusy, setGenBusy] = useState(false);
+  const [genFeedback, setGenFeedback] = useState<{ solved: boolean; headline?: string; text: string } | null>(null);
+  const [genArrows, setGenArrows] = useState<Arrow[]>([]);
+
+  // Guess the Move
+  const [gtmSource, setGtmSource] = useState<"curated" | "personal">("curated");
+  const [curatedGames, setCuratedGames] = useState<any[]>([]);
+  const [gtmCuratedSlug, setGtmCuratedSlug] = useState("");
+  const [gtmGameId, setGtmGameId] = useState("");
+  const [gtmSide, setGtmSide] = useState<"white" | "black">("white");
+  const [gtmSession, setGtmSession] = useState<any>(null);
+  const [gtmIdx, setGtmIdx] = useState(0);
+  const [gtmScore, setGtmScore] = useState({ right: 0, total: 0 });
+  const [gtmFeedback, setGtmFeedback] = useState<string | null>(null);
+
+  // Patterns & Checkmate Motifs
+  const [patterns, setPatterns] = useState<any[]>([]);
+  const [patCategory, setPatCategory] = useState<string>("all");
+  const [patIdx, setPatIdx] = useState(0);
+  const [patFen, setPatFen] = useState<string | null>(null);
+  const [patStepIdx, setPatStepIdx] = useState(0);
+  const [patLastUci, setPatLastUci] = useState<string | null>(null);
+  const [patBusy, setPatBusy] = useState(false);
+  const [patSolved, setPatSolved] = useState(false);
+  const [patFeedback, setPatFeedback] = useState<{ solved: boolean; headline?: string; text: string } | null>(null);
+  const [patArrows, setPatArrows] = useState<Arrow[]>([]);
+
+  // Live Broadcasts
+  const [broadcasts, setBroadcasts] = useState<any[]>([]);
+  const [broadcastSource, setBroadcastSource] = useState<string>("");
+  const [selectedRoundId, setSelectedRoundId] = useState<string>("");
+  const [liveGames, setLiveGames] = useState<any[]>([]);
+  const [selectedLiveGameIdx, setSelectedLiveGameIdx] = useState(0);
+  const [liveMoveIdx, setLiveMoveIdx] = useState(0);
+  const [liveEvalCp, setLiveEvalCp] = useState<number | null>(0);
+  const [liveMate, setLiveMate] = useState<number | null>(null);
+  const [liveLoading, setLiveLoading] = useState(false);
+  const liveEngineRef = useRef<StockfishEngineClient | null>(null);
+
+  const loadPersonal = async () => {
+    const qs = new URLSearchParams();
+    if (themeFilter !== "all") qs.set("theme", themeFilter);
+    if (dueOnly) qs.set("due_only", "true");
+    const [pList, st] = await Promise.all([
+      apiRequest<TrainingPuzzle[]>(`/api/training/puzzles?${qs.toString()}`),
+      apiRequest("/api/training/stats"),
+    ]);
+    setPuzzles(pList);
+    setStats(st);
+    setActiveIdx(0);
+    setFeedback(null);
+    setHintArrows([]);
+    setAiExplain(null);
+    setPracticeVsSf(false);
+    setPracticeFen(null);
+    setPersonalSolvedFen(null);
+    setPersonalSolved(false);
+    startTimeRef.current = Date.now();
+  };
+
+  useEffect(() => {
+    loadPersonal().catch(() => {});
+  }, [themeFilter, dueOnly]);
+
+  useEffect(() => {
+    apiRequest("/api/training/puzzles-meta").then(setPuzzleMeta).catch(() => {});
+    apiRequest("/api/training/daily")
+      .then((dp: any) => {
+        setDailyPuzzle(dp);
+        setDailyFen(dp?.fen || null);
+        setDailySolved(false);
+        setDailyStepIdx(0);
+        setDailyLastUci(null);
+        setDailyFeedback(null);
+      })
+      .catch(() => {});
+    apiRequest<any[]>("/api/training/curated-games")
+      .then((list) => {
+        setCuratedGames(list);
+        if (list[0]) setGtmCuratedSlug(list[0].slug);
+      })
+      .catch(() => {});
+    apiRequest<any[]>("/api/training/patterns")
+      .then((list) => {
+        setPatterns(list);
+        if (list[0]) setPatFen(list[0].fen);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const qs = new URLSearchParams();
+    if (genTier !== "all") qs.set("tier", genTier);
+    if (genModeTheme.startsWith("mate:")) {
+      qs.set("mate_in", genModeTheme.slice(5));
+    } else if (genModeTheme.startsWith("theme:")) {
+      qs.set("theme", genModeTheme.slice(6));
+    }
+    apiRequest<any[]>(`/api/training/general-puzzles?${qs.toString()}`)
+      .then((list) => {
+        setGeneralPuzzles(list);
+        setGenIdx(0);
+        setGenFen(list[0]?.fen || null);
+        setGenSolved(false);
+        setGenStepIdx(0);
+        setGenLastUci(null);
+        setGenFeedback(null);
+        setGenArrows([]);
+      })
+      .catch(() => {});
+  }, [genModeTheme, genTier]);
+
+  useEffect(() => {
+    if (!gtmGameId && games.length > 0) {
+      setGtmGameId(games[0].id);
+    }
+  }, [games, gtmGameId]);
+
+  const loadBroadcasts = async () => {
+    setLiveLoading(true);
+    try {
+      const res = await apiRequest<{ source: string; broadcasts: any[] }>("/api/training/live-broadcasts");
+      setBroadcastSource(res.source);
+      setBroadcasts(res.broadcasts || []);
+      const firstRound = res.broadcasts?.[0]?.rounds?.[0]?.id;
+      if (firstRound && !selectedRoundId) {
+        setSelectedRoundId(firstRound);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLiveLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (mode === "live" && broadcasts.length === 0) {
+      loadBroadcasts();
+    }
+  }, [mode]);
+
+  useEffect(() => {
+    if (mode !== "live" || !selectedRoundId) return;
+    setLiveLoading(true);
+    apiRequest<{ games: any[] }>(`/api/training/live-broadcasts/round/${encodeURIComponent(selectedRoundId)}`)
+      .then((res) => {
+        const list = res.games || [];
+        setLiveGames(list);
+        setSelectedLiveGameIdx(0);
+        setLiveMoveIdx(list[0]?.moves?.length || 0);
+      })
+      .catch(() => {})
+      .finally(() => setLiveLoading(false));
+  }, [mode, selectedRoundId]);
+
+  useEffect(() => {
+    if (mode !== "live") return;
+    if (!liveEngineRef.current) {
+      liveEngineRef.current = new StockfishEngineClient(false, engineSettings.engineId);
+    }
+    const g = liveGames[selectedLiveGameIdx];
+    if (!g) return;
+    const fen =
+      liveMoveIdx === 0
+        ? g.initial_fen
+        : g.moves?.[liveMoveIdx - 1]?.fen_after || g.current_fen || g.initial_fen;
+
+    const t = window.setTimeout(() => {
+      liveEngineRef.current
+        ?.analyzePosition(fen, { depth: 12, movetimeMs: 650, multiPv: 1 })
+        .then((res) => {
+          setLiveEvalCp(res.eval_cp);
+          setLiveMate(res.mate);
+        })
+        .catch(() => {});
+    }, 150);
+    return () => window.clearTimeout(t);
+  }, [mode, liveGames, selectedLiveGameIdx, liveMoveIdx, engineSettings.engineId]);
+
+  useEffect(() => {
+    return () => {
+      liveEngineRef.current?.terminate();
+    };
+  }, []);
+
+  // Personal Puzzle Handlers
+  const currentPuzzle = puzzles[activeIdx] || null;
+  const boardFen = practiceFen || personalSolvedFen || currentPuzzle?.fen || new Chess().fen();
+
+  const onPersonalPuzzleMove = (from: string, to: string, promotion?: string): boolean => {
+    if (!currentPuzzle) return false;
+    if (!practiceVsSf && personalSolved) return false;
+    const chess = new Chess(boardFen);
+    try {
+      const m = chess.move({ from, to, promotion: promotion || "q" });
+      if (!m) return false;
+      const uci = `${from}${to}${m.promotion || ""}`;
+      const fenAfter = chess.fen();
+
+      if (practiceVsSf) {
+        setPracticeFen(fenAfter);
+        if (!chess.isGameOver()) {
+          const eng = new StockfishEngineClient(false, engineSettings.engineId);
+          eng
+            .analyzePosition(fenAfter, { depth: 10, movetimeMs: 400, multiPv: 1 })
+            .then((res) => {
+              if (res.best_move_uci) {
+                const c2 = new Chess(fenAfter);
+                c2.move({
+                  from: res.best_move_uci.slice(0, 2),
+                  to: res.best_move_uci.slice(2, 4),
+                  promotion: res.best_move_uci[4] || undefined,
+                });
+                setPracticeFen(c2.fen());
+              }
+              eng.terminate();
+            })
+            .catch(() => eng.terminate());
+        }
+        return true;
+      }
+
+      const solvedLocally = uci === currentPuzzle.best_move_uci || chess.isCheckmate();
+      if (solvedLocally) {
+        setPersonalSolvedFen(fenAfter);
+        setPersonalSolved(true);
+        setHintArrows([]);
+      }
+
+      const elapsed = Date.now() - startTimeRef.current;
+      apiRequest<any>(`/api/training/puzzles/${currentPuzzle.id}/attempt`, {
+        method: "POST",
+        body: JSON.stringify({ move_uci: uci, time_spent_ms: elapsed }),
+      })
+        .then((res) => {
+          if (res.solved) {
+            setPersonalSolvedFen(fenAfter);
+            setPersonalSolved(true);
+            setHintArrows([]);
+            setFeedback({
+              solved: true,
+              text: `Correct! ${res.best_move_san} was the winning move (+${res.puzzle.interval_days}d SM-2).`,
+            });
+          } else {
+            setFeedback({
+              solved: false,
+              text: formatWrongMoveCoachNote(boardFen, uci, res.attempted_san, currentPuzzle.theme),
+            });
+          }
+          apiRequest("/api/training/stats").then(setStats).catch(() => {});
+        })
+        .catch((err) => pushToast(err?.message || "Attempt failed", "error"));
+      return solvedLocally;
+    } catch {
+      return false;
+    }
+  };
+
+  const askPuzzleCoach = async () => {
+    if (!currentPuzzle) return;
+    setAiLoading(true);
+    try {
+      const res = await apiRequest<{ reply: string }>("/api/coach/ask", {
+        method: "POST",
+        body: JSON.stringify({
+          fen: currentPuzzle.fen,
+          question: `Explain why ${currentPuzzle.best_move_san} is strong here and why ${currentPuzzle.played_move_san || "the alternative"} was a mistake.`,
+          skill_level: "intermediate",
+          stockfish_data: {
+            depth: 14,
+            eval_cp: currentPuzzle.eval_before_cp,
+            best_move_uci: currentPuzzle.best_move_uci,
+            multipv: [{ eval_cp: currentPuzzle.eval_before_cp, pv_uci: currentPuzzle.pv_uci }],
+          },
+        }),
+      });
+      setAiExplain(res.reply);
+    } catch (err: any) {
+      setAiExplain(err?.message || "Configure GEMINI_API_KEY in backend/.env to get AI explanations.");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  // Multi-move Puzzle Runner
+  const attemptCuratedPuzzle = (
+    puzzle: any,
+    currentFen: string | null,
+    isSolved: boolean,
+    isBusy: boolean,
+    stepIdx: number,
+    from: string,
+    to: string,
+    promotion: string | undefined,
+    setFenFn: (f: string | null) => void,
+    setSolvedFn: (v: boolean) => void,
+    setBusyFn: (v: boolean) => void,
+    setStepFn: (n: number) => void,
+    setLastUciFn: (u: string | null) => void,
+    setArrowsFn: (a: Arrow[]) => void,
+    setFb: (v: { solved: boolean; headline?: string; text: string }) => void
+  ): boolean => {
+    if (!puzzle || isSolved || isBusy) return false;
+    const activeBoardFen = currentFen || puzzle.fen;
+    const chess = new Chess(activeBoardFen);
+    try {
+      const m = chess.move({ from, to, promotion: promotion || "q" });
+      if (!m) return false;
+      const uci = `${from}${to}${m.promotion || ""}`;
+      const nextFenAfterMove = chess.fen();
+
+      const line = getPuzzleLine(puzzle);
+      const expectedUci = line[stepIdx] || puzzle.best_move_uci;
+      const isCorrectMove = uci === expectedUci || chess.isCheckmate();
+
+      if (!isCorrectMove) {
+        setFb({
+          solved: false,
+          headline: `Not ${m.san} — Try Again`,
+          text: formatWrongMoveCoachNote(activeBoardFen, uci, m.san, puzzle.theme),
+        });
+        apiRequest<any>(`/api/training/general-puzzles/${puzzle.puzzle_key}/attempt`, {
+          method: "POST",
+          body: JSON.stringify({ move_uci: uci, step_idx: stepIdx, completed_line: false }),
+        }).catch(() => {});
+        return false;
+      }
+
+      setFenFn(nextFenAfterMove);
+      setLastUciFn(uci);
+      setArrowsFn([]);
+
+      if (stepIdx + 1 < line.length && !chess.isCheckmate()) {
+        const oppUci = line[stepIdx + 1];
+        const totalMoves = Math.ceil(line.length / 2);
+        const currentMoveNum = Math.floor(stepIdx / 2) + 1;
+        setBusyFn(true);
+        setFb({
+          solved: false,
+          headline: `Good Move! ${m.san} (${currentMoveNum}/${totalMoves})`,
+          text: `${m.san} keeps the forcing sequence alive. Opponent is replying…`,
+        });
+        window.setTimeout(() => {
+          try {
+            const oppChess = new Chess(nextFenAfterMove);
+            const oppMove = oppChess.move({
+              from: oppUci.slice(0, 2),
+              to: oppUci.slice(2, 4),
+              promotion: oppUci[4] || undefined,
+            });
+            if (oppMove) {
+              setFenFn(oppChess.fen());
+              setLastUciFn(oppUci);
+              setStepFn(stepIdx + 2);
+              setFb({
+                solved: false,
+                headline: `Opponent played ${oppMove.san} — Move ${currentMoveNum + 1}/${totalMoves}`,
+                text: `Continue the ${puzzle.theme.replace(/_/g, " ")} sequence!`,
+              });
+            }
+          } finally {
+            setBusyFn(false);
+          }
+        }, 350);
+        return true;
+      }
+
+      setSolvedFn(true);
+      setFb({
+        solved: true,
+        headline: `Solved! ${m.san}`,
+        text: puzzle.explanation || `Clean finish with ${m.san}!`,
+      });
+
+      apiRequest<any>(`/api/training/general-puzzles/${puzzle.puzzle_key}/attempt`, {
+        method: "POST",
+        body: JSON.stringify({ move_uci: uci, step_idx: stepIdx, completed_line: true }),
+      }).catch(() => {});
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // Guess the Move Handlers
+  const startGuessTheMove = async () => {
+    if (gtmSource === "curated") {
+      if (!gtmCuratedSlug) return;
+      const data = await apiRequest(
+        `/api/training/guess-the-move/curated/${encodeURIComponent(gtmCuratedSlug)}?side=${gtmSide}`
+      );
+      setGtmSession(data);
+      setGtmIdx(0);
+      setGtmScore({ right: 0, total: 0 });
+      setGtmFeedback(null);
+    } else {
+      if (!gtmGameId) return;
+      const data = await apiRequest(`/api/training/guess-the-move/${gtmGameId}?side=${gtmSide}`);
+      setGtmSession(data);
+      setGtmIdx(0);
+      setGtmScore({ right: 0, total: 0 });
+      setGtmFeedback(null);
+    }
+  };
+
+  const currentGtmPrompt = gtmSession?.prompts?.[gtmIdx] || null;
+
+  const onGtmMove = (from: string, to: string, promotion?: string): boolean => {
+    if (!currentGtmPrompt) return false;
+    const chess = new Chess(currentGtmPrompt.fen_before);
+    try {
+      const m = chess.move({ from, to, promotion: promotion || "q" });
+      if (!m) return false;
+      const uci = `${from}${to}${m.promotion || ""}`;
+      const match =
+        uci === currentGtmPrompt.played_uci || uci === currentGtmPrompt.best_uci;
+      setGtmScore((s) => ({ right: s.right + (match ? 1 : 0), total: s.total + 1 }));
+      setGtmFeedback(
+        match
+          ? `Spot on! ${m.san} matches.`
+          : `Played in game: ${currentGtmPrompt.played_san} (Best: ${currentGtmPrompt.best_san}).`
+      );
+      window.setTimeout(() => {
+        if (gtmIdx + 1 < gtmSession.prompts.length) {
+          setGtmIdx((i) => i + 1);
+          setGtmFeedback(null);
+        }
+      }, 1050);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // Patterns Handler
+  const filteredPatterns = useMemo(() => {
+    if (patCategory === "all") return patterns;
+    return patterns.filter((p) => p.category === patCategory);
+  }, [patterns, patCategory]);
+
+  const currentPattern = filteredPatterns[patIdx] || filteredPatterns[0] || null;
+
+  const onPatternMove = (from: string, to: string, promotion?: string): boolean => {
+    if (!currentPattern || patSolved || patBusy) return false;
+    const activePatFen = patFen || currentPattern.fen;
+    const chess = new Chess(activePatFen);
+    try {
+      const m = chess.move({ from, to, promotion: promotion || "q" });
+      if (!m) return false;
+      const uci = `${from}${to}${m.promotion || ""}`;
+      const nextFen = chess.fen();
+      const line: string[] =
+        Array.isArray(currentPattern.solution_line_uci) && currentPattern.solution_line_uci.length > 0
+          ? currentPattern.solution_line_uci
+          : [currentPattern.solution_uci];
+      const expectedUci = line[patStepIdx] || currentPattern.solution_uci;
+      const ok = uci === expectedUci || chess.isCheckmate();
+
+      if (!ok) {
+        setPatFeedback({
+          solved: false,
+          headline: `Not ${m.san} — Try Again`,
+          text: `${formatWrongMoveCoachNote(activePatFen, uci, m.san, currentPattern.title)} Tip: ${currentPattern.tip}`,
+        });
+        return false;
+      }
+
+      setPatFen(nextFen);
+      setPatLastUci(uci);
+      setPatArrows([]);
+
+      if (patStepIdx + 1 < line.length && !chess.isCheckmate()) {
+        const oppUci = line[patStepIdx + 1];
+        setPatBusy(true);
+        setPatFeedback({
+          solved: false,
+          headline: `Great! ${m.san}`,
+          text: `Keep going — finish the ${currentPattern.title} combination!`,
+        });
+        window.setTimeout(() => {
+          try {
+            const oppChess = new Chess(nextFen);
+            const oppMv = oppChess.move({
+              from: oppUci.slice(0, 2),
+              to: oppUci.slice(2, 4),
+              promotion: oppUci[4] || undefined,
+            });
+            if (oppMv) {
+              setPatFen(oppChess.fen());
+              setPatLastUci(oppUci);
+              setPatStepIdx(patStepIdx + 2);
+              setPatFeedback({
+                solved: false,
+                headline: `Opponent played ${oppMv.san}`,
+                text: `Complete the ${currentPattern.title} pattern! Tip: ${currentPattern.tip}`,
+              });
+            }
+          } finally {
+            setPatBusy(false);
+          }
+        }, 350);
+        return true;
+      }
+
+      setPatSolved(true);
+      setPatFeedback({
+        solved: true,
+        headline: `Pattern Complete: ${currentPattern.solution_san}`,
+        text: currentPattern.summary,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const currentGeneral = generalPuzzles[genIdx] || null;
+  const activeLiveGame = liveGames[selectedLiveGameIdx] || null;
+  const activeLiveFen = activeLiveGame
+    ? liveMoveIdx === 0
+      ? activeLiveGame.initial_fen
+      : activeLiveGame.moves?.[liveMoveIdx - 1]?.fen_after || activeLiveGame.current_fen
+    : new Chess().fen();
+
+  const tabs: Array<{ id: TrainingMode; label: string; icon: React.ReactNode }> = [
+    { id: "daily", label: "Daily Puzzle", icon: <Calendar className="w-3.5 h-3.5" /> },
+    { id: "general", label: "Tactical Puzzles", icon: <Trophy className="w-3.5 h-3.5" /> },
+    { id: "patterns", label: "Checkmate Patterns", icon: <Grid2x2Check className="w-3.5 h-3.5" /> },
+    { id: "personal", label: "My Mistakes", icon: <Brain className="w-3.5 h-3.5" /> },
+    { id: "guess_move", label: "Guess the Move", icon: <Target className="w-3.5 h-3.5" /> },
+    { id: "live", label: "Live Broadcasts", icon: <Radio className="w-3.5 h-3.5" /> },
+  ];
+
+  const renderPuzzleWorkspace = (opts: {
+    puzzle: any;
+    list: any[];
+    idx: number;
+    setIdx: (n: number) => void;
+    fen: string | null;
+    setFen: (f: string | null) => void;
+    solved: boolean;
+    setSolved: (v: boolean) => void;
+    busy: boolean;
+    setBusy: (v: boolean) => void;
+    stepIdx: number;
+    setStepIdx: (n: number) => void;
+    lastUci: string | null;
+    setLastUci: (u: string | null) => void;
+    fb: { solved: boolean; headline?: string; text: string } | null;
+    setFb: (v: { solved: boolean; headline?: string; text: string } | null) => void;
+    arrows: Arrow[];
+    setArrows: (a: Arrow[]) => void;
+  }) => {
+    const p = opts.puzzle;
+    const line = getPuzzleLine(p);
+    const totalPlayerMoves = Math.max(1, Math.ceil(line.length / 2));
+    const currentStepMove = Math.min(totalPlayerMoves, Math.floor(opts.stepIdx / 2) + 1);
+
+    const coachHeadline = opts.fb?.headline
+      ? opts.fb.headline
+      : p
+      ? `${p.title} (${p.rating})`
+      : "No puzzles match filter";
+    const coachMessage = opts.fb?.text
+      ? opts.fb.text
+      : p
+      ? `${p.hint_prompt || `${p.side_to_move} to move — find the best tactical sequence.`} ${
+          totalPlayerMoves > 1 ? `(${totalPlayerMoves}-move sequence)` : ""
+        }`
+      : "Try selecting a different difficulty or theme.";
+
+    const goNext = () => {
+      if (!opts.list.length) return;
+      const nextIdx = (opts.idx + 1) % opts.list.length;
+      opts.setIdx(nextIdx);
+      opts.setFen(opts.list[nextIdx]?.fen || null);
+      opts.setSolved(false);
+      opts.setStepIdx(0);
+      opts.setLastUci(null);
+      opts.setFb(null);
+      opts.setArrows([]);
+    };
+
+    const goPrev = () => {
+      if (!opts.list.length) return;
+      const prevIdx = (opts.idx - 1 + opts.list.length) % opts.list.length;
+      opts.setIdx(prevIdx);
+      opts.setFen(opts.list[prevIdx]?.fen || null);
+      opts.setSolved(false);
+      opts.setStepIdx(0);
+      opts.setLastUci(null);
+      opts.setFb(null);
+      opts.setArrows([]);
+    };
+
+    const doHint = () => {
+      if (!p) return;
+      const nextUci = line[opts.stepIdx] || p.best_move_uci;
+      opts.setArrows([
+        {
+          startSquare: nextUci.slice(0, 2),
+          endSquare: nextUci.slice(2, 4),
+          color: "#f59e0b",
+        },
+      ]);
+      opts.setFb({
+        solved: false,
+        headline: "Coach Hint",
+        text: `Look closely at the piece on ${nextUci.slice(0, 2)} moving toward ${nextUci.slice(2, 4)} to execute the ${p.theme.replace(/_/g, " ")} idea.`,
+      });
+    };
+
+    const doRetry = () => {
+      if (!p) return;
+      opts.setFen(p.fen || null);
+      opts.setSolved(false);
+      opts.setStepIdx(0);
+      opts.setLastUci(null);
+      opts.setFb(null);
+      opts.setArrows([]);
+    };
+
+    return (
+      <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
+        <div className="flex flex-col items-center gap-2">
+          <div style={{ width: boardSize }} className="max-w-full">
+            <AnalysisBoard
+              fen={opts.fen || p?.fen || new Chess().fen()}
+              orientation={p?.side_to_move || "white"}
+              boardThemeId={boardThemeId}
+              pieceThemeId={pieceThemeId}
+              interactive={Boolean(p) && !opts.solved && !opts.busy}
+              onMoveAttempt={(f, t, pr) =>
+                attemptCuratedPuzzle(
+                  p,
+                  opts.fen,
+                  opts.solved,
+                  opts.busy,
+                  opts.stepIdx,
+                  f,
+                  t,
+                  pr,
+                  opts.setFen,
+                  opts.setSolved,
+                  opts.setBusy,
+                  opts.setStepIdx,
+                  opts.setLastUci,
+                  opts.setArrows,
+                  opts.setFb
+                )
+              }
+              onFlip={() => {}}
+              onNavigate={() => {}}
+              arrows={opts.arrows}
+              lastMoveUci={opts.lastUci}
+              showPlayback={false}
+              boardWidth={boardSize}
+            />
+          </div>
+
+          {/* Primary Controls Always Visible Directly Under Board */}
+          {p && (
+            <div
+              className="w-full flex flex-wrap items-center gap-1.5"
+              style={{ maxWidth: boardSize }}
+            >
+              <button
+                type="button"
+                onClick={doHint}
+                disabled={opts.solved || opts.busy}
+                className="h-8 px-2.5 rounded-md bg-amber-500/12 border border-amber-500/25 hover:bg-amber-500/20 disabled:opacity-40 text-amber-300 text-xs font-medium flex items-center gap-1 cursor-pointer"
+              >
+                <Lightbulb className="w-3.5 h-3.5" />
+                Hint
+              </button>
+              <button
+                type="button"
+                onClick={doRetry}
+                className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Retry
+              </button>
+              {opts.list.length > 1 && (
+                <div className="flex items-center gap-1 ml-auto">
+                  <button
+                    type="button"
+                    onClick={goPrev}
+                    className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium cursor-pointer"
+                  >
+                    ← Prev
+                  </button>
+                  <button
+                    type="button"
+                    onClick={goNext}
+                    className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white cursor-pointer"
+                  >
+                    Next Puzzle →
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-3 min-w-0">
+          {p && (
+            <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-white text-sm">{p.title}</span>
+                <div className="flex items-center gap-1.5 font-mono">
+                  <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300">
+                    {p.rating}
+                  </span>
+                  {p.mate_in && (
+                    <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300">
+                      Mate in {p.mate_in}
+                    </span>
+                  )}
+                  <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300">
+                    {p.theme.replace(/_/g, " ")}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-slate-400">
+                <span className="capitalize">
+                  {p.side_to_move} to move • Step {opts.solved ? totalPlayerMoves : currentStepMove} of{" "}
+                  {totalPlayerMoves}
+                </span>
+                {p.solved_count > 0 && (
+                  <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Solved ({p.solved_count}×)
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Editorial Offline Coach Bubble — ALWAYS Visible */}
+          <OfflineCoachBubble
+            fenBefore={opts.fen || p?.fen || new Chess().fen()}
+            moveUci={opts.solved ? p?.best_move_uci : undefined}
+            customHeadline={coachHeadline}
+            customMessage={coachMessage}
+          />
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      {/* Compact Header & Mode Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900 border border-slate-800 px-3.5 py-2.5">
+        <div className="flex items-center gap-2">
+          <Brain className="w-4 h-4 text-emerald-400" />
+          <div>
+            <h2 className="text-sm font-semibold text-white">
+              Training &amp; Tactics ({puzzleMeta ? `${puzzleMeta.total} Puzzles` : "Library"})
+            </h2>
+          </div>
+        </div>
+        <div className="cl-tab-group flex-wrap">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setMode(t.id)}
+              className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                mode === t.id ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+              }`}
+            >
+              {t.icon}
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 1. DAILY PUZZLE */}
+      {mode === "daily" && (
+        <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-sm font-semibold text-white">
+              <Calendar className="w-4 h-4 text-emerald-400" />
+              Daily Puzzle • {dailyPuzzle?.date || "Today"}
+            </div>
+            <button
+              type="button"
+              onClick={() => setMode("general")}
+              className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+            >
+              Browse Puzzles →
+            </button>
+          </div>
+          {renderPuzzleWorkspace({
+            puzzle: dailyPuzzle,
+            list: dailyPuzzle ? [dailyPuzzle] : [],
+            idx: 0,
+            setIdx: () => {},
+            fen: dailyFen,
+            setFen: setDailyFen,
+            solved: dailySolved,
+            setSolved: setDailySolved,
+            busy: dailyBusy,
+            setBusy: setDailyBusy,
+            stepIdx: dailyStepIdx,
+            setStepIdx: setDailyStepIdx,
+            lastUci: dailyLastUci,
+            setLastUci: setDailyLastUci,
+            fb: dailyFeedback,
+            setFb: setDailyFeedback,
+            arrows: dailyArrows,
+            setArrows: setDailyArrows,
+          })}
+        </div>
+      )}
+
+      {/* 2. SIMPLIFIED TACTICAL PUZZLES (DIFFICULTY + MODE/THEME DROPDOWN) */}
+      {mode === "general" && (
+        <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <select
+                value={genTier}
+                onChange={(e) => setGenTier(e.target.value)}
+                aria-label="Puzzle Difficulty"
+                className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 font-medium"
+              >
+                {DIFFICULTY_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={genModeTheme}
+                onChange={(e) => setGenModeTheme(e.target.value)}
+                aria-label="Puzzle Mode or Theme"
+                className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 font-medium"
+              >
+                {MODE_THEME_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <span className="text-xs font-mono text-slate-400">
+              {generalPuzzles.length ? `Puzzle ${genIdx + 1} / ${generalPuzzles.length}` : "0 puzzles"}
+            </span>
+          </div>
+
+          {renderPuzzleWorkspace({
+            puzzle: currentGeneral,
+            list: generalPuzzles,
+            idx: genIdx,
+            setIdx: setGenIdx,
+            fen: genFen,
+            setFen: setGenFen,
+            solved: genSolved,
+            setSolved: setGenSolved,
+            busy: genBusy,
+            setBusy: setGenBusy,
+            stepIdx: genStepIdx,
+            setStepIdx: setGenStepIdx,
+            lastUci: genLastUci,
+            setLastUci: setGenLastUci,
+            fb: genFeedback,
+            setFb: setGenFeedback,
+            arrows: genArrows,
+            setArrows: setGenArrows,
+          })}
+        </div>
+      )}
+
+      {/* 3. CHECKMATE PATTERNS & MOTIFS */}
+      {mode === "patterns" && (
+        <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
+          <div className="flex flex-col items-center gap-2">
+            <div style={{ width: boardSize }} className="max-w-full">
+              <AnalysisBoard
+                fen={patFen || currentPattern?.fen || new Chess().fen()}
+                orientation={(patFen || currentPattern?.fen)?.includes(" b ") ? "black" : "white"}
+                boardThemeId={boardThemeId}
+                pieceThemeId={pieceThemeId}
+                interactive={!patSolved && !patBusy}
+                onMoveAttempt={onPatternMove}
+                onFlip={() => {}}
+                onNavigate={() => {}}
+                arrows={patArrows}
+                lastMoveUci={patLastUci}
+                showPlayback={false}
+                boardWidth={boardSize}
+              />
+            </div>
+            {currentPattern && (
+              <div className="w-full flex flex-wrap gap-1.5" style={{ maxWidth: boardSize }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const line = currentPattern.solution_line_uci || [currentPattern.solution_uci];
+                    const nextUci = line[patStepIdx] || currentPattern.solution_uci;
+                    setPatArrows([
+                      {
+                        startSquare: nextUci.slice(0, 2),
+                        endSquare: nextUci.slice(2, 4),
+                        color: "#f59e0b",
+                      },
+                    ]);
+                  }}
+                  className="h-8 px-2.5 rounded-md bg-amber-500/15 text-amber-300 text-xs font-medium flex items-center gap-1 cursor-pointer"
+                >
+                  <Lightbulb className="w-3.5 h-3.5" />
+                  Hint
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPatFen(currentPattern.fen || null);
+                    setPatSolved(false);
+                    setPatStepIdx(0);
+                    setPatLastUci(null);
+                    setPatFeedback(null);
+                    setPatArrows([]);
+                  }}
+                  className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reset
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextIdx = (patIdx + 1) % filteredPatterns.length;
+                    setPatIdx(nextIdx);
+                    setPatFen(filteredPatterns[nextIdx]?.fen || null);
+                    setPatSolved(false);
+                    setPatStepIdx(0);
+                    setPatLastUci(null);
+                    setPatFeedback(null);
+                    setPatArrows([]);
+                  }}
+                  className="h-8 px-3 rounded-md bg-emerald-600 text-white text-xs font-semibold ml-auto cursor-pointer"
+                >
+                  Next Pattern →
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                <Grid2x2Check className="w-4 h-4 text-emerald-400" />
+                Checkmate Patterns &amp; Motifs ({filteredPatterns.length})
+              </h3>
+              <select
+                value={patCategory}
+                onChange={(e) => {
+                  setPatCategory(e.target.value);
+                  setPatIdx(0);
+                  setPatSolved(false);
+                  setPatStepIdx(0);
+                  setPatLastUci(null);
+                  setPatFeedback(null);
+                  setPatArrows([]);
+                  const nextFirst =
+                    e.target.value === "all"
+                      ? patterns[0]
+                      : patterns.find((p) => p.category === e.target.value);
+                  setPatFen(nextFirst?.fen || null);
+                }}
+                className="px-2.5 py-1 rounded-md bg-slate-950 border border-slate-800 text-xs"
+              >
+                <option value="all">All Categories</option>
+                <option value="Checkmate Patterns">Checkmate Patterns</option>
+                <option value="Tactical Motifs">Tactical Motifs</option>
+                <option value="Endgame Structures">Endgame Structures</option>
+              </select>
+            </div>
+
+            {currentPattern && (
+              <OfflineCoachBubble
+                fenBefore={patFen || currentPattern.fen}
+                moveUci={patFeedback?.solved ? currentPattern.solution_uci : undefined}
+                customHeadline={
+                  patFeedback?.headline || `${currentPattern.title} (${currentPattern.difficulty})`
+                }
+                customMessage={
+                  patFeedback?.text ||
+                  `Execute the ${currentPattern.title} on the board! Tip: ${currentPattern.tip}`
+                }
+              />
+            )}
+
+            <div className="grid sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
+              {filteredPatterns.map((p, i) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    setPatIdx(i);
+                    setPatFen(p.fen || null);
+                    setPatSolved(false);
+                    setPatStepIdx(0);
+                    setPatLastUci(null);
+                    setPatFeedback(null);
+                    setPatArrows([]);
+                  }}
+                  className={`p-2 rounded-lg border text-left text-xs cursor-pointer ${
+                    patIdx === i
+                      ? "border-emerald-500 bg-emerald-500/10"
+                      : "border-slate-800 bg-slate-950 hover:border-slate-700"
+                  }`}
+                >
+                  <div className="text-[10px] text-emerald-400 font-semibold">{p.category}</div>
+                  <div className="font-semibold text-white mt-0.5">{p.title}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">
+                    {p.difficulty}
+                    {Array.isArray(p.solution_line_uci) && p.solution_line_uci.length > 1
+                      ? ` • ${Math.ceil(p.solution_line_uci.length / 2)}-move`
+                      : ""}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4. PERSONAL MISTAKE PUZZLES */}
+      {mode === "personal" && (
+        <div className="space-y-3">
+          {stats && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                <div className="text-[11px] text-slate-400">Personal Puzzles</div>
+                <div className="text-lg font-mono font-semibold text-white tabular-nums">{stats.total_puzzles}</div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                <div className="text-[11px] text-slate-400">Due Now</div>
+                <div className="text-lg font-mono font-semibold text-amber-400 tabular-nums">{stats.due_now}</div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                <div className="text-[11px] text-slate-400">Solve Rate</div>
+                <div className="text-lg font-mono font-semibold text-emerald-400 tabular-nums">{stats.solve_rate}%</div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                <div className="text-[11px] text-slate-400">Attempts</div>
+                <div className="text-lg font-mono font-semibold text-white tabular-nums">{stats.total_attempts}</div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
+            <div className="flex flex-col items-center gap-2">
+              <div style={{ width: boardSize }} className="max-w-full">
+                <AnalysisBoard
+                  fen={boardFen}
+                  orientation={currentPuzzle?.side_to_move || "white"}
+                  boardThemeId={boardThemeId}
+                  pieceThemeId={pieceThemeId}
+                  onMoveAttempt={onPersonalPuzzleMove}
+                  onFlip={() => {}}
+                  onNavigate={() => {}}
+                  arrows={hintArrows}
+                  showPlayback={false}
+                  boardWidth={boardSize}
+                />
+              </div>
+              {currentPuzzle && (
+                <div className="w-full flex flex-wrap gap-1.5" style={{ maxWidth: boardSize }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHintArrows([
+                        {
+                          startSquare: currentPuzzle.best_move_uci.slice(0, 2),
+                          endSquare: currentPuzzle.best_move_uci.slice(2, 4),
+                          color: "#f59e0b",
+                        },
+                      ]);
+                      setFeedback({
+                        solved: false,
+                        text: `Hint: instead of ${currentPuzzle.played_move_san || "the game move"}, look at moving from ${currentPuzzle.best_move_uci.slice(0, 2)} to ${currentPuzzle.best_move_uci.slice(2, 4)} (${currentPuzzle.best_move_san}).`,
+                      });
+                    }}
+                    className="h-8 px-2.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-medium flex items-center gap-1 cursor-pointer"
+                  >
+                    <Lightbulb className="w-3.5 h-3.5" />
+                    Hint
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPracticeVsSf((v) => !v);
+                      setPracticeFen(practiceVsSf ? null : currentPuzzle.fen);
+                    }}
+                    className={`h-8 px-2.5 rounded-md text-xs font-medium flex items-center gap-1 cursor-pointer ${
+                      practiceVsSf ? "bg-sky-600 text-white" : "bg-slate-800 hover:bg-slate-700 text-slate-200"
+                    }`}
+                  >
+                    <Flame className="w-3.5 h-3.5" />
+                    {practiceVsSf ? "Exit Practice" : "vs Engine"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={askPuzzleCoach}
+                    disabled={aiLoading}
+                    className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium flex items-center gap-1 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                    {aiLoading ? "..." : "AI"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveIdx((i) => (i + 1) % puzzles.length);
+                      setFeedback(null);
+                      setHintArrows([]);
+                      setAiExplain(null);
+                      setPracticeVsSf(false);
+                      setPracticeFen(null);
+                      setPersonalSolvedFen(null);
+                      setPersonalSolved(false);
+                      startTimeRef.current = Date.now();
+                    }}
+                    className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white ml-auto cursor-pointer"
+                  >
+                    Next →
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <select
+                    value={themeFilter}
+                    onChange={(e) => setThemeFilter(e.target.value)}
+                    className="px-2.5 py-1 rounded-md bg-slate-950 border border-slate-800 text-xs"
+                  >
+                    <option value="all">All Themes</option>
+                    {(stats?.by_theme || []).map((t: any) => (
+                      <option key={t.theme} value={t.theme}>
+                        {t.theme} ({t.count})
+                      </option>
+                    ))}
+                  </select>
+                  <label className="flex items-center gap-1.5 text-xs text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={dueOnly}
+                      onChange={(e) => setDueOnly(e.target.checked)}
+                      className="accent-emerald-500"
+                    />
+                    Due Now
+                  </label>
+                </div>
+                <span className="text-xs text-slate-400">
+                  {puzzles.length > 0 ? `Puzzle ${activeIdx + 1} / ${puzzles.length}` : "No puzzles"}
+                </span>
+              </div>
+
+              {!currentPuzzle ? (
+                <div className="p-4 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-400">
+                  No personal puzzles generated yet. Run <strong>Game Review</strong> on any game to generate puzzles from your mistakes!
+                </div>
+              ) : (
+                <>
+                  <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-1 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-white capitalize">
+                        {currentPuzzle.side_to_move} to move — Find the best continuation
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300">
+                        {currentPuzzle.theme}
+                      </span>
+                    </div>
+                    <div className="text-slate-400">
+                      Played{" "}
+                      <span className="font-mono text-rose-300">
+                        {currentPuzzle.played_move_san || "?"}
+                      </span>{" "}
+                      (lost ~{(currentPuzzle.cp_loss / 100).toFixed(1)} pawns).
+                    </div>
+                  </div>
+
+                  <OfflineCoachBubble
+                    fenBefore={currentPuzzle.fen}
+                    moveUci={feedback?.solved ? currentPuzzle.best_move_uci : undefined}
+                    customHeadline={
+                      feedback
+                        ? feedback.solved
+                          ? `Solved: ${currentPuzzle.best_move_san}`
+                          : "Coach Feedback"
+                        : `${currentPuzzle.side_to_move.toUpperCase()} to Move`
+                    }
+                    customMessage={
+                      feedback
+                        ? feedback.text
+                        : `Instead of ${currentPuzzle.played_move_san || "the game move"}, find the ${currentPuzzle.theme.replace(/_/g, " ")} improvement!`
+                    }
+                  />
+
+                  {aiExplain && (
+                    <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-200 whitespace-pre-wrap max-h-48 overflow-y-auto">
+                      {aiExplain}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5. GUESS THE MOVE */}
+      {mode === "guess_move" && (
+        <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
+          <div style={{ width: boardSize }} className="max-w-full">
+            <AnalysisBoard
+              fen={currentGtmPrompt?.fen_before || new Chess().fen()}
+              orientation={gtmSide}
+              boardThemeId={boardThemeId}
+              pieceThemeId={pieceThemeId}
+              onMoveAttempt={onGtmMove}
+              onFlip={() => {}}
+              onNavigate={() => {}}
+              showPlayback={false}
+              boardWidth={boardSize}
+            />
+          </div>
+          <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3 min-w-0">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                <Target className="w-4 h-4 text-emerald-400" />
+                Guess the Move
+              </div>
+              <div className="flex gap-1 p-1 rounded-lg bg-slate-950 border border-slate-800 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setGtmSource("curated")}
+                  className={`px-2.5 py-1 rounded cursor-pointer ${
+                    gtmSource === "curated" ? "bg-emerald-600 text-white" : "text-slate-400"
+                  }`}
+                >
+                  Famous Master Games
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGtmSource("personal")}
+                  className={`px-2.5 py-1 rounded cursor-pointer ${
+                    gtmSource === "personal" ? "bg-emerald-600 text-white" : "text-slate-400"
+                  }`}
+                >
+                  Personal Games
+                </button>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-2 text-xs">
+              {gtmSource === "curated" ? (
+                <select
+                  value={gtmCuratedSlug}
+                  onChange={(e) => setGtmCuratedSlug(e.target.value)}
+                  className="sm:col-span-2 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800"
+                >
+                  {curatedGames.map((g) => (
+                    <option key={g.slug} value={g.slug}>
+                      {g.title} ({g.result})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  value={gtmGameId}
+                  onChange={(e) => setGtmGameId(e.target.value)}
+                  className="sm:col-span-2 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800"
+                >
+                  {games.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.white_player} vs {g.black_player} ({g.result})
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select
+                value={gtmSide}
+                onChange={(e) => setGtmSide(e.target.value as "white" | "black")}
+                className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800"
+              >
+                <option value="white">Play White</option>
+                <option value="black">Play Black</option>
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={startGuessTheMove}
+              className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
+            >
+              Start Session
+            </button>
+
+            {gtmSession && (
+              <div className="space-y-2 text-xs">
+                <div className="flex justify-between text-slate-300">
+                  <span>
+                    Move {gtmIdx + 1} / {gtmSession.prompts.length}
+                  </span>
+                  <span className="font-mono text-emerald-400">
+                    Score: {gtmScore.right}/{gtmScore.total}
+                  </span>
+                </div>
+                {gtmFeedback && (
+                  <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200">
+                    {gtmFeedback}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 6. LIVE GAMES / LICHESS BROADCASTS */}
+      {mode === "live" && (
+        <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
+          <div className="flex items-start gap-2 justify-center">
+            <EvalBar evalCp={liveEvalCp} mate={liveMate} orientation="white" heightPx={boardSize} />
+            <div style={{ width: boardSize }} className="max-w-full">
+              <AnalysisBoard
+                fen={activeLiveFen}
+                orientation="white"
+                boardThemeId={boardThemeId}
+                pieceThemeId={pieceThemeId}
+                onMoveAttempt={() => false}
+                onFlip={() => {}}
+                onNavigate={(dir) => {
+                  const max = activeLiveGame?.moves?.length || 0;
+                  if (dir === "first") setLiveMoveIdx(0);
+                  else if (dir === "prev") setLiveMoveIdx((i) => Math.max(0, i - 1));
+                  else if (dir === "next") setLiveMoveIdx((i) => Math.min(max, i + 1));
+                  else if (dir === "last") setLiveMoveIdx(max);
+                }}
+                lastMoveUci={
+                  liveMoveIdx > 0 ? activeLiveGame?.moves?.[liveMoveIdx - 1]?.uci : null
+                }
+                interactive={false}
+                boardWidth={boardSize}
+              />
+            </div>
+          </div>
+
+          <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3 min-w-0">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <Radio className="w-4 h-4 text-rose-400" />
+                  Live &amp; Top Tournament Broadcasts
+                </h3>
+                <div className="text-[11px] text-slate-400">
+                  Powered by Lichess Broadcasts API ({broadcastSource || "loading"})
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={loadBroadcasts}
+                className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${liveLoading ? "animate-spin" : ""}`} />
+                Refresh
+              </button>
+            </div>
+
+            <select
+              value={selectedRoundId}
+              onChange={(e) => setSelectedRoundId(e.target.value)}
+              className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs"
+            >
+              {broadcasts.map((b) =>
+                (b.rounds || []).map((r: any) => (
+                  <option key={r.id} value={r.id}>
+                    {b.tour?.name} — {r.name} {r.ongoing ? "(LIVE)" : ""}
+                  </option>
+                ))
+              )}
+            </select>
+
+            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+              {liveGames.map((lg, idx) => (
+                <button
+                  key={lg.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedLiveGameIdx(idx);
+                    setLiveMoveIdx(lg.moves?.length || 0);
+                  }}
+                  className={`w-full p-2 rounded-lg border text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                    selectedLiveGameIdx === idx
+                      ? "border-emerald-500 bg-emerald-500/10"
+                      : "border-slate-800 bg-slate-950 hover:border-slate-700"
+                  }`}
+                >
+                  <span className="truncate font-medium text-white">
+                    {lg.white_player} {lg.white_elo ? `(${lg.white_elo})` : ""} vs{" "}
+                    {lg.black_player} {lg.black_elo ? `(${lg.black_elo})` : ""}
+                  </span>
+                  <span className="font-mono text-emerald-400 shrink-0">{lg.status}</span>
+                </button>
+              ))}
+            </div>
+
+            {activeLiveGame && liveMoveIdx > 0 && activeLiveGame.moves?.[liveMoveIdx - 1] && (
+              <OfflineCoachBubble
+                fenBefore={activeLiveGame.moves[liveMoveIdx - 1].fen_before}
+                moveUci={activeLiveGame.moves[liveMoveIdx - 1].uci}
+                moveSan={activeLiveGame.moves[liveMoveIdx - 1].san}
+                ply={liveMoveIdx}
+                openingName={activeLiveGame.opening_name}
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

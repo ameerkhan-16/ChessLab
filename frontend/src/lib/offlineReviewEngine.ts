@@ -1,0 +1,500 @@
+import { Chess, Square } from "chess.js";
+import {
+  GameDetail,
+  GameReview,
+  MoveAnalysis,
+  MoveClassification,
+  MoveRecord,
+} from "../types/chess";
+
+const PIECE_CP: Record<string, number> = {
+  p: 100,
+  n: 320,
+  b: 330,
+  r: 500,
+  q: 900,
+  k: 0,
+};
+
+export function fenToEpd(fen: string): string {
+  const parts = fen.trim().split(/\s+/);
+  return parts.slice(0, 4).join(" ");
+}
+
+export function scoreToCpWhite(evalCp: number | null | undefined, mate: number | null | undefined): number {
+  if (mate !== null && mate !== undefined) {
+    return mate > 0 ? 10000 : -10000;
+  }
+  if (evalCp === null || evalCp === undefined) return 0;
+  return Math.round(evalCp);
+}
+
+export function cpToWinProbWhite(cp: number): number {
+  const clamped = Math.max(-3000, Math.min(3000, cp));
+  return 50.0 + 50.0 * (2.0 / (1.0 + Math.exp(-0.00368208 * clamped)) - 1.0);
+}
+
+export function moveAccuracyFromWinLoss(winLoss: number): number {
+  if (winLoss <= 0) return 100.0;
+  const raw = 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669;
+  return Math.round(Math.max(0.0, Math.min(100.0, raw)) * 100) / 100;
+}
+
+function materialBalance(board: Chess, color: "w" | "b"): number {
+  let total = 0;
+  for (const row of board.board()) {
+    for (const p of row) {
+      if (p && p.color === color && p.type !== "k") {
+        total += PIECE_CP[p.type] || 0;
+      }
+    }
+  }
+  return total;
+}
+
+function nonPawnMaterial(board: Chess): number {
+  let total = 0;
+  for (const row of board.board()) {
+    for (const p of row) {
+      if (p && p.type !== "k" && p.type !== "p") {
+        total += PIECE_CP[p.type] || 0;
+      }
+    }
+  }
+  return total;
+}
+
+function determinePhase(board: Chess, ply: number, inBook: boolean): "opening" | "middlegame" | "endgame" {
+  const npm = nonPawnMaterial(board);
+  let queens = 0;
+  for (const row of board.board()) {
+    for (const p of row) {
+      if (p && p.type === "q") queens++;
+    }
+  }
+  if (inBook || (ply <= 16 && npm >= 4600 && queens >= 2)) return "opening";
+  if (npm <= 2600 || (queens === 0 && npm <= 3200)) return "endgame";
+  return "middlegame";
+}
+
+function isSacrificeMove(fenBefore: string, moveUci: string): boolean {
+  try {
+    const board = new Chess(fenBefore);
+    const mover = board.turn();
+    const opp = mover === "w" ? "b" : "w";
+    const from = moveUci.slice(0, 2) as Square;
+    const to = moveUci.slice(2, 4) as Square;
+    const promo = moveUci.length > 4 ? moveUci[4] : undefined;
+    const movingPiece = board.get(from);
+    if (!movingPiece || movingPiece.type === "p") return false;
+
+    const matBefore = materialBalance(board, mover) - materialBalance(board, opp);
+    const captured = board.get(to);
+    const capVal = captured ? PIECE_CP[captured.type] || 0 : 0;
+
+    board.move({ from, to, promotion: promo });
+    const movedVal = PIECE_CP[movingPiece.type] || 0;
+    const attackedByOpp = board.isAttacked(to, opp);
+    const defendedByMe = board.isAttacked(to, mover);
+
+    if (attackedByOpp && movedVal > capVal + 100 && !defendedByMe) {
+      return true;
+    }
+    const matAfter = materialBalance(board, mover) - materialBalance(board, opp);
+    return matAfter < matBefore - 100;
+  } catch {
+    return false;
+  }
+}
+
+function uciToSan(fen: string, uci: string | null | undefined): string | null {
+  if (!uci || uci.length < 4) return null;
+  try {
+    const b = new Chess(fen);
+    const m = b.move({
+      from: uci.slice(0, 2),
+      to: uci.slice(2, 4),
+      promotion: uci.length > 4 ? uci[4] : undefined,
+    });
+    return m ? m.san : null;
+  } catch {
+    return null;
+  }
+}
+
+export function estimateGameRating(
+  accuracy: number,
+  acpl: number,
+  moveCount: number,
+  opponentElo?: number | null,
+  resultForSide?: "win" | "loss" | "draw" | null
+): number {
+  const accScore = 450.0 + (Math.max(0.0, Math.min(100.0, accuracy)) / 100.0) * 2150.0;
+  const acplScore = 2680.0 - 280.0 * Math.log1p(Math.max(0.0, acpl));
+  let perf = 0.55 * accScore + 0.45 * acplScore;
+
+  if (opponentElo && opponentElo >= 400 && opponentElo <= 3200) {
+    const resBonus = resultForSide === "win" ? 90.0 : resultForSide === "loss" ? -70.0 : 10.0;
+    perf = 0.72 * perf + 0.28 * (opponentElo + resBonus);
+  }
+  if (moveCount < 15) {
+    const weight = Math.max(0.25, moveCount / 15.0);
+    const baseline =
+      opponentElo && opponentElo >= 400 && opponentElo <= 3200 ? opponentElo : 1450.0;
+    perf = weight * perf + (1.0 - weight) * baseline;
+  }
+  return Math.max(400, Math.min(3000, Math.round(perf / 10.0) * 10));
+}
+
+export function detectOpeningFromEpds(
+  epds: string[],
+  ecoByEpd: Record<string, { eco: string; name: string; ply: number }>
+): { eco: string | null; openingName: string | null; bookDepth: number } {
+  const maxCheck = Math.min(epds.length, 24);
+  for (let idx = maxCheck; idx >= 1; idx--) {
+    const match = ecoByEpd[epds[idx - 1]];
+    if (match) {
+      return { eco: match.eco, openingName: match.name, bookDepth: idx };
+    }
+  }
+  return { eco: null, openingName: null, bookDepth: 0 };
+}
+
+export function extractPositionFactsLocal(fen: string): Record<string, any> {
+  const board = new Chess(fen);
+  const counts: Record<"w" | "b", Record<string, number>> = {
+    w: { p: 0, n: 0, b: 0, r: 0, q: 0 },
+    b: { p: 0, n: 0, b: 0, r: 0, q: 0 },
+  };
+  let whiteMat = 0;
+  let blackMat = 0;
+  for (const row of board.board()) {
+    for (const p of row) {
+      if (!p || p.type === "k") continue;
+      counts[p.color][p.type] = (counts[p.color][p.type] || 0) + 1;
+      const cp = PIECE_CP[p.type] || 0;
+      if (p.color === "w") whiteMat += cp;
+      else blackMat += cp;
+    }
+  }
+  const centerSqs: Square[] = ["d4", "e4", "d5", "e5"];
+  let whiteCenter = 0;
+  let blackCenter = 0;
+  for (const sq of centerSqs) {
+    if (board.isAttacked(sq, "w")) whiteCenter++;
+    if (board.isAttacked(sq, "b")) blackCenter++;
+  }
+  const legalMoves = board.moves({ verbose: true });
+  return {
+    fen: board.fen(),
+    epd: fenToEpd(board.fen()),
+    turn: board.turn() === "w" ? "white" : "black",
+    in_check: board.inCheck(),
+    is_checkmate: board.isCheckmate(),
+    is_stalemate: board.isStalemate(),
+    is_game_over: board.isGameOver(),
+    legal_moves_count: legalMoves.length,
+    sample_legal_moves: legalMoves.slice(0, 12).map((m) => m.san),
+    material: {
+      white_cp: whiteMat,
+      black_cp: blackMat,
+      balance_cp_white_perspective: whiteMat - blackMat,
+      white_pieces: counts.w,
+      black_pieces: counts.b,
+    },
+    center_control: {
+      white_attacks: whiteCenter,
+      black_attacks: blackCenter,
+    },
+  };
+}
+
+export interface EvalInput {
+  ply: number;
+  eval_cp?: number | null;
+  mate?: number | null;
+  best_move_uci?: string | null;
+  pv_uci?: string[];
+  multipv?: Array<{ eval_cp?: number | null; mate?: number | null; pv_uci?: string[] }>;
+}
+
+export function analyzeGameReviewLocal(
+  moves: MoveRecord[],
+  evaluations: EvalInput[],
+  ecoByEpd: Record<string, { eco: string; name: string; ply: number }>,
+  opts: {
+    engineName?: string;
+    depth?: number;
+    whiteElo?: number | null;
+    blackElo?: number | null;
+    result?: string | null;
+  } = {}
+): { summary: GameReview["summary"]; moves_analysis: MoveAnalysis[] } {
+  const evalByPly = new Map<number, EvalInput>();
+  for (const e of evaluations) {
+    evalByPly.set(Number(e.ply), e);
+  }
+  const epds = moves.map((m) => m.epd_after || fenToEpd(m.fen_after));
+  const { eco, openingName, bookDepth } = detectOpeningFromEpds(epds, ecoByEpd);
+
+  const emptyCounts = (): Record<MoveClassification, number> => ({
+    brilliant: 0,
+    great: 0,
+    best: 0,
+    excellent: 0,
+    good: 0,
+    book: 0,
+    inaccuracy: 0,
+    mistake: 0,
+    blunder: 0,
+    missed_win: 0,
+    missed_opportunity: 0,
+  });
+
+  const counts = { white: emptyCounts(), black: emptyCounts() };
+  const accuracies = { white: [] as number[], black: [] as number[] };
+  const cpls = { white: [] as number[], black: [] as number[] };
+  const phaseAcc = {
+    white: { opening: [] as number[], middlegame: [] as number[], endgame: [] as number[] },
+    black: { opening: [] as number[], middlegame: [] as number[], endgame: [] as number[] },
+  };
+  const evalSeries: GameReview["summary"]["eval_series"] = [];
+  const analyzedMoves: MoveAnalysis[] = [];
+
+  const e0 = evalByPly.get(0);
+  if (e0) {
+    const cp0 = scoreToCpWhite(e0.eval_cp, e0.mate);
+    evalSeries.push({
+      ply: 0,
+      label: "Start",
+      eval_cp: Math.max(-1200, Math.min(1200, cp0)),
+      raw_cp: cp0,
+      mate: e0.mate ?? null,
+      win_prob_white: Math.round(cpToWinProbWhite(cp0) * 100) / 100,
+    });
+  }
+
+  for (const moveItem of moves) {
+    const ply = Number(moveItem.ply);
+    const color = moveItem.color;
+    const sign = color === "white" ? 1 : -1;
+    const fenBefore = moveItem.fen_before;
+    const boardBefore = new Chess(fenBefore);
+
+    const evBefore: Partial<EvalInput> = evalByPly.get(ply - 1) || {};
+    const evAfter: Partial<EvalInput> = evalByPly.get(ply) || {};
+
+    const cpWhiteBefore = scoreToCpWhite(evBefore.eval_cp, evBefore.mate);
+    const cpWhiteAfter = scoreToCpWhite(evAfter.eval_cp, evAfter.mate);
+
+    const winWhiteBefore = cpToWinProbWhite(cpWhiteBefore);
+    const winWhiteAfter = cpToWinProbWhite(cpWhiteAfter);
+
+    const winMoverBefore = color === "white" ? winWhiteBefore : 100.0 - winWhiteBefore;
+    const winMoverAfter = color === "white" ? winWhiteAfter : 100.0 - winWhiteAfter;
+    const winLoss = Math.max(0.0, winMoverBefore - winMoverAfter);
+
+    const moverCpBefore = cpWhiteBefore * sign;
+    const moverCpAfter = cpWhiteAfter * sign;
+    const rawCpLoss = Math.max(0, moverCpBefore - moverCpAfter);
+    const cappedCpLoss = Math.min(1000, rawCpLoss);
+
+    const bestUci = evBefore.best_move_uci || null;
+    const bestSan = uciToSan(fenBefore, bestUci);
+    const multipv = evBefore.multipv || [];
+
+    let secondBestGap = 0.0;
+    if (multipv.length >= 2) {
+      const pv1Cp = scoreToCpWhite(multipv[0].eval_cp, multipv[0].mate);
+      const pv2Cp = scoreToCpWhite(multipv[1].eval_cp, multipv[1].mate);
+      const w1 = color === "white" ? cpToWinProbWhite(pv1Cp) : 100.0 - cpToWinProbWhite(pv1Cp);
+      const w2 = color === "white" ? cpToWinProbWhite(pv2Cp) : 100.0 - cpToWinProbWhite(pv2Cp);
+      secondBestGap = Math.max(0.0, w1 - w2);
+    }
+
+    const inBook = ply <= bookDepth && bookDepth > 0;
+    const phase = determinePhase(boardBefore, ply, inBook);
+    const isBestPlayed = Boolean(bestUci && moveItem.uci === bestUci);
+
+    let classification: MoveClassification;
+    if (inBook && winLoss <= 3.5) {
+      classification = "book";
+    } else if (
+      (isBestPlayed || winLoss <= 1.5) &&
+      winMoverBefore < 88.0 &&
+      winMoverAfter >= 45.0 &&
+      isSacrificeMove(fenBefore, moveItem.uci)
+    ) {
+      classification = "brilliant";
+    } else if ((isBestPlayed || winLoss <= 1.5) && winMoverBefore <= 85.0 && secondBestGap >= 8.0) {
+      classification = "great";
+    } else if (isBestPlayed || winLoss <= 0.5) {
+      classification = "best";
+    } else if (winLoss <= 2.0) {
+      classification = "excellent";
+    } else if (winLoss <= 5.0) {
+      classification = "good";
+    } else if (winMoverBefore >= 75.0 && winMoverAfter < 60.0 && winLoss >= 12.0) {
+      classification = "missed_win";
+    } else if (winLoss >= 8.0 && winLoss <= 15.0 && winMoverAfter >= 35.0 && bestUci && !isBestPlayed) {
+      classification = "missed_opportunity";
+    } else if (winLoss <= 10.0) {
+      classification = "inaccuracy";
+    } else if (winLoss <= 20.0) {
+      classification = "mistake";
+    } else {
+      classification = "blunder";
+    }
+
+    const acc = moveAccuracyFromWinLoss(winLoss);
+    counts[color][classification]++;
+    accuracies[color].push(acc);
+    cpls[color].push(cappedCpLoss);
+    phaseAcc[color][phase].push(acc);
+
+    const rec: MoveAnalysis = {
+      ply,
+      move_number: moveItem.move_number,
+      color,
+      san: moveItem.san,
+      uci: moveItem.uci,
+      fen_before: fenBefore,
+      fen_after: moveItem.fen_after,
+      phase,
+      classification,
+      accuracy: acc,
+      cp_loss: cappedCpLoss,
+      win_loss: Math.round(winLoss * 100) / 100,
+      win_prob_before: Math.round(winMoverBefore * 100) / 100,
+      win_prob_after: Math.round(winMoverAfter * 100) / 100,
+      eval_before_cp: cpWhiteBefore,
+      eval_after_cp: cpWhiteAfter,
+      mate_before: evBefore.mate ?? null,
+      mate_after: evAfter.mate ?? null,
+      best_move_uci: bestUci,
+      best_move_san: bestSan,
+      pv_uci: evBefore.pv_uci || [],
+      multipv: multipv as any,
+    };
+    analyzedMoves.push(rec);
+    evalSeries.push({
+      ply,
+      label: `${moveItem.move_number}${color === "white" ? "." : "..."} ${moveItem.san}`,
+      eval_cp: Math.max(-1200, Math.min(1200, cpWhiteAfter)),
+      raw_cp: cpWhiteAfter,
+      mate: evAfter.mate ?? null,
+      win_prob_white: Math.round(winWhiteAfter * 100) / 100,
+      classification,
+    });
+  }
+
+  const avg = (vals: number[]) =>
+    vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : 0.0;
+
+  const wAcc = avg(accuracies.white);
+  const bAcc = avg(accuracies.black);
+  const wAcpl = avg(cpls.white);
+  const bAcpl = avg(cpls.black);
+  const wRes =
+    opts.result === "1-0" ? "win" : opts.result === "0-1" ? "loss" : opts.result === "1/2-1/2" ? "draw" : null;
+  const bRes =
+    opts.result === "0-1" ? "win" : opts.result === "1-0" ? "loss" : opts.result === "1/2-1/2" ? "draw" : null;
+
+  const critical = [...analyzedMoves]
+    .sort((a, b) => {
+      const sa =
+        Math.abs(a.win_prob_after - a.win_prob_before) +
+        (["blunder", "missed_win", "brilliant", "great"].includes(a.classification) ? 10 : 0);
+      const sb =
+        Math.abs(b.win_prob_after - b.win_prob_before) +
+        (["blunder", "missed_win", "brilliant", "great"].includes(b.classification) ? 10 : 0);
+      return sb - sa;
+    })
+    .slice(0, 5)
+    .map((m) => ({
+      ply: m.ply,
+      move_number: m.move_number,
+      color: m.color,
+      san: m.san,
+      classification: m.classification,
+      win_loss: m.win_loss,
+      cp_loss: m.cp_loss,
+      best_move_san: m.best_move_san,
+    }));
+
+  const pickExtremes = (side: "white" | "black") => {
+    const sideMoves = analyzedMoves.filter((m) => m.color === side);
+    const rank: Record<string, number> = { brilliant: 4, great: 3, best: 2, excellent: 1 };
+    const strongest = sideMoves
+      .filter((m) => ["brilliant", "great", "best", "excellent"].includes(m.classification))
+      .sort((a, b) => (rank[b.classification] || 0) - (rank[a.classification] || 0) || b.accuracy - a.accuracy)
+      .slice(0, 3);
+    const weakest = sideMoves
+      .filter((m) =>
+        ["blunder", "missed_win", "mistake", "missed_opportunity", "inaccuracy"].includes(m.classification)
+      )
+      .sort((a, b) => b.win_loss - a.win_loss)
+      .slice(0, 3);
+    return { strongest, weakest };
+  };
+  const wExt = pickExtremes("white");
+  const bExt = pickExtremes("black");
+
+  const summary: GameReview["summary"] = {
+    engine_name: opts.engineName || "Stockfish 19 WASM",
+    depth: opts.depth ?? 14,
+    eco,
+    opening_name: openingName,
+    book_depth: bookDepth,
+    white_accuracy: wAcc,
+    black_accuracy: bAcc,
+    white_acpl: wAcpl,
+    black_acpl: bAcpl,
+    white_estimated_rating: estimateGameRating(wAcc, wAcpl, accuracies.white.length, opts.blackElo, wRes),
+    black_estimated_rating: estimateGameRating(bAcc, bAcpl, accuracies.black.length, opts.whiteElo, bRes),
+    classifications: counts,
+    phase_breakdown: {
+      white: {
+        opening: { accuracy: avg(phaseAcc.white.opening), moves: phaseAcc.white.opening.length },
+        middlegame: { accuracy: avg(phaseAcc.white.middlegame), moves: phaseAcc.white.middlegame.length },
+        endgame: { accuracy: avg(phaseAcc.white.endgame), moves: phaseAcc.white.endgame.length },
+      },
+      black: {
+        opening: { accuracy: avg(phaseAcc.black.opening), moves: phaseAcc.black.opening.length },
+        middlegame: { accuracy: avg(phaseAcc.black.middlegame), moves: phaseAcc.black.middlegame.length },
+        endgame: { accuracy: avg(phaseAcc.black.endgame), moves: phaseAcc.black.endgame.length },
+      },
+    },
+    critical_moments: critical,
+    strongest_moves: { white: wExt.strongest, black: bExt.strongest },
+    weakest_moves: { white: wExt.weakest, black: bExt.weakest },
+    eval_series: evalSeries,
+  };
+
+  return { summary, moves_analysis: analyzedMoves };
+}
+
+export function buildMarkdownReportLocal(game: GameDetail, review: GameReview | null): string {
+  const lines = [
+    `# ChessLab Analysis Report: ${game.white_player} vs ${game.black_player}`,
+    "",
+    `- **Event**: ${game.event}`,
+    `- **Date**: ${game.date_played}`,
+    `- **Result**: ${game.result}`,
+    `- **Time Control**: ${game.time_control} (${game.time_class})`,
+    `- **Opening**: ${game.eco || "N/A"} — ${game.opening_name || "Unknown"}`,
+    `- **Total Plies**: ${game.ply_count}`,
+    "",
+  ];
+  if (review?.summary) {
+    lines.push(
+      "## Game Review Summary",
+      `- **Engine**: ${review.engine_name} (Depth ${review.depth})`,
+      `- **White Accuracy**: ${review.summary.white_accuracy}% (ACPL: ${review.summary.white_acpl})`,
+      `- **Black Accuracy**: ${review.summary.black_accuracy}% (ACPL: ${review.summary.black_acpl})`,
+      ""
+    );
+  }
+  lines.push("## PGN", "```pgn", game.pgn, "```");
+  return lines.join("\n");
+}

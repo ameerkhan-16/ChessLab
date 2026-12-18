@@ -1,0 +1,1068 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  AlertTriangle,
+  BarChart3,
+  Bot,
+  Cpu,
+  ExternalLink,
+  Filter,
+  Pause,
+  Play,
+  SlidersHorizontal,
+  Square,
+  TrendingUp,
+  User,
+} from "lucide-react";
+import { apiRequest } from "../lib/api";
+import { StockfishEngineClient } from "../lib/stockfishWorker";
+import { CLASSIFICATION_META, getChartPalette } from "../lib/themes";
+import { useAppStore } from "../store/useAppStore";
+import { GameDetail, MoveClassification } from "../types/chess";
+import { ClassificationBadge } from "./ClassificationBadge";
+
+const ALL_CLS: MoveClassification[] = [
+  "brilliant",
+  "great",
+  "best",
+  "excellent",
+  "good",
+  "book",
+  "inaccuracy",
+  "mistake",
+  "blunder",
+  "missed_win",
+  "missed_opportunity",
+];
+
+const TC_COLORS: Record<string, string> = {
+  bullet: "#f59e0b",
+  blitz: "#38bdf8",
+  rapid: "#10b981",
+  classical: "#a855f7",
+  correspondence: "#ec4899",
+};
+
+export const AnalyticsView: React.FC = () => {
+  const { theme, engineSettings, fetchGames, selectGame, setActiveTab, pushToast } = useAppStore();
+  const [analyticsTab, setAnalyticsTab] = useState<"account" | "bots">("account");
+  const [timeClass, setTimeClass] = useState("all");
+  const [color, setColor] = useState("all");
+  const [playerFilter, setPlayerFilter] = useState("all");
+  const [manageOpen, setManageOpen] = useState(false);
+  const [manageQuery, setManageQuery] = useState("");
+  const [ratingMode, setRatingMode] = useState<"combined" | "split">("split");
+  const [data, setData] = useState<any>(null);
+
+  // Batch Multi-Game Analysis Queue (Analytics Only)
+  const [batchLimit, setBatchLimit] = useState<number>(10);
+  const [batchDepth, setBatchDepth] = useState<number>(10);
+  const [batchState, setBatchState] = useState<{
+    status: "idle" | "running" | "paused";
+    doneGames: number;
+    totalGames: number;
+    currentLabel: string;
+    plyDone: number;
+    plyTotal: number;
+  }>({
+    status: "idle",
+    doneGames: 0,
+    totalGames: 0,
+    currentLabel: "",
+    plyDone: 0,
+    plyTotal: 0,
+  });
+
+  const pauseRef = useRef(false);
+  const cancelRef = useRef(false);
+  const batchEngineRef = useRef<StockfishEngineClient | null>(null);
+
+  const loadAnalytics = async () => {
+    try {
+      const qs = new URLSearchParams({
+        time_class: timeClass,
+        color,
+        player: playerFilter,
+      });
+      const res = await apiRequest(`/api/analytics/player?${qs.toString()}`);
+      setData(res);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    loadAnalytics();
+  }, [timeClass, color, playerFilter]);
+
+  const toggleGameInclusion = async (gameId: string, nextValue: boolean) => {
+    try {
+      await apiRequest(`/api/games/${gameId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ include_in_analytics: nextValue }),
+      });
+      await Promise.all([loadAnalytics(), fetchGames()]);
+    } catch (err: any) {
+      pushToast(err?.message || "Failed to update game analytics flag", "error");
+    }
+  };
+
+  const bulkSetAnalytics = async (gameIds: string[], include: boolean) => {
+    if (gameIds.length === 0) return;
+    try {
+      await apiRequest("/api/games/analytics-bulk", {
+        method: "POST",
+        body: JSON.stringify({ game_ids: gameIds, include_in_analytics: include }),
+      });
+      await Promise.all([loadAnalytics(), fetchGames()]);
+      pushToast(
+        `${include ? "Included" : "Excluded"} ${gameIds.length} game(s) in Analytics`,
+        "success"
+      );
+    } catch (err: any) {
+      pushToast(err?.message || "Bulk update failed", "error");
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      cancelRef.current = true;
+      batchEngineRef.current?.terminate();
+    };
+  }, []);
+
+  const runBatchAnalysis = async () => {
+    cancelRef.current = false;
+    pauseRef.current = false;
+
+    const queue = await apiRequest<
+      Array<{
+        id: string;
+        white_player: string;
+        black_player: string;
+        ply_count: number;
+      }>
+    >(`/api/analytics/unreviewed-games?limit=${batchLimit}`);
+
+    if (!queue.length) {
+      pushToast("All games in your library are already analyzed!", "info");
+      return;
+    }
+
+    if (!batchEngineRef.current) {
+      batchEngineRef.current = new StockfishEngineClient(false, engineSettings.engineId);
+    }
+
+    setBatchState({
+      status: "running",
+      doneGames: 0,
+      totalGames: queue.length,
+      currentLabel: "",
+      plyDone: 0,
+      plyTotal: 0,
+    });
+
+    try {
+      await batchEngineRef.current.init(false, engineSettings.engineId, engineSettings.profile);
+      for (let i = 0; i < queue.length; i++) {
+        if (cancelRef.current) break;
+
+        while (pauseRef.current && !cancelRef.current) {
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        if (cancelRef.current) break;
+
+        const item = queue[i];
+        setBatchState((s) => ({
+          ...s,
+          status: "running",
+          currentLabel: `${item.white_player} vs ${item.black_player}`,
+          plyDone: 0,
+          plyTotal: item.ply_count + 1,
+        }));
+
+        try {
+          const detail = await apiRequest<GameDetail>(`/api/games/${item.id}`);
+          const evals = await batchEngineRef.current.analyzeFullGame(
+            detail.moves_json,
+            detail.initial_fen,
+            {
+              depth: batchDepth,
+              movetimeMs: 0,
+              engineId: engineSettings.engineId,
+              shouldCancel: () => cancelRef.current,
+              onProgress: (done, total) =>
+                setBatchState((s) => ({ ...s, plyDone: done, plyTotal: total })),
+            }
+          );
+
+          await apiRequest(`/api/reviews/${item.id}`, {
+            method: "POST",
+            body: JSON.stringify({
+              engine_name: batchEngineRef.current.getEngineDisplayName(),
+              depth: batchDepth,
+              evaluations: evals,
+              generate_puzzles: true,
+            }),
+          });
+          await loadAnalytics();
+        } catch (gameErr: any) {
+          if (gameErr?.message === "Analysis cancelled") {
+            throw gameErr;
+          }
+          pushToast(
+            `Skipped ${item.white_player} vs ${item.black_player}: ${gameErr?.message || "engine error"}`,
+            "error"
+          );
+        }
+
+        setBatchState((s) => ({ ...s, doneGames: i + 1 }));
+        // Yield briefly to keep UI responsive on low-RAM devices
+        await new Promise((r) => setTimeout(r, 140));
+      }
+      await fetchGames();
+      if (!cancelRef.current) {
+        pushToast("Batch analytics queue complete!", "success");
+      }
+    } catch (err: any) {
+      if (err?.message !== "Analysis cancelled") {
+        pushToast(err?.message || "Batch analysis stopped", "error");
+      }
+    } finally {
+      setBatchState({
+        status: "idle",
+        doneGames: 0,
+        totalGames: 0,
+        currentLabel: "",
+        plyDone: 0,
+        plyTotal: 0,
+      });
+    }
+  };
+
+  if (!data) {
+    return (
+      <div className="p-8 text-center text-sm text-slate-400">
+        Loading player analytics...
+      </div>
+    );
+  }
+
+  const {
+    totals,
+    by_color,
+    by_time_class,
+    opening_performance,
+    rating_history,
+    rating_history_by_time_class,
+    rating_summary,
+    accuracy_trend,
+    classification_tally,
+    weaknesses,
+    historical_comparison,
+    unreviewed_count,
+    available_players,
+    excluded_count,
+    engine_vs_engine_excluded,
+    analytics_games,
+    bot_analytics,
+  } = data;
+
+  const palette = getChartPalette(theme);
+
+  // Build split-series dataset aligned by chronological index
+  const splitRatingData = (() => {
+    if (ratingMode === "combined") return rating_history;
+    const keys = Object.keys(rating_history_by_time_class || {}).filter(
+      (k) => (rating_history_by_time_class[k] || []).length > 0
+    );
+    if (keys.length <= 1) return rating_history;
+    return (rating_history || []).map((pt: any) => ({
+      ...pt,
+      [pt.time_class]: pt.elo,
+    }));
+  })();
+
+  const activeTcKeys = Object.keys(rating_history_by_time_class || {}).filter(
+    (k) => (rating_history_by_time_class[k] || []).length > 0
+  );
+
+  const totalClassifiedMoves = Object.values(classification_tally || {}).reduce(
+    (acc: number, v: any) => acc + Number(v || 0),
+    0
+  );
+
+  return (
+    <div className="space-y-4">
+      {/* Header & Filters */}
+      <div className="rounded-lg bg-slate-900 border border-slate-800 px-4 py-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <BarChart3 className="w-4 h-4 text-emerald-400" />
+            <h2 className="text-sm font-semibold text-white">Player Performance Analytics</h2>
+            {(engine_vs_engine_excluded > 0 || excluded_count > 0) && (
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400">
+                {engine_vs_engine_excluded > 0 ? `${engine_vs_engine_excluded} EvE` : ""}
+                {engine_vs_engine_excluded > 0 && excluded_count > 0 ? " • " : ""}
+                {excluded_count > 0 ? `${excluded_count} opted-out` : ""} excluded
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="cl-tab-group text-xs">
+              <button
+                type="button"
+                onClick={() => setAnalyticsTab("account")}
+                className={`h-7 px-2.5 rounded-md font-medium flex items-center gap-1.5 cursor-pointer ${
+                  analyticsTab === "account" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <User className="w-3.5 h-3.5" />
+                My Account
+              </button>
+              <button
+                type="button"
+                onClick={() => setAnalyticsTab("bots")}
+                className={`h-7 px-2.5 rounded-md font-medium flex items-center gap-1.5 cursor-pointer ${
+                  analyticsTab === "bots" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <Bot className="w-3.5 h-3.5" />
+                Bot &amp; Engine ({bot_analytics?.totals?.games || 0})
+              </button>
+            </div>
+            {analyticsTab === "account" && (
+              <>
+                <select
+                  value={playerFilter}
+                  onChange={(e) => setPlayerFilter(e.target.value)}
+                  aria-label="Filter analytics by primary account"
+                  className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 text-xs max-w-[190px]"
+                >
+                  <option value="all">Primary Account (Auto)</option>
+                  {(available_players || []).map((p: any) => (
+                    <option key={p.name} value={p.name}>
+                      {p.name} ({p.count}g)
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={timeClass}
+                  onChange={(e) => setTimeClass(e.target.value)}
+                  className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 text-xs"
+                >
+                  <option value="all">All Time Controls</option>
+                  <option value="bullet">Bullet</option>
+                  <option value="blitz">Blitz</option>
+                  <option value="rapid">Rapid</option>
+                  <option value="classical">Classical</option>
+                </select>
+              </>
+            )}
+            <select
+              value={color}
+              onChange={(e) => setColor(e.target.value)}
+              className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 text-xs"
+            >
+              <option value="all">White &amp; Black</option>
+              <option value="white">White Only</option>
+              <option value="black">Black Only</option>
+            </select>
+            {analyticsTab === "account" && (
+              <button
+                type="button"
+                onClick={() => setManageOpen((v) => !v)}
+                className={`h-8 px-2.5 rounded-md border text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                  manageOpen
+                    ? "bg-emerald-600 text-white border-emerald-500"
+                    : "bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                Manage Games
+              </button>
+            )}
+          </div>
+        </div>
+
+        {analyticsTab === "account" && manageOpen && (
+          <div className="pt-2.5 border-t border-slate-800 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <input
+                  type="text"
+                  value={manageQuery}
+                  onChange={(e) => setManageQuery(e.target.value)}
+                  placeholder="Filter games to include/exclude from Analytics..."
+                  className="h-7 px-2.5 rounded-md bg-slate-950 border border-slate-800 text-xs flex-1 max-w-sm"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const botIds = (analytics_games || [])
+                      .filter((g: any) =>
+                        ["bot", "vs_engine", "opening_bot"].includes(g.source) &&
+                        g.include_in_analytics
+                      )
+                      .map((g: any) => g.id);
+                    bulkSetAnalytics(botIds, false);
+                  }}
+                  className="h-7 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] font-medium cursor-pointer"
+                >
+                  Exclude All Bot Games
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const importedIds = (analytics_games || [])
+                      .filter(
+                        (g: any) =>
+                          !["bot", "vs_engine", "engine_vs_engine", "opening_bot"].includes(
+                            g.source
+                          ) && !g.include_in_analytics
+                      )
+                      .map((g: any) => g.id);
+                    bulkSetAnalytics(importedIds, true);
+                  }}
+                  className="h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium cursor-pointer"
+                >
+                  Include All Imported
+                </button>
+              </div>
+            </div>
+
+            <div className="max-h-52 overflow-y-auto divide-y divide-slate-800/70 rounded-md bg-slate-950 border border-slate-800">
+              {(analytics_games || [])
+                .filter((g: any) => {
+                  const q = manageQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    g.white_player.toLowerCase().includes(q) ||
+                    g.black_player.toLowerCase().includes(q) ||
+                    g.source.toLowerCase().includes(q)
+                  );
+                })
+                .map((g: any) => (
+                  <label
+                    key={g.id}
+                    className="flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-slate-900/60 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(g.include_in_analytics)}
+                        onChange={(e) => toggleGameInclusion(g.id, e.target.checked)}
+                        className="accent-emerald-500"
+                      />
+                      <span className="truncate font-medium text-slate-200">
+                        {g.white_player} vs {g.black_player}
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                        ({g.result})
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 text-[10px] font-mono text-slate-400">
+                      <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800">
+                        {g.source}
+                      </span>
+                      <span>{g.date_played}</span>
+                    </div>
+                  </label>
+                ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {analyticsTab === "bots" ? (
+        <div className="space-y-4">
+          {/* Bot / Engine KPI Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div className="text-[11px] font-medium text-slate-400">Bot &amp; Engine Win Rate</div>
+              <div className="text-xl font-mono font-semibold text-white mt-1 tabular-nums">
+                {bot_analytics?.win_rate ?? 0}%
+              </div>
+              <div className="text-[11px] font-mono text-slate-400 mt-1">
+                {bot_analytics?.totals?.wins || 0}W / {bot_analytics?.totals?.draws || 0}D /{" "}
+                {bot_analytics?.totals?.losses || 0}L ({bot_analytics?.totals?.games || 0})
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div className="text-[11px] font-medium text-slate-400">White vs Black vs Bots</div>
+              <div className="text-xs font-mono font-semibold text-white mt-1.5">
+                White: {bot_analytics?.by_color?.white?.win_rate ?? 0}%{" "}
+                <span className="text-slate-400 font-normal">
+                  ({bot_analytics?.by_color?.white?.games || 0}g)
+                </span>
+              </div>
+              <div className="text-xs font-mono font-semibold text-slate-300 mt-1">
+                Black: {bot_analytics?.by_color?.black?.win_rate ?? 0}%{" "}
+                <span className="text-slate-400 font-normal">
+                  ({bot_analytics?.by_color?.black?.games || 0}g)
+                </span>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div className="text-[11px] font-medium text-slate-400">Avg Accuracy vs Bots</div>
+              <div className="text-xl font-mono font-semibold text-emerald-400 mt-1 tabular-nums">
+                {bot_analytics?.avg_accuracy !== null && bot_analytics?.avg_accuracy !== undefined
+                  ? `${bot_analytics.avg_accuracy}%`
+                  : "—"}
+              </div>
+              <div className="text-[11px] font-mono text-slate-400 mt-1">
+                {bot_analytics?.reviewed_games || 0} reviewed • ACPL {bot_analytics?.avg_acpl ?? "—"}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div className="text-[11px] font-medium text-slate-400">Opponents Faced</div>
+              <div className="text-xl font-mono font-semibold text-white mt-1 tabular-nums">
+                {bot_analytics?.by_bot?.length || 0}
+              </div>
+              <div className="text-[11px] font-mono text-slate-400 mt-1">
+                Isolated from online rating
+              </div>
+            </div>
+          </div>
+
+          <div className="grid lg:grid-cols-2 gap-4">
+            <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3">
+              <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+                <Bot className="w-4 h-4 text-emerald-400" />
+                Performance by Bot / Engine
+              </div>
+              {!bot_analytics?.by_bot?.length ? (
+                <div className="text-xs text-slate-400 py-6">
+                  No saved Bot or Engine games yet. Play a match in Play vs Engine and click Save &amp; Review!
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="text-slate-400 border-b border-slate-800">
+                      <tr>
+                        <th className="py-2 pr-3 font-medium">Bot / Engine</th>
+                        <th className="py-2 pr-3 font-medium">Elo</th>
+                        <th className="py-2 pr-3 font-medium">Games</th>
+                        <th className="py-2 pr-3 font-medium">W/D/L</th>
+                        <th className="py-2 pr-3 font-medium">Win %</th>
+                        <th className="py-2 font-medium">Acc</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/70">
+                      {bot_analytics.by_bot.map((b: any) => (
+                        <tr key={b.bot_name} className="text-slate-200">
+                          <td className="py-2 pr-3 font-medium">{b.bot_name}</td>
+                          <td className="py-2 pr-3 font-mono text-slate-400">{b.bot_elo || "—"}</td>
+                          <td className="py-2 pr-3 font-mono">{b.games}</td>
+                          <td className="py-2 pr-3 font-mono">
+                            {b.wins}/{b.draws}/{b.losses}
+                          </td>
+                          <td className="py-2 pr-3 font-mono font-semibold text-emerald-400">
+                            {b.win_rate}%
+                          </td>
+                          <td className="py-2 font-mono">
+                            {b.avg_accuracy !== null ? `${b.avg_accuracy}%` : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3">
+              <div className="text-xs font-semibold text-white">Recent Bot &amp; Engine Matches</div>
+              <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                {!bot_analytics?.recent_games?.length ? (
+                  <div className="text-xs text-slate-400 py-6">No saved bot matches yet.</div>
+                ) : (
+                  bot_analytics.recent_games.map((g: any) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={async () => {
+                        await selectGame(g.id);
+                        setActiveTab("analysis");
+                      }}
+                      className="w-full p-2.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 flex items-center justify-between gap-2 text-xs cursor-pointer"
+                    >
+                      <div className="min-w-0 text-left">
+                        <div className="font-medium text-white truncate">
+                          vs {g.bot_name} {g.bot_elo ? `(${g.bot_elo})` : ""} •{" "}
+                          <span className="capitalize text-slate-400">{g.user_color}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {g.date_played} • {g.eco || ""} {g.opening_name || g.source}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 font-mono">
+                        {g.accuracy !== null && (
+                          <span className="text-emerald-400">{g.accuracy}%</span>
+                        )}
+                        <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-200">
+                          {g.result}
+                        </span>
+                        <ExternalLink className="w-3 h-3 text-slate-400" />
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+      {/* Batch Multi-Game Analysis Queue (Analytics Only) */}
+      <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+              <Cpu className="w-4 h-4 text-emerald-400" />
+              Batch Multi-Game Analysis Queue (<span className="font-mono">{unreviewed_count ?? 0}</span> unreviewed)
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              Analyze multiple unreviewed games in the background with low-RAM throttling to populate accuracy, move classifications, and weakness insights.
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select
+              value={batchLimit}
+              disabled={batchState.status !== "idle"}
+              onChange={(e) => setBatchLimit(Number(e.target.value))}
+              className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800"
+            >
+              <option value={5}>Next 5 games</option>
+              <option value={15}>Next 15 games</option>
+              <option value={50}>Next 50 games</option>
+              <option value={500}>All unreviewed (up to 500)</option>
+            </select>
+            <select
+              value={batchDepth}
+              disabled={batchState.status !== "idle"}
+              onChange={(e) => setBatchDepth(Number(e.target.value))}
+              className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 font-mono"
+            >
+              <option value={8}>Depth 8 (Fastest / 4GB RAM)</option>
+              <option value={10}>Depth 10 (Balanced)</option>
+              <option value={12}>Depth 12 (Accurate)</option>
+              <option value={16}>Depth 16 (Deep)</option>
+              <option value={20}>Depth 20 (Very Deep)</option>
+            </select>
+
+            {batchState.status === "idle" ? (
+              <button
+                type="button"
+                onClick={runBatchAnalysis}
+                disabled={!unreviewed_count}
+                className="h-8 px-3.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-medium flex items-center gap-1.5 cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5" />
+                Analyze Queue
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    pauseRef.current = !pauseRef.current;
+                    setBatchState((s) => ({
+                      ...s,
+                      status: pauseRef.current ? "paused" : "running",
+                    }));
+                  }}
+                  className="h-8 px-3 rounded-md bg-amber-600 text-white font-medium flex items-center gap-1 cursor-pointer"
+                >
+                  <Pause className="w-3.5 h-3.5" />
+                  {batchState.status === "paused" ? "Resume" : "Pause"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancelRef.current = true;
+                  }}
+                  className="h-8 px-3 rounded-md bg-rose-600 text-white font-medium flex items-center gap-1 cursor-pointer"
+                >
+                  <Square className="w-3.5 h-3.5" />
+                  Cancel
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {batchState.status !== "idle" && (
+          <div className="space-y-1.5">
+            <div className="flex justify-between text-[11px] text-slate-300">
+              <span>
+                {batchState.status === "paused" ? "Paused" : "Analyzing"}: {batchState.currentLabel}{" "}
+                <span className="font-mono">(ply {batchState.plyDone}/{batchState.plyTotal})</span>
+              </span>
+              <span className="font-mono text-emerald-400">
+                {batchState.doneGames} / {batchState.totalGames} games
+              </span>
+            </div>
+            <div className="w-full h-1.5 rounded bg-slate-950 border border-slate-800 overflow-hidden">
+              <div
+                className="h-full bg-emerald-500 transition-all duration-200"
+                style={{
+                  width: `${
+                    batchState.totalGames
+                      ? Math.round((batchState.doneGames / batchState.totalGames) * 100)
+                      : 0
+                  }%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Top KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
+          <div className="text-[11px] font-medium text-slate-400">Games &amp; Win Rate</div>
+          <div className="text-xl font-mono font-semibold text-white mt-1 tabular-nums">{data.win_rate}%</div>
+          <div className="text-[11px] font-mono text-slate-400 mt-1">
+            {totals.wins}W / {totals.draws}D / {totals.losses}L ({totals.games})
+          </div>
+        </div>
+
+        <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
+          <div className="text-[11px] font-medium text-slate-400">White vs Black</div>
+          <div className="text-xs font-mono font-semibold text-white mt-1.5">
+            White: {by_color.white.win_rate}% <span className="text-slate-400 font-normal">({by_color.white.games}g)</span>
+          </div>
+          <div className="text-xs font-mono font-semibold text-slate-300 mt-1">
+            Black: {by_color.black.win_rate}% <span className="text-slate-400 font-normal">({by_color.black.games}g)</span>
+          </div>
+        </div>
+
+        <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
+          <div className="text-[11px] font-medium text-slate-400">Reviewed Games</div>
+          <div className="text-xl font-mono font-semibold text-emerald-400 mt-1 tabular-nums">
+            {data.blunder_stats?.reviewed_games || 0}
+          </div>
+          <div className="text-[11px] font-mono text-slate-400 mt-1">
+            {totalClassifiedMoves} classified moves
+          </div>
+        </div>
+
+        <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
+          <div className="text-[11px] font-medium text-slate-400">Historical Comparison</div>
+          <div className="text-xs text-slate-300 mt-1.5 font-mono">
+            Earlier ({historical_comparison.earlier.games}g):{" "}
+            <strong className="text-white">{historical_comparison.earlier.win_rate}%</strong>
+          </div>
+          <div className="text-xs text-emerald-400 mt-1 font-mono">
+            Recent ({historical_comparison.recent.games}g):{" "}
+            <strong>{historical_comparison.recent.win_rate}%</strong>
+          </div>
+        </div>
+      </div>
+
+      {/* Full Move Classification Tally */}
+      <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-semibold text-white">
+            Move Classification Breakdown
+          </h3>
+          <span className="text-[11px] font-mono text-slate-400">
+            Total Moves: {totalClassifiedMoves}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+          {ALL_CLS.map((cls) => {
+            const meta = CLASSIFICATION_META[cls];
+            const count = Number(classification_tally?.[cls] || 0);
+            const pct = totalClassifiedMoves ? ((count / totalClassifiedMoves) * 100).toFixed(1) : "0.0";
+            return (
+              <div
+                key={cls}
+                className="p-2.5 rounded-md bg-slate-950 border border-slate-800 flex items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <ClassificationBadge classification={cls} size="sm" title={meta.label} />
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-medium text-slate-200 truncate">
+                      {meta.label}
+                    </div>
+                    <div className="text-[10px] font-mono text-slate-400">{pct}%</div>
+                  </div>
+                </div>
+                <span className="font-mono text-xs font-semibold text-white tabular-nums">{count}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Charts Row */}
+      <div className="grid lg:grid-cols-2 gap-4">
+        <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+              <TrendingUp className="w-4 h-4 text-sky-400" />
+              Rating History (Chronological)
+            </div>
+            <div className="cl-tab-group text-[11px]">
+              <button
+                type="button"
+                onClick={() => setRatingMode("split")}
+                className={`px-2 py-0.5 rounded cursor-pointer ${
+                  ratingMode === "split" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                By Speed
+              </button>
+              <button
+                type="button"
+                onClick={() => setRatingMode("combined")}
+                className={`px-2 py-0.5 rounded cursor-pointer ${
+                  ratingMode === "combined" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Combined
+              </button>
+            </div>
+          </div>
+
+          {rating_summary && Object.keys(rating_summary).length > 0 && (
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              {Object.entries(rating_summary).map(([tc, info]: [string, any]) => (
+                <div
+                  key={tc}
+                  className="px-2 py-1 rounded-md bg-slate-950 border border-slate-800 flex items-center gap-1.5"
+                >
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ backgroundColor: TC_COLORS[tc] || "#38bdf8" }}
+                  />
+                  <span className="capitalize font-medium text-slate-200">{tc}:</span>
+                  <span className="font-mono text-white">{info.latest}</span>
+                  <span
+                    className={`font-mono ${
+                      info.delta >= 0 ? "text-emerald-400" : "text-rose-400"
+                    }`}
+                  >
+                    ({info.delta >= 0 ? "+" : ""}
+                    {info.delta})
+                  </span>
+                  <span className="text-slate-500 font-mono">Peak {info.peak}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="h-56">
+            {rating_history.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={splitRatingData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} />
+                  <XAxis
+                    dataKey="timestamp_label"
+                    tick={{ fontSize: 10, fill: palette.tick }}
+                    minTickGap={24}
+                  />
+                  <YAxis domain={["auto", "auto"]} tick={{ fontSize: 10, fill: palette.tick }} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: palette.tooltipBg,
+                      borderColor: palette.tooltipBorder,
+                      color: palette.tooltipText,
+                      fontSize: "12px",
+                      borderRadius: "6px",
+                    }}
+                  />
+                  {ratingMode === "split" && activeTcKeys.length > 1 ? (
+                    <>
+                      <Legend wrapperStyle={{ fontSize: "11px" }} />
+                      {activeTcKeys.map((tc) => (
+                        <Line
+                          key={tc}
+                          type="monotone"
+                          dataKey={tc}
+                          name={tc}
+                          connectNulls
+                          stroke={TC_COLORS[tc] || "#38bdf8"}
+                          strokeWidth={1.75}
+                          dot={{ r: 2 }}
+                        />
+                      ))}
+                    </>
+                  ) : (
+                    <Line
+                      type="monotone"
+                      dataKey="elo"
+                      name="Elo"
+                      stroke="#38bdf8"
+                      strokeWidth={1.75}
+                      dot={{ r: 2 }}
+                    />
+                  )}
+                </LineChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex items-center justify-center text-xs text-slate-500">
+                Import rated games to see your Elo trajectory.
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-lg bg-slate-900 border border-slate-800 p-4">
+          <div className="text-xs font-semibold text-slate-200 mb-3 flex items-center gap-1.5">
+            <TrendingUp className="w-4 h-4 text-emerald-400" />
+            Accuracy Trends (Reviewed Games)
+          </div>
+          <div className="h-56">
+            {accuracy_trend.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={accuracy_trend}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} />
+                  <XAxis dataKey="date" tick={{ fontSize: 10, fill: palette.tick }} />
+                  <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: palette.tick }} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: palette.tooltipBg,
+                      borderColor: palette.tooltipBorder,
+                      color: palette.tooltipText,
+                      fontSize: "12px",
+                      borderRadius: "6px",
+                    }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="accuracy"
+                    stroke={theme === "light" ? "#2B5B84" : "#5B9BD5"}
+                    strokeWidth={1.75}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex items-center justify-center text-xs text-slate-500">
+                Use the Batch Queue above or Game Review to populate accuracy trends.
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Time Control Breakdown & Weakness Detection */}
+      <div className="grid lg:grid-cols-2 gap-4">
+        <div className="rounded-lg bg-slate-900 border border-slate-800 p-4">
+          <div className="text-xs font-semibold text-slate-200 mb-3">
+            Time-Control Performance
+          </div>
+          <div className="h-52">
+            {by_time_class.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={by_time_class}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} />
+                  <XAxis dataKey="time_class" tick={{ fontSize: 11, fill: palette.tick }} />
+                  <YAxis tick={{ fontSize: 10, fill: palette.tick }} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: palette.tooltipBg,
+                      borderColor: palette.tooltipBorder,
+                      color: palette.tooltipText,
+                      fontSize: "12px",
+                      borderRadius: "6px",
+                    }}
+                  />
+                  <Bar dataKey="wins" fill="#10b981" name="Wins" radius={[3, 3, 0, 0]} />
+                  <Bar dataKey="draws" fill="#64748b" name="Draws" radius={[3, 3, 0, 0]} />
+                  <Bar dataKey="losses" fill="#f43f5e" name="Losses" radius={[3, 3, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex items-center justify-center text-xs text-slate-500">
+                No games yet.
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-2.5">
+          <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+            <AlertTriangle className="w-4 h-4 text-amber-400" />
+            Automated Weakness Detection
+          </div>
+          {weaknesses.length === 0 ? (
+            <div className="text-xs text-slate-400 py-6">
+              No major statistical weaknesses flagged yet (or review more games to unlock phase &amp; blunder diagnostics).
+            </div>
+          ) : (
+            weaknesses.map((w: any, idx: number) => (
+              <div
+                key={idx}
+                className="p-3 rounded-md bg-amber-500/10 border border-amber-500/25 text-xs"
+              >
+                <div className="font-semibold text-amber-300">
+                  {w.area} — {w.metric}
+                </div>
+                <div className="text-slate-300 mt-0.5">{w.recommendation}</div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Opening Performance Table */}
+      <div className="rounded-lg bg-slate-900 border border-slate-800 p-4">
+        <div className="text-xs font-semibold text-slate-200 mb-3">Opening Performance</div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="text-slate-400 border-b border-slate-800">
+              <tr>
+                <th className="py-2 pr-3 font-medium">ECO</th>
+                <th className="py-2 pr-3 font-medium">Opening</th>
+                <th className="py-2 pr-3 font-medium">Games</th>
+                <th className="py-2 pr-3 font-medium">W / D / L</th>
+                <th className="py-2 pr-3 font-medium">Win %</th>
+                <th className="py-2 font-medium">Avg Accuracy</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/70">
+              {opening_performance.map((op: any, i: number) => (
+                <tr key={i} className="text-slate-200 hover:bg-slate-950/60">
+                  <td className="py-2 pr-3 font-mono text-emerald-300">{op.eco}</td>
+                  <td className="py-2 pr-3">{op.opening_name}</td>
+                  <td className="py-2 pr-3 font-mono">{op.games}</td>
+                  <td className="py-2 pr-3 font-mono">
+                    {op.wins}/{op.draws}/{op.losses}
+                  </td>
+                  <td className="py-2 pr-3 font-mono font-medium">{op.win_rate}%</td>
+                  <td className="py-2 font-mono">
+                    {op.avg_accuracy !== null ? `${op.avg_accuracy}%` : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+        </>
+      )}
+    </div>
+  );
+};

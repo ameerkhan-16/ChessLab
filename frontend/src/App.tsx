@@ -1,0 +1,928 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Chess } from "chess.js";
+import { Arrow } from "react-chessboard";
+import {
+  BarChart3,
+  BookOpen,
+  Brain,
+  Crown,
+  FolderKanban,
+  LayoutDashboard,
+  LogOut,
+  Moon,
+  Plus,
+  Search,
+  Settings,
+  Sparkles,
+  Sun,
+  Swords,
+  Wrench,
+} from "lucide-react";
+import { apiRequest, downloadFileFromApi } from "./lib/api";
+import { classifyLiveMove, cpToWinProbWhite, scoreToCpWhite } from "./lib/liveClassifier";
+import { sharedEngine } from "./lib/stockfishWorker";
+import { useResponsiveBoardSize } from "./lib/useResponsiveBoardSize";
+import {
+  annotateNodeInTree,
+  deleteVariationBranch,
+  findMainlineNodeAtPly,
+  findNodeById,
+  findParentById,
+  findPathToNode,
+  insertEngineLineIntoTree,
+  insertMoveIntoTree,
+  STANDARD_FEN,
+} from "./lib/variationTree";
+import { AppTab, useAppStore } from "./store/useAppStore";
+import { EngineEvalResult, MoveAnalysis, SavedVariation } from "./types/chess";
+import { AnalysisBoard } from "./components/AnalysisBoard";
+import { AnalyticsView } from "./components/AnalyticsView";
+import { AuthView } from "./components/AuthView";
+import { CoachSidebar } from "./components/CoachSidebar";
+import { EvalBar } from "./components/EvalBar";
+import { GameLibrary } from "./components/GameLibrary";
+import { GameReviewPanel } from "./components/GameReviewPanel";
+import { ImportModal } from "./components/ImportModal";
+import { MoveListAndVariations } from "./components/MoveListAndVariations";
+import { OfflineCoachBubble } from "./components/OfflineCoachBubble";
+import { OpeningExplorerView } from "./components/OpeningExplorerView";
+import { PlayVsEngineView } from "./components/PlayVsEngineView";
+import { SettingsModal } from "./components/SettingsModal";
+import { SharedAnalysisView } from "./components/SharedAnalysisView";
+import { ToolsAndCompareView } from "./components/ToolsAndCompareView";
+import { TrainingView } from "./components/TrainingView";
+
+export function App() {
+  const {
+    user,
+    authChecked,
+    bootstrapAuth,
+    logout,
+    activeTab,
+    setActiveTab,
+    theme,
+    setTheme,
+    boardThemeId,
+    pieceThemeId,
+    games,
+    activeGame,
+    activeReview,
+    setActiveReview,
+    variationTree,
+    setVariationTree,
+    activeNodeId,
+    setActiveNodeId,
+    savedVariations,
+    refreshSavedVariations,
+    boardOrientation,
+    setBoardOrientation,
+    engineSettings,
+    liveEval,
+    setLiveEval,
+    engineAnalyzing,
+    setEngineAnalyzing,
+    reviewProgress,
+    setReviewProgress,
+    selectGame,
+    fetchGames,
+    toasts,
+    dismissToast,
+    pushToast,
+  } = useAppStore();
+
+  const [shareSlug, setShareSlug] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("share");
+  });
+  const [importOpen, setImportOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [analysisSubTab, setAnalysisSubTab] = useState<"moves" | "review">("moves");
+  const [hintArrows, setHintArrows] = useState<Arrow[]>([]);
+  const [analysisGameQuery, setAnalysisGameQuery] = useState("");
+  const [analysisGameFilter, setAnalysisGameFilter] = useState<"all" | "reviewed" | "unreviewed" | "bot">("all");
+  const [customMoveAnalyses, setCustomMoveAnalyses] = useState<Record<string, MoveAnalysis>>({});
+  const analysisBoardWidth = useResponsiveBoardSize(500, 290);
+  const evalCacheRef = useRef<Map<string, EngineEvalResult>>(new Map());
+  const pendingWhatIfRef = useRef<{
+    nodeId: string;
+    fenBefore: string;
+    fenAfter: string;
+    uci: string;
+    san: string;
+    ply: number;
+    moveNumber: number;
+    color: "white" | "black";
+  } | null>(null);
+
+  useEffect(() => {
+    bootstrapAuth();
+  }, [bootstrapAuth]);
+
+  const activeNode = useMemo(
+    () => findNodeById(variationTree, activeNodeId) || variationTree,
+    [variationTree, activeNodeId]
+  );
+
+  const parentNode = useMemo(
+    () => findParentById(variationTree, activeNode.id),
+    [variationTree, activeNode.id]
+  );
+
+  const activeFen = activeNode.fen || activeGame?.initial_fen || STANDARD_FEN;
+  const activeFenBefore = parentNode?.fen || activeGame?.initial_fen || STANDARD_FEN;
+
+  const activeMoveHistorySan = useMemo(() => {
+    return findPathToNode(variationTree, activeNode.id)
+      .filter((n) => n.id !== "root")
+      .map((n) => n.san);
+  }, [variationTree, activeNode.id]);
+
+  const activeMoveAnalysis = useMemo(() => {
+    if (activeNode.id === "root" || activeNode.ply === 0) return null;
+    if (activeReview && activeNode.source === "mainline") {
+      return activeReview.moves_analysis.find((m) => m.ply === activeNode.ply) || null;
+    }
+    return customMoveAnalyses[activeNode.id] || null;
+  }, [activeReview, activeNode, customMoveAnalyses]);
+
+  useEffect(() => {
+    setCustomMoveAnalyses({});
+    pendingWhatIfRef.current = null;
+  }, [activeGame?.id]);
+
+  // Populate eval cache from saved review so branching off mainline moves gets instant pre-evals
+  useEffect(() => {
+    if (!activeReview?.moves_analysis) return;
+    for (const m of activeReview.moves_analysis) {
+      if (m.fen_before && !evalCacheRef.current.has(m.fen_before)) {
+        evalCacheRef.current.set(m.fen_before, {
+          fen: m.fen_before,
+          depth: activeReview.depth || 12,
+          eval_cp: m.eval_before_cp,
+          mate: m.mate_before ?? null,
+          best_move_uci: m.best_move_uci ?? null,
+          pv_uci: m.pv_uci || [],
+          multipv: [],
+        });
+      }
+      if (m.fen_after && !evalCacheRef.current.has(m.fen_after)) {
+        evalCacheRef.current.set(m.fen_after, {
+          fen: m.fen_after,
+          depth: activeReview.depth || 12,
+          eval_cp: m.eval_after_cp,
+          mate: m.mate_after ?? null,
+          best_move_uci: null,
+          pv_uci: [],
+          multipv: [],
+        });
+      }
+    }
+  }, [activeReview]);
+
+  // Cache live engine snapshots & classify pending what-if custom moves cleanly
+  useEffect(() => {
+    if (!liveEval || liveEval.depth <= 0) return;
+    evalCacheRef.current.set(liveEval.fen, liveEval);
+
+    const pending = pendingWhatIfRef.current;
+    if (!pending || liveEval.fen !== pending.fenAfter) return;
+    if (liveEval.depth < 6) return;
+
+    const beforeEval = evalCacheRef.current.get(pending.fenBefore);
+    if (!beforeEval) return;
+
+    let secondGap = 0;
+    if ((beforeEval.multipv?.length || 0) >= 2) {
+      const cp1 = scoreToCpWhite(beforeEval.multipv[0].eval_cp, beforeEval.multipv[0].mate);
+      const cp2 = scoreToCpWhite(beforeEval.multipv[1].eval_cp, beforeEval.multipv[1].mate);
+      const w1 = pending.color === "white" ? cpToWinProbWhite(cp1) : 100 - cpToWinProbWhite(cp1);
+      const w2 = pending.color === "white" ? cpToWinProbWhite(cp2) : 100 - cpToWinProbWhite(cp2);
+      secondGap = Math.max(0, w1 - w2);
+    }
+    let bestSanBefore: string | null = null;
+    if (beforeEval.best_move_uci) {
+      try {
+        const c = new Chess(pending.fenBefore);
+        const bm = c.move({
+          from: beforeEval.best_move_uci.slice(0, 2),
+          to: beforeEval.best_move_uci.slice(2, 4),
+          promotion: beforeEval.best_move_uci[4] || undefined,
+        });
+        bestSanBefore = bm?.san || null;
+      } catch {
+        // ignore
+      }
+    }
+
+    const analysis = classifyLiveMove({
+      fenBefore: pending.fenBefore,
+      fenAfter: pending.fenAfter,
+      moveUci: pending.uci,
+      moveSan: pending.san,
+      ply: pending.ply,
+      moveNumber: pending.moveNumber,
+      color: pending.color,
+      evalBeforeCp: beforeEval.eval_cp,
+      mateBefore: beforeEval.mate,
+      evalAfterCp: liveEval.eval_cp,
+      mateAfter: liveEval.mate,
+      bestMoveUciBefore: beforeEval.best_move_uci,
+      bestMoveSanBefore: bestSanBefore,
+      secondLineWinGap: secondGap,
+    });
+    setCustomMoveAnalyses((prev) => ({ ...prev, [pending.nodeId]: analysis }));
+  }, [liveEval]);
+
+  const filteredAnalysisGames = useMemo(() => {
+    const q = analysisGameQuery.trim().toLowerCase();
+    return games.filter((g) => {
+      if (analysisGameFilter === "reviewed" && !g.is_reviewed) return false;
+      if (analysisGameFilter === "unreviewed" && g.is_reviewed) return false;
+      if (
+        analysisGameFilter === "bot" &&
+        !["bot", "vs_engine", "engine_vs_engine", "opening_bot"].includes(g.source)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        g.white_player.toLowerCase().includes(q) ||
+        g.black_player.toLowerCase().includes(q) ||
+        (g.opening_name || "").toLowerCase().includes(q) ||
+        (g.eco || "").toLowerCase().includes(q) ||
+        g.result.toLowerCase().includes(q) ||
+        g.source.toLowerCase().includes(q)
+      );
+    });
+  }, [games, analysisGameQuery, analysisGameFilter]);
+
+  const triggerPositionAnalysis = useCallback(
+    async (fen: string) => {
+      setEngineAnalyzing(true);
+      setLiveEval({
+        fen,
+        depth: 0,
+        eval_cp: null,
+        mate: null,
+        best_move_uci: null,
+        pv_uci: [],
+        multipv: [],
+      });
+      try {
+        await sharedEngine.init(
+          engineSettings.useMultiThread,
+          engineSettings.engineId,
+          engineSettings.profile
+        );
+        const result = await sharedEngine.analyzePosition(fen, {
+          depth: engineSettings.depth,
+          movetimeMs: 0,
+          skillLevel: 20,
+          multiPv: engineSettings.multiPv,
+          engineId: engineSettings.engineId,
+          profile: engineSettings.profile,
+          useMultiThread: engineSettings.useMultiThread,
+          onUpdate: (partial) => {
+            if (partial.depth > 0) {
+              setLiveEval(partial);
+            }
+          },
+        });
+        if (result.fen === fen && (result.depth > 0 || result.best_move_uci)) {
+          setLiveEval(result);
+        }
+      } catch {
+        // ignore if cancelled or worker unavailable
+      } finally {
+        setEngineAnalyzing(false);
+      }
+    },
+    [
+      engineSettings.depth,
+      engineSettings.multiPv,
+      engineSettings.useMultiThread,
+      engineSettings.engineId,
+      engineSettings.profile,
+      setEngineAnalyzing,
+      setLiveEval,
+    ]
+  );
+
+  useEffect(() => {
+    if (!user || activeTab !== "analysis" || !engineSettings.autoAnalyze || reviewProgress.running) {
+      return;
+    }
+    setHintArrows([]);
+    const timer = window.setTimeout(() => {
+      triggerPositionAnalysis(activeFen);
+    }, 150);
+    return () => {
+      window.clearTimeout(timer);
+      sharedEngine.stopSearch();
+    };
+  }, [user, activeTab, activeFen, engineSettings.autoAnalyze, reviewProgress.running, triggerPositionAnalysis]);
+
+  const handleToggleEngine = useCallback(() => {
+    if (engineAnalyzing) {
+      sharedEngine.stopSearch();
+      setEngineAnalyzing(false);
+    } else {
+      triggerPositionAnalysis(activeFen);
+    }
+  }, [engineAnalyzing, activeFen, setEngineAnalyzing, triggerPositionAnalysis]);
+
+  const handleBoardMoveAttempt = useCallback(
+    (from: string, to: string, promotion?: string): boolean => {
+      const chess = new Chess(activeFen);
+      try {
+        const move = chess.move({ from, to, promotion: promotion || "q" });
+        if (!move) return false;
+        const uci = `${from}${to}${move.promotion || ""}`;
+        const fenAfter = chess.fen();
+        const res = insertMoveIntoTree(variationTree, activeNode.id, {
+          uci,
+          san: move.san,
+          fenAfter,
+          source: "custom",
+        });
+
+        const nextPly = (activeNode.ply || 0) + 1;
+        const nextMoveNum = Math.ceil(nextPly / 2);
+        const moverColor: "white" | "black" = move.color === "w" ? "white" : "black";
+
+        // Snapshot current eval as pre-move eval if not cached yet
+        if (!evalCacheRef.current.has(activeFen) && liveEval?.fen === activeFen && liveEval.depth > 0) {
+          evalCacheRef.current.set(activeFen, liveEval);
+        }
+
+        // Only evaluate as what-if if node isn't already classified as mainline
+        const insertedNode = findNodeById(res.tree, res.insertedNodeId);
+        if (insertedNode && insertedNode.source !== "mainline") {
+          pendingWhatIfRef.current = {
+            nodeId: res.insertedNodeId,
+            fenBefore: activeFen,
+            fenAfter,
+            uci,
+            san: move.san,
+            ply: nextPly,
+            moveNumber: nextMoveNum,
+            color: moverColor,
+          };
+          // Ensure pre-move eval exists cleanly if user played before auto-analyze finished
+          if (!evalCacheRef.current.has(activeFen)) {
+            sharedEngine
+              .analyzePosition(activeFen, { depth: 10, movetimeMs: 0, multiPv: 2, skillLevel: 20 })
+              .then((preRes) => {
+                if (preRes.depth > 0) {
+                  evalCacheRef.current.set(activeFen, preRes);
+                }
+              })
+              .catch(() => {});
+          }
+        }
+
+        setVariationTree(res.tree);
+        setActiveNodeId(res.insertedNodeId);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [activeFen, variationTree, activeNode.id, activeNode.ply, liveEval, setVariationTree, setActiveNodeId]
+  );
+
+  const handleNavigate = useCallback(
+    (dir: "first" | "prev" | "next" | "last") => {
+      if (dir === "first") {
+        setActiveNodeId("root");
+      } else if (dir === "prev") {
+        const parent = findParentById(variationTree, activeNode.id);
+        if (parent) setActiveNodeId(parent.id);
+      } else if (dir === "next") {
+        if (activeNode.children.length > 0) {
+          setActiveNodeId(activeNode.children[0].id);
+        }
+      } else if (dir === "last") {
+        let curr = activeNode;
+        while (curr.children.length > 0) {
+          curr = curr.children[0];
+        }
+        setActiveNodeId(curr.id);
+      }
+    },
+    [variationTree, activeNode, setActiveNodeId]
+  );
+
+  const handleRunGameReview = async () => {
+    if (!activeGame) return;
+    sharedEngine.stopSearch();
+    setEngineAnalyzing(false);
+    const totalPositions = activeGame.moves_json.length + 1;
+    const reviewDepth = Math.min(60, Math.max(6, engineSettings.depth));
+    setReviewProgress({ running: true, done: 0, total: totalPositions });
+    setAnalysisSubTab("review");
+
+    try {
+      await sharedEngine.init(
+        engineSettings.useMultiThread,
+        engineSettings.engineId,
+        engineSettings.profile
+      );
+      const evals = await sharedEngine.analyzeFullGame(
+        activeGame.moves_json,
+        activeGame.initial_fen,
+        {
+          depth: reviewDepth,
+          movetimeMs: 0,
+          engineId: engineSettings.engineId,
+          profile: engineSettings.profile,
+          onProgress: (done, total) => setReviewProgress({ running: true, done, total }),
+        }
+      );
+
+      const res = await apiRequest<{ review: any; puzzles_created: number }>(
+        `/api/reviews/${activeGame.id}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            engine_name: sharedEngine.getEngineDisplayName(),
+            depth: reviewDepth,
+            evaluations: evals,
+            generate_puzzles: true,
+          }),
+        }
+      );
+      setActiveReview(res.review);
+      await fetchGames();
+      pushToast(
+        `Game Review complete! ${res.puzzles_created} training puzzle(s) generated.`,
+        "success"
+      );
+    } catch (err: any) {
+      pushToast(err?.message || "Game review failed", "error");
+    } finally {
+      setReviewProgress({ running: false, done: 0, total: 0 });
+    }
+  };
+
+  const handleAddEngineLine = (pvUci: string[], evalCp: number | null, mate: number | null) => {
+    const res = insertEngineLineIntoTree(
+      variationTree,
+      activeNode.id,
+      activeFen,
+      pvUci,
+      evalCp,
+      mate
+    );
+    setVariationTree(res.tree);
+    setActiveNodeId(res.firstChildId);
+    pushToast("Engine variation added to tree (original game preserved)", "success");
+  };
+
+  const handleSaveVariationTree = async (name: string) => {
+    if (!activeGame) {
+      pushToast("Open or import a game first to save variations", "error");
+      return;
+    }
+    await apiRequest(`/api/variations/${activeGame.id}`, {
+      method: "POST",
+      body: JSON.stringify({ name: name || "Analysis Tree", tree_json: variationTree }),
+    });
+    await refreshSavedVariations(activeGame.id);
+    pushToast("Variation tree saved!", "success");
+  };
+
+  const handleLoadSavedVariation = (sv: SavedVariation) => {
+    setVariationTree(sv.tree_json);
+    setActiveNodeId(sv.tree_json.children[0]?.id || "root");
+    pushToast(`Loaded variation "${sv.name}"`, "info");
+  };
+
+  const boardArrows = useMemo<Arrow[]>(() => {
+    const arrows: Arrow[] = [...hintArrows];
+    if (liveEval?.multipv?.length && engineSettings.autoAnalyze) {
+      liveEval.multipv.slice(0, 2).forEach((line, idx) => {
+        const uci = line.pv_uci?.[0];
+        if (uci && uci.length >= 4) {
+          arrows.push({
+            startSquare: uci.slice(0, 2),
+            endSquare: uci.slice(2, 4),
+            color: idx === 0 ? "rgba(16, 185, 129, 0.72)" : "rgba(56, 189, 248, 0.45)",
+          });
+        }
+      });
+    }
+    return arrows;
+  }, [hintArrows, liveEval, engineSettings.autoAnalyze]);
+
+  if (shareSlug) {
+    return (
+      <SharedAnalysisView
+        slug={shareSlug}
+        onExitShare={() => {
+          window.history.replaceState({}, "", "/");
+          setShareSlug(null);
+        }}
+      />
+    );
+  }
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen cl-app-shell flex items-center justify-center text-xs text-slate-400">
+        Initializing ChessLab…
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthView />;
+  }
+
+  const navItems: Array<{ id: AppTab; label: string; icon: React.ReactNode }> = [
+    { id: "analysis", label: "Analysis", icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: "library", label: "Library", icon: <FolderKanban className="w-4 h-4" /> },
+    { id: "play", label: "Play", icon: <Swords className="w-4 h-4" /> },
+    { id: "explorer", label: "Openings", icon: <BookOpen className="w-4 h-4" /> },
+    { id: "analytics", label: "Analytics", icon: <BarChart3 className="w-4 h-4" /> },
+    { id: "training", label: "Training", icon: <Brain className="w-4 h-4" /> },
+    { id: "tools", label: "Tools", icon: <Wrench className="w-4 h-4" /> },
+  ];
+
+  const isLight = theme === "light";
+
+  return (
+    <div className="min-h-screen cl-app-shell flex flex-col">
+      {/* Minimal Precision Top Bar */}
+      <header
+        className={`sticky top-0 z-30 border-b ${
+          isLight
+            ? "bg-white border-zinc-200/80"
+            : "bg-[#0c0e11] border-[var(--cl-border)]"
+        }`}
+      >
+        <div className="max-w-[1600px] mx-auto px-3 sm:px-5 h-12 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2 font-semibold text-sm tracking-tight shrink-0">
+              <div className="w-7 h-7 rounded-md bg-emerald-600 text-white flex items-center justify-center">
+                <Crown className="w-3.5 h-3.5" />
+              </div>
+              <span className={isLight ? "text-zinc-900" : "text-[#eceae4]"}>ChessLab</span>
+            </div>
+
+            <nav className="hidden md:flex items-center gap-1 ml-1">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.label}
+                  onClick={() => setActiveTab(item.id)}
+                  className={`h-8 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    activeTab === item.id
+                      ? "bg-emerald-600 text-white"
+                      : isLight
+                      ? "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                      : "text-slate-400 hover:bg-slate-800/80 hover:text-slate-100"
+                  }`}
+                >
+                  {item.icon}
+                  <span className="hidden xl:inline">{item.label}</span>
+                </button>
+              ))}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              title="Import Games or Positions (up to 5,000)"
+              className="h-8 px-2.5 sm:px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Import</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTheme(isLight ? "dark" : "light")}
+              title="Toggle Day / Night Mode"
+              className={`w-8 h-8 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
+                isLight
+                  ? "border-zinc-200 hover:bg-zinc-100 text-zinc-700"
+                  : "border-slate-800 hover:bg-slate-800 text-slate-300"
+              }`}
+            >
+              {isLight ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              title="Themes, Engines & Depth Settings"
+              className={`w-8 h-8 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
+                isLight
+                  ? "border-zinc-200 hover:bg-zinc-100 text-zinc-700"
+                  : "border-slate-800 hover:bg-slate-800 text-slate-300"
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="hidden sm:flex items-center gap-1.5 pl-2 ml-0.5 border-l border-slate-800/40 text-xs">
+              <span className="font-medium truncate max-w-[110px]">{user.username}</span>
+              <button
+                type="button"
+                onClick={logout}
+                title="Sign out"
+                className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-rose-500/15 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Mobile nav */}
+        <div className="md:hidden flex items-center gap-1 overflow-x-auto px-3 pb-2">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 shrink-0 ${
+                activeTab === item.id
+                  ? "bg-emerald-600 text-white"
+                  : isLight
+                  ? "bg-zinc-100 text-zinc-700"
+                  : "bg-slate-900 text-slate-300 border border-slate-800"
+              }`}
+            >
+              {item.icon}
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-[1600px] w-full mx-auto p-2.5 sm:p-3.5 min-w-0">
+        {activeTab === "analysis" && (
+          <div className="grid xl:grid-cols-[auto_370px_340px] md:grid-cols-[auto_minmax(280px,1fr)] gap-3.5 items-start">
+            {/* Board Column */}
+            <div className="flex flex-col gap-2 min-w-0">
+              {/* Compact Game Header + Direct Search & Filter */}
+              <div className="rounded-lg bg-slate-900 border border-slate-800 p-2.5 space-y-2 text-xs text-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    {games.length > 0 ? (
+                      <select
+                        value={activeGame?.id || ""}
+                        onChange={(e) => e.target.value && selectGame(e.target.value)}
+                        aria-label="Select game for analysis"
+                        className="h-7 px-2 rounded-md bg-slate-950 border border-slate-800 text-xs flex-1 min-w-[180px] max-w-[300px]"
+                      >
+                        {filteredAnalysisGames.slice(0, 200).map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.is_reviewed ? "★ " : ""}
+                            {g.white_player} vs {g.black_player} ({g.result})
+                            {g.eco ? ` • ${g.eco}` : ""}
+                          </option>
+                        ))}
+                        {filteredAnalysisGames.length === 0 && (
+                          <option value="">No matching games</option>
+                        )}
+                      </select>
+                    ) : (
+                      <span className="font-medium text-slate-300">Free Analysis Board</span>
+                    )}
+                    {activeNode.id !== "root" && (
+                      <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 font-mono text-[11px] text-emerald-400 shrink-0">
+                        {activeNode.move_number}
+                        {activeNode.color === "white" ? "." : "..."} {activeNode.san}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRunGameReview}
+                    disabled={!activeGame || reviewProgress.running}
+                    title="Run Full Game Review"
+                    className="h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span className="font-mono">
+                      {reviewProgress.running
+                        ? `${reviewProgress.done}/${reviewProgress.total}`
+                        : "Review"}
+                    </span>
+                  </button>
+                </div>
+
+                {games.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="relative flex-1 min-w-[150px]">
+                      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
+                      <input
+                        type="text"
+                        value={analysisGameQuery}
+                        onChange={(e) => setAnalysisGameQuery(e.target.value)}
+                        placeholder="Search player, ECO, opening, result..."
+                        className="w-full h-7 pl-8 pr-2.5 rounded-md bg-slate-950 border border-slate-800 text-[11px]"
+                      />
+                    </div>
+                    <select
+                      value={analysisGameFilter}
+                      onChange={(e) => setAnalysisGameFilter(e.target.value as any)}
+                      aria-label="Filter games in Analysis"
+                      className="h-7 px-2 rounded-md bg-slate-950 border border-slate-800 text-[11px]"
+                    >
+                      <option value="all">All ({games.length})</option>
+                      <option value="reviewed">Analyzed</option>
+                      <option value="unreviewed">Unanalyzed</option>
+                      <option value="bot">Bots / Local</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Offline Coach Insight */}
+              <div style={{ maxWidth: analysisBoardWidth + 34 }} className="w-full">
+                <OfflineCoachBubble
+                  fenBefore={activeFenBefore}
+                  moveUci={activeNode.id !== "root" ? activeNode.uci : null}
+                  moveSan={activeNode.id !== "root" ? activeNode.san : null}
+                  ply={activeNode.ply}
+                  moveAnalysis={activeMoveAnalysis}
+                  openingName={activeGame?.opening_name}
+                  bestMoveUci={liveEval?.best_move_uci}
+                />
+              </div>
+
+              <div className="flex items-start gap-2 justify-center w-full">
+                <EvalBar
+                  evalCp={liveEval?.eval_cp ?? activeMoveAnalysis?.eval_after_cp ?? 0}
+                  mate={liveEval?.mate ?? activeMoveAnalysis?.mate_after ?? null}
+                  orientation={boardOrientation}
+                  heightPx={analysisBoardWidth}
+                />
+                <div style={{ width: analysisBoardWidth }} className="max-w-full min-w-0">
+                  <AnalysisBoard
+                    fen={activeFen}
+                    orientation={boardOrientation}
+                    boardThemeId={boardThemeId}
+                    pieceThemeId={pieceThemeId}
+                    onMoveAttempt={handleBoardMoveAttempt}
+                    onFlip={() =>
+                      setBoardOrientation(boardOrientation === "white" ? "black" : "white")
+                    }
+                    onNavigate={handleNavigate}
+                    onToggleEngine={handleToggleEngine}
+                    onHint={() => {
+                      if (liveEval?.best_move_uci) {
+                        setHintArrows([
+                          {
+                            startSquare: liveEval.best_move_uci.slice(0, 2),
+                            endSquare: liveEval.best_move_uci.slice(2, 4),
+                            color: "#f59e0b",
+                          },
+                        ]);
+                      }
+                    }}
+                    arrows={boardArrows}
+                    lastMoveUci={activeNode.uci}
+                    moveAnalysis={activeMoveAnalysis}
+                    activeNode={activeNode}
+                    boardWidth={analysisBoardWidth}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Middle Column: Moves / Variations / Game Review */}
+            <div className="flex flex-col gap-2.5 min-w-0 min-h-0 xl:max-h-[calc(100dvh-76px)] overflow-y-auto pr-0.5">
+              <div className="cl-tab-group">
+                <button
+                  type="button"
+                  onClick={() => setAnalysisSubTab("moves")}
+                  className={`flex-1 h-7 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    analysisSubTab === "moves"
+                      ? "bg-emerald-600 text-white"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Moves &amp; Engine
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAnalysisSubTab("review")}
+                  className={`flex-1 h-7 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    analysisSubTab === "review"
+                      ? "bg-emerald-600 text-white"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Game Review {activeReview ? "• Ready" : ""}
+                </button>
+              </div>
+
+              {analysisSubTab === "moves" ? (
+                <MoveListAndVariations
+                  tree={variationTree}
+                  activeNodeId={activeNode.id}
+                  activeFen={activeFen}
+                  liveEval={liveEval}
+                  engineAnalyzing={engineAnalyzing}
+                  review={activeReview}
+                  customMoveAnalyses={customMoveAnalyses}
+                  savedVariations={savedVariations}
+                  onSelectNode={setActiveNodeId}
+                  onAddEngineLine={handleAddEngineLine}
+                  onAnnotateNode={(nodeId, comment, nag) =>
+                    setVariationTree(annotateNodeInTree(variationTree, nodeId, { comment, nag }))
+                  }
+                  onDeleteBranch={(nodeId) => {
+                    const updated = deleteVariationBranch(variationTree, nodeId);
+                    setVariationTree(updated);
+                    if (activeNodeId === nodeId) setActiveNodeId("root");
+                  }}
+                  onSaveVariationTree={handleSaveVariationTree}
+                  onLoadSavedVariation={handleLoadSavedVariation}
+                  onExportVariationPgn={(varId) =>
+                    activeGame &&
+                    downloadFileFromApi(
+                      `/api/variations/${activeGame.id}/${varId}/export/pgn`,
+                      `variation-${varId.slice(0, 8)}.pgn`
+                    )
+                  }
+                  onToggleEngine={handleToggleEngine}
+                />
+              ) : (
+                <GameReviewPanel
+                  game={activeGame}
+                  review={activeReview}
+                  progress={reviewProgress}
+                  onRunReview={handleRunGameReview}
+                  onJumpToPly={(ply) => {
+                    const target = findMainlineNodeAtPly(variationTree, ply);
+                    setActiveNodeId(target.id);
+                  }}
+                  onExportReport={(fmt) => {
+                    if (!activeGame) return;
+                    downloadFileFromApi(
+                      `/api/reviews/${activeGame.id}/report?format=${fmt}`,
+                      `chesslab-report-${activeGame.id.slice(0, 8)}.${fmt === "json" ? "json" : "md"}`
+                    );
+                  }}
+                />
+              )}
+            </div>
+
+            {/* Right Column: Personal AI Learner */}
+            <div className="xl:col-span-1 lg:col-span-2">
+              <CoachSidebar
+                fen={activeFen}
+                gameId={activeGame?.id}
+                activeNode={activeNode}
+                liveEval={liveEval}
+                moveAnalysis={activeMoveAnalysis}
+                moveHistorySan={activeMoveHistorySan}
+              />
+            </div>
+          </div>
+        )}
+
+        {activeTab === "library" && <GameLibrary onOpenImport={() => setImportOpen(true)} />}
+        {activeTab === "play" && <PlayVsEngineView />}
+        {activeTab === "explorer" && <OpeningExplorerView />}
+        {activeTab === "analytics" && <AnalyticsView />}
+        {activeTab === "training" && <TrainingView />}
+        {activeTab === "tools" && <ToolsAndCompareView />}
+      </main>
+
+      <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+
+      {/* Toast Notifications */}
+      <div className="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            onClick={() => dismissToast(t.id)}
+            className={`px-3.5 py-2.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+              t.type === "error"
+                ? "bg-rose-950/95 border-rose-500/40 text-rose-200"
+                : t.type === "success"
+                ? "bg-emerald-950/95 border-emerald-500/40 text-emerald-200"
+                : "bg-slate-900 border-slate-700 text-slate-200"
+            }`}
+          >
+            {t.message}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default App;

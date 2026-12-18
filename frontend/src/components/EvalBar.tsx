@@ -1,0 +1,71 @@
+import React from "react";
+import { formatEvalScore } from "../lib/themes";
+
+interface EvalBarProps {
+  evalCp: number | null | undefined;
+  mate: number | null | undefined;
+  orientation: "white" | "black";
+  heightPx?: number;
+}
+
+export const EvalBar: React.FC<EvalBarProps> = ({
+  evalCp,
+  mate,
+  orientation,
+  heightPx = 520,
+}) => {
+  let whitePct = 50;
+  if (mate !== null && mate !== undefined) {
+    whitePct = mate > 0 ? 98 : 2;
+  } else if (evalCp !== null && evalCp !== undefined) {
+    const clamped = Math.max(-1000, Math.min(1000, evalCp));
+    whitePct = 50 + (50 * (2 / (1 + Math.exp(-0.004 * clamped)) - 1));
+  }
+
+  const label = formatEvalScore(evalCp, mate);
+  const whiteWinning =
+    (mate !== null && mate !== undefined && mate > 0) ||
+    ((mate === null || mate === undefined) && (evalCp ?? 0) >= 0);
+
+  const whiteHeight = `${Math.max(4, Math.min(96, whitePct))}%`;
+
+  return (
+    <div
+      className="w-6 rounded-sm overflow-hidden border border-[var(--cl-border)] bg-slate-900 relative flex flex-col justify-between select-none shrink-0"
+      style={{ height: heightPx }}
+      title={`Evaluation: ${formatEvalScore(evalCp, mate, 2)}`}
+    >
+      {orientation === "white" ? (
+        <>
+          <div className="bg-slate-800 cl-eval-bar-dark flex-1 transition-all duration-200" />
+          <div
+            className="bg-slate-100 cl-eval-bar-light transition-all duration-200"
+            style={{ height: whiteHeight }}
+          />
+        </>
+      ) : (
+        <>
+          <div
+            className="bg-slate-100 cl-eval-bar-light transition-all duration-200"
+            style={{ height: whiteHeight }}
+          />
+          <div className="bg-slate-800 cl-eval-bar-dark flex-1 transition-all duration-200" />
+        </>
+      )}
+
+      <span
+        className={`absolute left-0 right-0 text-center text-[9.5px] font-mono font-semibold px-0.5 pointer-events-none ${
+          whiteWinning
+            ? orientation === "white"
+              ? "bottom-1.5 text-slate-900"
+              : "top-1.5 text-slate-900"
+            : orientation === "white"
+            ? "top-1.5 !text-slate-100"
+            : "bottom-1.5 !text-slate-100"
+        }`}
+      >
+        {label}
+      </span>
+    </div>
+  );
+};

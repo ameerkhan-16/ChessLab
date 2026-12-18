@@ -1,0 +1,428 @@
+import React, { useState } from "react";
+import { X, Keyboard, Palette, Cpu, Shield, AlertTriangle, Server, WifiOff } from "lucide-react";
+import { ENGINE_CATALOG } from "../lib/stockfishWorker";
+import {
+  getServerUrl,
+  isOfflineStandaloneMode,
+  setOfflineStandaloneMode,
+  setServerUrl,
+} from "../lib/offlineStorage";
+import { APP_THEMES, BOARD_THEMES, PIECE_THEMES } from "../lib/themes";
+import { useAppStore } from "../store/useAppStore";
+import { EngineId, EngineProfile } from "../types/chess";
+
+interface SettingsModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) => {
+  const {
+    theme,
+    setTheme,
+    appThemeId,
+    setAppThemeId,
+    boardThemeId,
+    setBoardThemeId,
+    pieceThemeId,
+    setPieceThemeId,
+    engineSettings,
+    setEngineSettings,
+    pushToast,
+    bootstrapAuth,
+  } = useAppStore();
+  const [offlineEnabled, setOfflineEnabled] = useState(() => isOfflineStandaloneMode());
+  const [serverUrlInput, setServerUrlInput] = useState(() => getServerUrl());
+
+  if (!open) return null;
+
+  const crossOriginReady = Boolean(window.crossOriginIsolated);
+  const maxDepth = 60;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
+      <div className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-lg overflow-hidden max-h-[90vh] flex flex-col">
+        <div className="flex items-center justify-between px-5 py-3 border-b border-slate-800">
+          <h2 className="text-sm font-semibold text-white">ChessLab Settings</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 overflow-y-auto space-y-6 text-xs">
+          {/* App Color Themes */}
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Palette className="w-4 h-4 text-emerald-400" />
+              App Color Theme &amp; Day/Night Mode
+            </h3>
+            <div className="flex items-center justify-between p-3 rounded-md bg-slate-950 border border-slate-800">
+              <span>Quick Day / Night Toggle</span>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTheme("dark")}
+                  className={`h-7 px-3 rounded-md text-xs font-medium cursor-pointer ${
+                    theme === "dark" ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-300"
+                  }`}
+                >
+                  Night (Dark)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTheme("light")}
+                  className={`h-7 px-3 rounded-md text-xs font-medium cursor-pointer ${
+                    theme === "light" ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-300"
+                  }`}
+                >
+                  Day (Light)
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div className="text-slate-400 mb-2">Selectable App Color Themes</div>
+              <div className="grid sm:grid-cols-3 gap-2">
+                {APP_THEMES.map((at) => (
+                  <button
+                    key={at.id}
+                    type="button"
+                    onClick={() => setAppThemeId(at.id)}
+                    className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                      appThemeId === at.id
+                        ? "border-emerald-500 bg-emerald-500/10"
+                        : "border-slate-800 bg-slate-950 hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-4 h-4 rounded-full border border-slate-500/40 shrink-0"
+                        style={{
+                          background: `linear-gradient(135deg, ${at.bgHex} 50%, ${at.accentHex} 50%)`,
+                        }}
+                      />
+                      <span className="font-semibold text-slate-200 truncate">{at.name}</span>
+                    </div>
+                    <div className="text-[10px] text-slate-400 mt-1 line-clamp-1">
+                      {at.mode === "light" ? "Day" : "Night"} • {at.description}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-slate-400 mb-2">Board Theme</div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {BOARD_THEMES.map((bt) => (
+                  <button
+                    key={bt.id}
+                    type="button"
+                    onClick={() => setBoardThemeId(bt.id)}
+                    className={`p-2 rounded-xl border flex items-center gap-2 cursor-pointer ${
+                      boardThemeId === bt.id
+                        ? "border-emerald-500 bg-emerald-500/10"
+                        : "border-slate-800 bg-slate-950"
+                    }`}
+                  >
+                    <div className="flex rounded overflow-hidden w-6 h-6 shrink-0 border border-slate-700">
+                      <div className="w-1/2 h-full" style={{ backgroundColor: bt.light }} />
+                      <div className="w-1/2 h-full" style={{ backgroundColor: bt.dark }} />
+                    </div>
+                    <span className="truncate text-slate-200">{bt.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-slate-400 mb-2">Piece Style</div>
+              <div className="grid grid-cols-2 gap-2">
+                {PIECE_THEMES.map((pt) => (
+                  <button
+                    key={pt.id}
+                    type="button"
+                    onClick={() => setPieceThemeId(pt.id)}
+                    className={`px-3 py-2 rounded-xl border text-left cursor-pointer ${
+                      pieceThemeId === pt.id
+                        ? "border-emerald-500 bg-emerald-500/10 text-emerald-300"
+                        : "border-slate-800 bg-slate-950 text-slate-300"
+                    }`}
+                  >
+                    {pt.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Multi-Engine & Depth Settings */}
+          <div className="space-y-3 pt-4 border-t border-slate-800">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-sky-400" />
+              Engine Selector &amp; Search Depth
+            </h3>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                <label className="block text-slate-400 mb-1">Active WASM Engine</label>
+                <select
+                  value={engineSettings.engineId}
+                  onChange={(e) => setEngineSettings({ engineId: e.target.value as EngineId })}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
+                >
+                  {ENGINE_CATALOG.map((eng) => (
+                    <option
+                      key={eng.id}
+                      value={eng.id}
+                      disabled={eng.requiresCrossOriginIsolation && !crossOriginReady}
+                    >
+                      {eng.name}
+                      {eng.requiresCrossOriginIsolation && !crossOriginReady ? " (needs COOP/COEP)" : ""}
+                    </option>
+                  ))}
+                </select>
+                <div className="text-[10px] text-slate-400 mt-1">
+                  {ENGINE_CATALOG.find((e) => e.id === engineSettings.engineId)?.description}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                <label className="block text-slate-400 mb-1">Engine Style / Profile</label>
+                <select
+                  value={engineSettings.profile}
+                  onChange={(e) => setEngineSettings({ profile: e.target.value as EngineProfile })}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
+                >
+                  <option value="balanced">Balanced (Standard)</option>
+                  <option value="aggressive">Aggressive / Attacking (Contempt +25)</option>
+                  <option value="solid">Solid / Positional (Contempt -15)</option>
+                  <option value="max_strength">Maximum Strength</option>
+                </select>
+                <div className="text-[10px] text-slate-400 mt-1">
+                  Adjusts UCI contempt and evaluation bias.
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-slate-200">
+                  Unlocked Engine Depth (Up to 60)
+                </span>
+                <span className="font-mono text-emerald-400 font-semibold">
+                  Depth {engineSettings.depth} / {maxDepth}
+                </span>
+              </div>
+
+              {engineSettings.depth >= 25 && (
+                <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/35 text-amber-300 text-[11px] flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Performance Warning:</strong> Depths 25–60 can take several minutes per
+                    position and significantly increase CPU/RAM usage on 4 GB RAM / Intel i3 laptops.
+                  </span>
+                </div>
+              )}
+
+              <div className="grid sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <span>Target Depth</span>
+                    <span className="font-mono text-emerald-400">{engineSettings.depth}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={6}
+                    max={maxDepth}
+                    value={Math.min(maxDepth, engineSettings.depth)}
+                    onChange={(e) => setEngineSettings({ depth: Number(e.target.value) })}
+                    className="w-full accent-emerald-500"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <span>Thinking Time (ms)</span>
+                    <span className="font-mono text-emerald-400">
+                      {engineSettings.movetimeMs === 0 ? "Unlimited (Depth)" : `${engineSettings.movetimeMs} ms`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={10000}
+                    step={250}
+                    value={engineSettings.movetimeMs}
+                    onChange={(e) => setEngineSettings({ movetimeMs: Number(e.target.value) })}
+                    className="w-full accent-emerald-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <label className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
+                <span>MultiPV Lines</span>
+                <select
+                  value={engineSettings.multiPv}
+                  onChange={(e) => setEngineSettings({ multiPv: Number(e.target.value) })}
+                  className="px-2 py-1 rounded bg-slate-900 border border-slate-700"
+                >
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>
+                      {n} line{n > 1 ? "s" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between cursor-pointer">
+                <span>Auto-analyze moves</span>
+                <input
+                  type="checkbox"
+                  checked={engineSettings.autoAnalyze}
+                  onChange={(e) => setEngineSettings({ autoAnalyze: e.target.checked })}
+                  className="accent-emerald-500"
+                />
+              </label>
+            </div>
+
+            <label className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
+              <div>
+                <div className="text-slate-200 font-medium">Multithreaded WASM Mode</div>
+                <div className="text-[11px] text-slate-400">
+                  {crossOriginReady
+                    ? "Cross-origin isolation active — Fairy-Stockfish & multi-threaded Stockfish supported."
+                    : "Requires COOP/COEP headers (SharedArrayBuffer). Using single-threaded WASM."}
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                disabled={!crossOriginReady}
+                checked={engineSettings.useMultiThread && crossOriginReady}
+                onChange={(e) => setEngineSettings({ useMultiThread: e.target.checked })}
+                className="accent-emerald-500"
+              />
+            </label>
+          </div>
+
+          {/* Keyboard Shortcuts */}
+          <div className="space-y-2 pt-4 border-t border-slate-800">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Keyboard className="w-4 h-4 text-amber-400" />
+              Keyboard Shortcuts
+            </h3>
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="p-2 rounded bg-slate-950 border border-slate-800 flex justify-between">
+                <span>Previous / Next Move</span>
+                <kbd className="font-mono text-emerald-300">← / →</kbd>
+              </div>
+              <div className="p-2 rounded bg-slate-950 border border-slate-800 flex justify-between">
+                <span>Start / End of Game</span>
+                <kbd className="font-mono text-emerald-300">Home / End</kbd>
+              </div>
+              <div className="p-2 rounded bg-slate-950 border border-slate-800 flex justify-between">
+                <span>Flip Board</span>
+                <kbd className="font-mono text-emerald-300">F</kbd>
+              </div>
+              <div className="p-2 rounded bg-slate-950 border border-slate-800 flex justify-between">
+                <span>Toggle Engine</span>
+                <kbd className="font-mono text-emerald-300">Space</kbd>
+              </div>
+            </div>
+          </div>
+
+          {/* Offline / Server Connection */}
+          <div className="space-y-2.5 pt-4 border-t border-slate-800">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Server className="w-4 h-4 text-sky-400" />
+              Storage &amp; Backend Connection
+            </h3>
+            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <div className="flex items-start gap-2">
+                  <WifiOff className="w-4 h-4 text-sky-400 mt-0.5 shrink-0" />
+                  <div>
+                    <div className="text-slate-200 font-medium">Offline Standalone Mode</div>
+                    <div className="text-[11px] text-slate-400">
+                      Stores games, puzzles, drills, and reviews locally on your device (no server required).
+                    </div>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={offlineEnabled}
+                  onChange={async (e) => {
+                    const next = e.target.checked;
+                    setOfflineEnabled(next);
+                    setOfflineStandaloneMode(next);
+                    await bootstrapAuth();
+                    pushToast(
+                      next ? "Switched to Offline Standalone Mode" : "Switched to Server Mode",
+                      "info"
+                    );
+                  }}
+                />
+              </label>
+              <div className="flex gap-2 items-center pt-1">
+                <input
+                  type="url"
+                  value={serverUrlInput}
+                  onChange={(e) => setServerUrlInput(e.target.value)}
+                  placeholder="Optional Server URL (e.g. http://192.168.1.50:8000)"
+                  className="flex-1 h-8 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setServerUrl(serverUrlInput);
+                    if (serverUrlInput.trim()) {
+                      setOfflineEnabled(false);
+                      setOfflineStandaloneMode(false);
+                    }
+                    await bootstrapAuth();
+                    pushToast("Connection settings saved", "success");
+                  }}
+                  className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium cursor-pointer"
+                >
+                  Apply
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Licensing */}
+          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-400 flex items-start gap-2">
+            <Shield className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+            <div>
+              <strong className="text-slate-200">GPLv3 Engine Notices:</strong> ChessLab embeds
+              Stockfish 19 WASM ({" "}
+              <a
+                href="/stockfish/Copying.txt"
+                target="_blank"
+                rel="noreferrer"
+                className="text-emerald-400 underline"
+              >
+                License
+              </a>
+              ) and Fairy-Stockfish NNUE WASM ({" "}
+              <a
+                href="/engines/fairy-stockfish/Copying.txt"
+                target="_blank"
+                rel="noreferrer"
+                className="text-emerald-400 underline"
+              >
+                License
+              </a>
+              ) under GPLv3.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

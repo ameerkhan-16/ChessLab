@@ -1,0 +1,444 @@
+"""Chess.com-style Game Review Engine.
+
+Documented Classification Algorithm:
+1. Convert engine centipawn/mate scores to White's Winning Probability W(cp) in [0, 100]:
+   W(cp) = 50 + 50 * (2 / (1 + exp(-0.00368208 * cp)) - 1)
+   Mate in +N -> 100.0, Mate in -N -> 0.0.
+2. Compute mover's win probability before the move (`win_before`) and after (`win_after`),
+   so `win_loss = max(0.0, win_before - win_after)`.
+3. Compute centipawn loss (`cp_loss`) from mover's perspective, capped at 1000 cp for ACPL.
+4. Classify each move:
+   - book: Within ECO opening book depth and win_loss <= 3.0.
+   - brilliant: Best/near-best move (win_loss <= 1.5) involving a material sacrifice
+     (or leaving a non-pawn piece en prise) when not already completely winning (win_before < 88%).
+   - great: Only good move (second-best engine line drops >= 8.0% win probability, or swings eval >= 12%
+     without losing accuracy) when win_loss <= 1.5 and win_before <= 85%.
+   - best: Matches engine #1 move or win_loss <= 0.5.
+   - excellent: win_loss <= 2.0.
+   - good: win_loss <= 5.0.
+   - missed_win: Mover had winning position (win_before >= 75.0 or forced mate) and dropped
+     to < 60.0 (win_loss >= 12.0), while engine best move kept >= 75.0.
+   - missed_opportunity: Best move had a clear advantage/tactical gain and mover lost 8.0..15.0%
+     win probability while remaining non-losing (win_after >= 35.0).
+   - inaccuracy: 5.0 < win_loss <= 10.0.
+   - mistake: 10.0 < win_loss <= 20.0.
+   - blunder: win_loss > 20.0.
+5. Per-move Accuracy:
+   acc = clamp(103.1668 * exp(-0.04354 * win_loss) - 3.1669, 0, 100)
+"""
+import math
+from typing import Any, Dict, List, Optional
+import chess
+
+from app.services.opening_book import detect_opening
+
+PIECE_CP = {
+    chess.PAWN: 100,
+    chess.KNIGHT: 320,
+    chess.BISHOP: 330,
+    chess.ROOK: 500,
+    chess.QUEEN: 900,
+    chess.KING: 0,
+}
+
+
+def score_to_cp_white(eval_cp: Optional[int], mate: Optional[int]) -> int:
+    if mate is not None:
+        return 10000 if mate > 0 else -10000
+    if eval_cp is None:
+        return 0
+    return int(eval_cp)
+
+
+def cp_to_win_prob_white(cp: int) -> float:
+    clamped = max(-3000, min(3000, cp))
+    return 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-0.00368208 * clamped)) - 1.0)
+
+
+def move_accuracy_from_win_loss(win_loss: float) -> float:
+    if win_loss <= 0:
+        return 100.0
+    raw = 103.1668 * math.exp(-0.04354 * win_loss) - 3.1669
+    return round(max(0.0, min(100.0, raw)), 2)
+
+
+def _material_balance(board: chess.Board, color: chess.Color) -> int:
+    total = 0
+    for pt, val in PIECE_CP.items():
+        if pt != chess.KING:
+            total += len(board.pieces(pt, color)) * val
+    return total
+
+
+def _non_pawn_material(board: chess.Board) -> int:
+    total = 0
+    for color in (chess.WHITE, chess.BLACK):
+        for pt in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
+            total += len(board.pieces(pt, color)) * PIECE_CP[pt]
+    return total
+
+
+def _determine_phase(board: chess.Board, ply: int, in_book: bool) -> str:
+    npm = _non_pawn_material(board)
+    queens = len(board.pieces(chess.QUEEN, chess.WHITE)) + len(board.pieces(chess.QUEEN, chess.BLACK))
+    if in_book or (ply <= 16 and npm >= 4600 and queens >= 2):
+        return "opening"
+    if npm <= 2600 or (queens == 0 and npm <= 3200):
+        return "endgame"
+    return "middlegame"
+
+
+def _is_sacrifice_move(fen_before: str, move_uci: str) -> bool:
+    board = chess.Board(fen_before)
+    mover = board.turn
+    move = chess.Move.from_uci(move_uci)
+    moving_piece = board.piece_at(move.from_square)
+    if moving_piece is None or moving_piece.piece_type == chess.PAWN:
+        return False
+
+    mat_before = _material_balance(board, mover) - _material_balance(board, not mover)
+    captured = board.piece_at(move.to_square)
+    cap_val = PIECE_CP[captured.piece_type] if captured else 0
+
+    board.push(move)
+    # Check if moved piece lands on a square attacked by opponent and worth more than capture,
+    # or leaves a higher-value piece undefended/attacked.
+    attacked_by_opp = board.attackers(not mover, move.to_square)
+    defended_by_me = board.attackers(mover, move.to_square)
+    moved_val = PIECE_CP[moving_piece.piece_type]
+
+    if attacked_by_opp and moved_val > cap_val + 100:
+        if not defended_by_me:
+            return True
+        min_opp_val = min(
+            PIECE_CP[board.piece_at(sq).piece_type]
+            for sq in attacked_by_opp
+            if board.piece_at(sq) is not None
+        )
+        if min_opp_val + 50 < moved_val:
+            return True
+    mat_after = _material_balance(board, mover) - _material_balance(board, not mover)
+    return mat_after < mat_before - 100
+
+
+def _uci_to_san(fen: str, uci: Optional[str]) -> Optional[str]:
+    if not uci:
+        return None
+    try:
+        board = chess.Board(fen)
+        move = chess.Move.from_uci(uci)
+        if move in board.legal_moves:
+            return board.san(move)
+    except Exception:
+        return None
+    return None
+
+
+def estimate_game_rating(
+    accuracy: float,
+    acpl: float,
+    move_count: int,
+    opponent_elo: Optional[int] = None,
+    result_for_side: Optional[str] = None,
+) -> int:
+    """Estimate single-game performance rating from accuracy, ACPL, length, and opponent Elo."""
+    # Base rating curve calibrated around ACPL & accuracy (10 ACPL ~ 2300, 35 ACPL ~ 1550, 90 ACPL ~ 950)
+    acc_score = 450.0 + (max(0.0, min(100.0, accuracy)) / 100.0) * 2150.0
+    acpl_score = 2680.0 - 280.0 * math.log1p(max(0.0, acpl))
+    perf = 0.55 * acc_score + 0.45 * acpl_score
+
+    if opponent_elo and 400 <= opponent_elo <= 3200:
+        res_bonus = 90.0 if result_for_side == "win" else -70.0 if result_for_side == "loss" else 10.0
+        perf = 0.72 * perf + 0.28 * (opponent_elo + res_bonus)
+
+    # Gently pull very short games (< 15 moves) closer to club baseline 1400 so 4-move book draws don't read 2600
+    if move_count < 15:
+        weight = max(0.25, move_count / 15.0)
+        baseline = float(opponent_elo) if (opponent_elo and 400 <= opponent_elo <= 3200) else 1450.0
+        perf = weight * perf + (1.0 - weight) * baseline
+
+    return int(max(400, min(3000, round(perf / 10.0) * 10)))
+
+
+def analyze_game_review(
+    moves: List[Dict[str, Any]],
+    evaluations: List[Dict[str, Any]],
+    initial_fen: str = chess.STARTING_FEN,
+    engine_name: str = "Stockfish WASM",
+    depth: int = 14,
+    white_elo: Optional[int] = None,
+    black_elo: Optional[int] = None,
+    result: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Compute full Chess.com-style game review from per-ply Stockfish evaluations.
+
+    `evaluations` should include ply 0 (initial position) through ply N (after move N),
+    where eval_cp / mate are from White's perspective (UCI normalized to White).
+    """
+    eval_by_ply: Dict[int, Dict[str, Any]] = {int(e["ply"]): e for e in evaluations}
+    san_list = [m["san"] for m in moves]
+    epd_list = [m.get("epd_after", "") for m in moves]
+    eco, opening_name, book_depth = detect_opening(san_list, epd_list)
+
+    analyzed_moves: List[Dict[str, Any]] = []
+    eval_series: List[Dict[str, Any]] = []
+
+    if 0 in eval_by_ply:
+        e0 = eval_by_ply[0]
+        cp0 = score_to_cp_white(e0.get("eval_cp"), e0.get("mate"))
+        eval_series.append({
+            "ply": 0,
+            "label": "Start",
+            "eval_cp": max(-1200, min(1200, cp0)),
+            "raw_cp": cp0,
+            "mate": e0.get("mate"),
+            "win_prob_white": round(cp_to_win_prob_white(cp0), 2),
+        })
+
+    counts = {
+        "white": {k: 0 for k in ("brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "blunder", "missed_win", "missed_opportunity")},
+        "black": {k: 0 for k in ("brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "blunder", "missed_win", "missed_opportunity")},
+    }
+    accuracies = {"white": [], "black": []}
+    cpls = {"white": [], "black": []}
+    phase_acc = {
+        "white": {"opening": [], "middlegame": [], "endgame": []},
+        "black": {"opening": [], "middlegame": [], "endgame": []},
+    }
+
+    for move_item in moves:
+        ply = int(move_item["ply"])
+        color = move_item["color"]
+        sign = 1 if color == "white" else -1
+        fen_before = move_item["fen_before"]
+        board_before = chess.Board(fen_before)
+
+        ev_before = eval_by_ply.get(ply - 1, {})
+        ev_after = eval_by_ply.get(ply, {})
+
+        cp_white_before = score_to_cp_white(ev_before.get("eval_cp"), ev_before.get("mate"))
+        cp_white_after = score_to_cp_white(ev_after.get("eval_cp"), ev_after.get("mate"))
+
+        win_white_before = cp_to_win_prob_white(cp_white_before)
+        win_white_after = cp_to_win_prob_white(cp_white_after)
+
+        win_mover_before = win_white_before if color == "white" else (100.0 - win_white_before)
+        win_mover_after = win_white_after if color == "white" else (100.0 - win_white_after)
+        win_loss = max(0.0, win_mover_before - win_mover_after)
+
+        mover_cp_before = cp_white_before * sign
+        mover_cp_after = cp_white_after * sign
+        raw_cp_loss = max(0, mover_cp_before - mover_cp_after)
+        capped_cp_loss = min(1000, raw_cp_loss)
+
+        best_uci = ev_before.get("best_move_uci")
+        best_san = _uci_to_san(fen_before, best_uci)
+        multipv = ev_before.get("multipv") or []
+
+        # Second-best gap check for "great" move
+        second_best_gap = 0.0
+        if len(multipv) >= 2:
+            pv1_cp = score_to_cp_white(multipv[0].get("eval_cp"), multipv[0].get("mate"))
+            pv2_cp = score_to_cp_white(multipv[1].get("eval_cp"), multipv[1].get("mate"))
+            w1 = cp_to_win_prob_white(pv1_cp) if color == "white" else 100.0 - cp_to_win_prob_white(pv1_cp)
+            w2 = cp_to_win_prob_white(pv2_cp) if color == "white" else 100.0 - cp_to_win_prob_white(pv2_cp)
+            second_best_gap = max(0.0, w1 - w2)
+
+        in_book = ply <= book_depth and book_depth > 0
+        phase = _determine_phase(board_before, ply, in_book)
+        is_best_played = best_uci is not None and move_item["uci"] == best_uci
+
+        # Classification decision tree
+        if in_book and win_loss <= 3.5:
+            classification = "book"
+        elif (is_best_played or win_loss <= 1.5) and win_mover_before < 88.0 and win_mover_after >= 45.0 and _is_sacrifice_move(fen_before, move_item["uci"]):
+            classification = "brilliant"
+        elif (is_best_played or win_loss <= 1.5) and win_mover_before <= 85.0 and second_best_gap >= 8.0:
+            classification = "great"
+        elif is_best_played or win_loss <= 0.5:
+            classification = "best"
+        elif win_loss <= 2.0:
+            classification = "excellent"
+        elif win_loss <= 5.0:
+            classification = "good"
+        elif win_mover_before >= 75.0 and win_mover_after < 60.0 and win_loss >= 12.0:
+            classification = "missed_win"
+        elif 8.0 <= win_loss <= 15.0 and win_mover_after >= 35.0 and best_uci and not is_best_played:
+            classification = "missed_opportunity"
+        elif win_loss <= 10.0:
+            classification = "inaccuracy"
+        elif win_loss <= 20.0:
+            classification = "mistake"
+        else:
+            classification = "blunder"
+
+        acc = move_accuracy_from_win_loss(win_loss)
+        counts[color][classification] += 1
+        accuracies[color].append(acc)
+        cpls[color].append(capped_cp_loss)
+        phase_acc[color][phase].append(acc)
+
+        move_record = {
+            "ply": ply,
+            "move_number": move_item["move_number"],
+            "color": color,
+            "san": move_item["san"],
+            "uci": move_item["uci"],
+            "fen_before": fen_before,
+            "fen_after": move_item["fen_after"],
+            "phase": phase,
+            "classification": classification,
+            "accuracy": acc,
+            "cp_loss": capped_cp_loss,
+            "win_loss": round(win_loss, 2),
+            "win_prob_before": round(win_mover_before, 2),
+            "win_prob_after": round(win_mover_after, 2),
+            "eval_before_cp": cp_white_before,
+            "eval_after_cp": cp_white_after,
+            "mate_before": ev_before.get("mate"),
+            "mate_after": ev_after.get("mate"),
+            "best_move_uci": best_uci,
+            "best_move_san": best_san,
+            "pv_uci": ev_before.get("pv_uci", []),
+            "multipv": multipv,
+        }
+        analyzed_moves.append(move_record)
+        eval_series.append({
+            "ply": ply,
+            "label": f"{move_item['move_number']}{'.' if color == 'white' else '...'} {move_item['san']}",
+            "eval_cp": max(-1200, min(1200, cp_white_after)),
+            "raw_cp": cp_white_after,
+            "mate": ev_after.get("mate"),
+            "win_prob_white": round(win_white_after, 2),
+            "classification": classification,
+        })
+
+    def _avg(vals: List[float]) -> float:
+        return round(sum(vals) / len(vals), 2) if vals else 0.0
+
+    # Critical moments: top 5 highest win_loss or swing moves
+    critical_candidates = sorted(
+        analyzed_moves,
+        key=lambda m: abs(m["win_prob_after"] - m["win_prob_before"]) + (10 if m["classification"] in ("blunder", "missed_win", "brilliant", "great") else 0),
+        reverse=True,
+    )[:5]
+
+    def _pick_extremes(color: str):
+        side_moves = [m for m in analyzed_moves if m["color"] == color]
+        strongest = sorted(
+            [m for m in side_moves if m["classification"] in ("brilliant", "great", "best", "excellent")],
+            key=lambda m: (
+                {"brilliant": 4, "great": 3, "best": 2, "excellent": 1}.get(m["classification"], 0),
+                m["accuracy"],
+            ),
+            reverse=True,
+        )[:3]
+        weakest = sorted(
+            [m for m in side_moves if m["classification"] in ("blunder", "missed_win", "mistake", "missed_opportunity", "inaccuracy")],
+            key=lambda m: m["win_loss"],
+            reverse=True,
+        )[:3]
+        return strongest, weakest
+
+    w_strongest, w_weakest = _pick_extremes("white")
+    b_strongest, b_weakest = _pick_extremes("black")
+
+    w_acc = _avg(accuracies["white"])
+    b_acc = _avg(accuracies["black"])
+    w_acpl = _avg(cpls["white"])
+    b_acpl = _avg(cpls["black"])
+    w_res = "win" if result == "1-0" else "loss" if result == "0-1" else "draw" if result == "1/2-1/2" else None
+    b_res = "win" if result == "0-1" else "loss" if result == "1-0" else "draw" if result == "1/2-1/2" else None
+
+    summary = {
+        "engine_name": engine_name,
+        "depth": depth,
+        "eco": eco,
+        "opening_name": opening_name,
+        "book_depth": book_depth,
+        "white_accuracy": w_acc,
+        "black_accuracy": b_acc,
+        "white_acpl": w_acpl,
+        "black_acpl": b_acpl,
+        "white_estimated_rating": estimate_game_rating(w_acc, w_acpl, len(accuracies["white"]), black_elo, w_res),
+        "black_estimated_rating": estimate_game_rating(b_acc, b_acpl, len(accuracies["black"]), white_elo, b_res),
+        "classifications": counts,
+        "phase_breakdown": {
+            "white": {
+                ph: {"accuracy": _avg(vals), "moves": len(vals)}
+                for ph, vals in phase_acc["white"].items()
+            },
+            "black": {
+                ph: {"accuracy": _avg(vals), "moves": len(vals)}
+                for ph, vals in phase_acc["black"].items()
+            },
+        },
+        "critical_moments": [
+            {
+                "ply": m["ply"],
+                "move_number": m["move_number"],
+                "color": m["color"],
+                "san": m["san"],
+                "classification": m["classification"],
+                "win_loss": m["win_loss"],
+                "cp_loss": m["cp_loss"],
+                "best_move_san": m["best_move_san"],
+            }
+            for m in critical_candidates
+        ],
+        "strongest_moves": {"white": w_strongest, "black": b_strongest},
+        "weakest_moves": {"white": w_weakest, "black": b_weakest},
+        "eval_series": eval_series,
+        "algorithm_notes": (
+            "Classifications use logistic Win Probability W(cp)=50+50*(2/(1+exp(-0.00368208*cp))-1), "
+            "per-move accuracy 103.1668*exp(-0.04354*win_loss)-3.1669, ECO book matching, "
+            "and python-chess sacrifice detection."
+        ),
+    }
+
+    return {"summary": summary, "moves_analysis": analyzed_moves}
+
+
+def extract_puzzles_from_review(
+    moves_analysis: List[Dict[str, Any]],
+    user_color: Optional[str] = None,
+    min_win_loss: float = 10.0,
+) -> List[Dict[str, Any]]:
+    """Extract personal training puzzles from mistakes, blunders, and missed opportunities."""
+    puzzles: List[Dict[str, Any]] = []
+    for m in moves_analysis:
+        if user_color and m["color"] != user_color:
+            continue
+        if m["classification"] not in ("blunder", "mistake", "missed_win", "missed_opportunity"):
+            continue
+        if not m.get("best_move_uci") or not m.get("best_move_san"):
+            continue
+        if m["win_loss"] < min_win_loss:
+            continue
+        if m["classification"] == "missed_win":
+            source_type = "missed_opportunity"
+            theme = "missed_win"
+        elif m["classification"] == "missed_opportunity":
+            source_type = "missed_opportunity"
+            theme = "missed_tactic"
+        else:
+            source_type = "personal_mistake"
+            theme = f"{m['phase']}_{m['classification']}"
+
+        difficulty = 1 if m["cp_loss"] >= 350 else 2 if m["cp_loss"] >= 200 else 3
+        puzzles.append({
+            "ply": m["ply"],
+            "fen": m["fen_before"],
+            "side_to_move": m["color"],
+            "played_move_san": m["san"],
+            "best_move_uci": m["best_move_uci"],
+            "best_move_san": m["best_move_san"],
+            "pv_uci": m.get("pv_uci", [])[:6],
+            "eval_before_cp": m.get("eval_before_cp"),
+            "eval_after_played_cp": m.get("eval_after_cp"),
+            "cp_loss": m["cp_loss"],
+            "theme": theme,
+            "difficulty": difficulty,
+            "source_type": source_type,
+        })
+    return puzzles

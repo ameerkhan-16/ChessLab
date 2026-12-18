@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-chesslab}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chesslab}
+      POSTGRES_DB: ${POSTGRES_DB:-chesslab}
+    ports:
+      - "5432:5432"
+    volumes:
+      - chesslab_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chesslab -d chesslab"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-chesslab}:${POSTGRES_PASSWORD:-chesslab}@postgres:5432/${POSTGRES_DB:-chesslab}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+
+volumes:
+  chesslab_pgdata:
