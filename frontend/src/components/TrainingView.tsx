@@ -12,6 +12,7 @@ import {
   Radio,
   RefreshCw,
   RotateCcw,
+  Settings,
   Sparkles,
   Star,
   Target,
@@ -20,13 +21,16 @@ import {
 import { apiRequest } from "../lib/api";
 import { explainMoveLocally } from "../lib/offlineCoach";
 import {
+  getPendingPuzzleIds,
   getPuzzleJourneyStats,
   getPuzzleResumeState,
   getPuzzleStarsMap,
   getPuzzleStreak,
   getSolvedPuzzleIds,
   markPuzzleIdSolved,
+  markPuzzlePending,
   recordPuzzleStars,
+  removePuzzlePending,
   savePuzzleResumeState,
   setPuzzleStreak as persistPuzzleStreak,
   StarCount,
@@ -45,6 +49,7 @@ import { TrainingPuzzle } from "../types/chess";
 import { AnalysisBoard } from "./AnalysisBoard";
 import { EvalBar } from "./EvalBar";
 import { OfflineCoachBubble } from "./OfflineCoachBubble";
+import { WorkspaceSettingsSheet } from "./WorkspaceSettingsSheet";
 
 type TrainingMode =
   | "daily"
@@ -148,11 +153,18 @@ function formatWrongMoveCoachNote(fenBefore: string, moveUci: string, moveSan: s
 }
 
 export const TrainingView: React.FC = () => {
-  const { games, boardThemeId, pieceThemeId, engineSettings, pushToast } = useAppStore();
+  const { games, boardThemeId, pieceThemeId, engineSettings, setInWorkspace, pushToast } = useAppStore();
   const boardSize = useResponsiveBoardSize(460, 285);
 
   const [mode, setMode] = useState<TrainingMode>("daily");
+  const [puzzleSolveActive, setPuzzleSolveActive] = useState(false);
+  const [modeSettingsOpen, setModeSettingsOpen] = useState(false);
   const [puzzleMeta, setPuzzleMeta] = useState<any>(null);
+
+  useEffect(() => {
+    setInWorkspace(puzzleSolveActive && (mode === "general" || mode === "daily"));
+    return () => setInWorkspace(false);
+  }, [puzzleSolveActive, mode, setInWorkspace]);
 
   // Personal SM-2 Puzzles
   const [puzzles, setPuzzles] = useState<TrainingPuzzle[]>([]);
@@ -189,7 +201,11 @@ export const TrainingView: React.FC = () => {
   // Tactical Puzzles (Difficulty + Theme + White/Black filter) — resumed locally
   const initialResume = useMemo(() => getPuzzleResumeState(), []);
   const [solvedIds, setSolvedIds] = useState<Set<string>>(() => getSolvedPuzzleIds());
+  const [pendingIds, setPendingIds] = useState<Set<string>>(() => getPendingPuzzleIds());
   const [puzzleStarsMap, setPuzzleStarsMap] = useState<Record<string, StarCount>>(() => getPuzzleStarsMap());
+  const [genStatusFilter, setGenStatusFilter] = useState<"all" | "pending" | "unsolved" | "solved">(
+    initialResume?.statusFilter ?? "all"
+  );
   const [puzzleStreak, setPuzzleStreakState] = useState<number>(() => getPuzzleStreak());
   const bumpStreak = (won: boolean) => {
     setPuzzleStreakState((prev) => {
@@ -376,10 +392,11 @@ export const TrainingView: React.FC = () => {
       tier: genTier,
       modeTheme: genModeTheme,
       side: genSide,
+      statusFilter: genStatusFilter,
       genIdx,
       genPuzzleKey: generalPuzzles[genIdx]?.puzzle_key,
     });
-  }, [genTier, genModeTheme, genSide, genIdx, generalPuzzles]);
+  }, [genTier, genModeTheme, genSide, genStatusFilter, genIdx, generalPuzzles]);
 
   useEffect(() => {
     if (!gtmGameId && games.length > 0) {
@@ -596,6 +613,9 @@ export const TrainingView: React.FC = () => {
       if (!isCorrectMove) {
         playChessSound("puzzle_wrong");
         bumpStreak(false);
+        if (puzzle.puzzle_key) {
+          setPendingIds(markPuzzlePending(puzzle.puzzle_key));
+        }
         const oppLabel = m.color === "w" ? "Black" : "White";
         const nonSpoilerReason = chess.inCheck()
           ? `That gives check, but ${oppLabel} has a safe escape or capture.`
@@ -669,6 +689,7 @@ export const TrainingView: React.FC = () => {
       const updatedSet = puzzle.puzzle_key ? markPuzzleIdSolved(puzzle.puzzle_key) : solvedIds;
       if (puzzle.puzzle_key) {
         setSolvedIds(updatedSet);
+        setPendingIds(removePuzzlePending(puzzle.puzzle_key));
         const updatedStars = recordPuzzleStars(puzzle.puzzle_key, earnedStars);
         setPuzzleStarsMap(updatedStars);
       }
@@ -933,6 +954,9 @@ export const TrainingView: React.FC = () => {
       const nextUci = line[opts.stepIdx] || p.best_move_uci;
       if (!nextUci || nextUci.length < 2) return;
       const fromSq = nextUci.slice(0, 2);
+      if (p.puzzle_key && !opts.solved) {
+        setPendingIds(markPuzzlePending(p.puzzle_key));
+      }
       opts.setArrows([]);
       opts.setHighlightSqs([fromSq]);
       opts.setUsedHint(true);
@@ -952,6 +976,9 @@ export const TrainingView: React.FC = () => {
       const fromSq = nextUci.slice(0, 2);
       const toSq = nextUci.slice(2, 4);
       const san = getSanForUci(currentFen, nextUci);
+      if (p.puzzle_key && !opts.solved) {
+        setPendingIds(markPuzzlePending(p.puzzle_key));
+      }
       opts.setHighlightSqs([]);
       opts.setArrows([
         {
@@ -981,6 +1008,16 @@ export const TrainingView: React.FC = () => {
     return (
       <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
         <div className="flex flex-col items-center gap-2 w-full max-w-full min-w-0">
+          {/* Strictly fixed-height Coach Bubble directly above the board — zero vertical jump (Δy = 0px) */}
+          <div style={{ maxWidth: boardSize }} className="w-full max-w-full min-w-0">
+            <OfflineCoachBubble
+              fenBefore={currentFen}
+              moveUci={opts.solved ? p?.best_move_uci : undefined}
+              customHeadline={coachHeadline}
+              customMessage={coachMessage}
+            />
+          </div>
+
           <div style={{ maxWidth: boardSize }} className="w-full max-w-full min-w-0">
             <AnalysisBoard
               fen={currentFen}
@@ -1148,52 +1185,67 @@ export const TrainingView: React.FC = () => {
               </div>
             );
           })()}
-
-          {/* Editorial Offline Coach Bubble — ALWAYS Visible */}
-          <OfflineCoachBubble
-            fenBefore={currentFen}
-            moveUci={opts.solved ? p?.best_move_uci : undefined}
-            customHeadline={coachHeadline}
-            customMessage={coachMessage}
-          />
         </div>
       </div>
     );
   };
 
+  const isSolvingIsolated = puzzleSolveActive && (mode === "daily" || mode === "general");
+  const openGeneralPuzzleAt = (idxInAll: number) => {
+    const p = generalPuzzles[idxInAll];
+    if (!p) return;
+    setGenIdx(idxInAll);
+    setGenFen(p.fen || null);
+    setGenSolved(false);
+    setGenStepIdx(0);
+    setGenLastUci(null);
+    setGenFeedback(null);
+    setGenArrows([]);
+    setGenHighlightSqs([]);
+    setGenUsedHint(false);
+    setGenUsedShowMove(false);
+    setMode("general");
+    setPuzzleSolveActive(true);
+  };
+
   return (
     <div className="space-y-3">
-      {/* Compact Header & Mode Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900 border border-slate-800 px-3.5 py-2.5">
-        <div className="flex items-center gap-2">
-          <Brain className="w-4 h-4 text-emerald-400" />
-          <div>
-            <h2 className="text-sm font-semibold text-white">
-              Training &amp; Tactics ({puzzleMeta ? `${puzzleMeta.total} Puzzles` : "Library"})
-            </h2>
+      {/* Compact Header & Mode Tabs — hidden inside isolated Puzzle Solve workspace */}
+      {!isSolvingIsolated && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900 border border-slate-800 px-3.5 py-2.5">
+          <div className="flex items-center gap-2">
+            <Brain className="w-4 h-4 text-emerald-400" />
+            <div>
+              <h2 className="text-sm font-semibold text-white">
+                Training &amp; Tactics ({puzzleMeta ? `${puzzleMeta.total} Puzzles` : "Library"})
+              </h2>
+            </div>
+          </div>
+          <div className="cl-tab-group flex-wrap">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setPuzzleSolveActive(false);
+                  setMode(t.id);
+                }}
+                className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                  mode === t.id ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                {t.icon}
+                {t.label}
+              </button>
+            ))}
           </div>
         </div>
-        <div className="cl-tab-group flex-wrap">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setMode(t.id)}
-              className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
-                mode === t.id ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
-              }`}
-            >
-              {t.icon}
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
 
       {/* 1. DAILY PUZZLE */}
-      {mode === "daily" && (
-        <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
+      {mode === "daily" && !puzzleSolveActive && (
+        <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-white">
               <Calendar className="w-4 h-4 text-emerald-400" />
               Daily Puzzle • {getLocalDateString()}
@@ -1201,9 +1253,68 @@ export const TrainingView: React.FC = () => {
             <button
               type="button"
               onClick={() => setMode("general")}
-              className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+              className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium cursor-pointer"
             >
-              Browse Puzzles →
+              Browse All Puzzles →
+            </button>
+          </div>
+          {dailyPuzzle ? (
+            <div className="p-3.5 rounded-lg bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="font-semibold text-white text-sm truncate flex items-center gap-2">
+                  {dailyPuzzle.title}
+                  <span className="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-300">
+                    {dailyPuzzle.rating}
+                  </span>
+                </div>
+                <div className="text-slate-400 capitalize">
+                  {dailyPuzzle.side_to_move} to move • {(dailyPuzzle.theme || "").replace(/_/g, " ")}
+                  {(puzzleStarsMap[dailyPuzzle.puzzle_key] || dailyPuzzle.best_stars || 0) > 0 && (
+                    <span className="ml-2 text-amber-300">
+                      Best: {formatStarsText(puzzleStarsMap[dailyPuzzle.puzzle_key] || dailyPuzzle.best_stars)}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPuzzleSolveActive(true)}
+                className="h-9 px-4 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer shrink-0"
+              >
+                {dailySolved || dailyPuzzle.user_solved ? "Replay Daily Puzzle" : "Solve Daily Puzzle"}
+              </button>
+            </div>
+          ) : (
+            <div className="text-slate-400">Loading daily puzzle…</div>
+          )}
+        </div>
+      )}
+
+      {mode === "daily" && puzzleSolveActive && (
+        <div className="space-y-2.5">
+          <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 flex items-center gap-2 text-xs cl-safe-top">
+            <button
+              type="button"
+              onClick={() => setPuzzleSolveActive(false)}
+              className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium shrink-0 cursor-pointer"
+            >
+              ← Back
+            </button>
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold text-white text-sm truncate">
+                Daily Puzzle • {dailyPuzzle?.title || getLocalDateString()}
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono truncate">
+                {dailyPuzzle?.rating || "—"} • {dailyPuzzle?.side_to_move || "white"} to move
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setModeSettingsOpen(true)}
+              aria-label="Puzzle Settings"
+              className="w-8 h-8 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <Settings className="w-4 h-4" />
             </button>
           </div>
           {renderPuzzleWorkspace({
@@ -1235,17 +1346,102 @@ export const TrainingView: React.FC = () => {
         </div>
       )}
 
-      {/* 2. TACTICAL PUZZLES (DIFFICULTY + THEME + WHITE/BLACK FILTER + STAR JOURNEY) */}
-      {mode === "general" && (() => {
-        const totalPages = Math.max(1, Math.ceil(generalPuzzles.length / PUZZLE_PAGE_SIZE));
+      {/* 2. TACTICAL PUZZLES — HUB + ISOLATED SOLVE WORKSPACE */}
+      {mode === "general" && puzzleSolveActive && (
+        <div className="space-y-2.5">
+          <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 flex items-center gap-2 text-xs cl-safe-top">
+            <button
+              type="button"
+              onClick={() => {
+                // If user leaves mid-puzzle unsolved after engaging, keep it in Pending / Resume
+                if (currentGeneral?.puzzle_key && !genSolved && (genUsedHint || genUsedShowMove || genFeedback)) {
+                  setPendingIds(markPuzzlePending(currentGeneral.puzzle_key));
+                }
+                setPuzzleSolveActive(false);
+              }}
+              className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium shrink-0 cursor-pointer"
+            >
+              ← Puzzles
+            </button>
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold text-white text-sm truncate">
+                {currentGeneral?.title || "Tactical Puzzle"}
+              </div>
+              <div className="text-[11px] text-slate-400 font-mono truncate">
+                #{genIdx + 1}/{generalPuzzles.length} • {currentGeneral?.rating || "—"} •{" "}
+                {currentGeneral?.side_to_move || "white"} to move
+                {puzzleStreak > 0 ? ` • 🔥 ${puzzleStreak}` : ""}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setModeSettingsOpen(true)}
+              aria-label="Puzzle Settings"
+              className="w-8 h-8 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          </div>
+          {renderPuzzleWorkspace({
+            puzzle: currentGeneral,
+            list: generalPuzzles,
+            idx: genIdx,
+            setIdx: setGenIdx,
+            fen: genFen,
+            setFen: setGenFen,
+            solved: genSolved,
+            setSolved: setGenSolved,
+            busy: genBusy,
+            setBusy: setGenBusy,
+            stepIdx: genStepIdx,
+            setStepIdx: setGenStepIdx,
+            lastUci: genLastUci,
+            setLastUci: setGenLastUci,
+            fb: genFeedback,
+            setFb: setGenFeedback,
+            arrows: genArrows,
+            setArrows: setGenArrows,
+            highlightSqs: genHighlightSqs,
+            setHighlightSqs: setGenHighlightSqs,
+            usedHint: genUsedHint,
+            setUsedHint: setGenUsedHint,
+            usedShowMove: genUsedShowMove,
+            setUsedShowMove: setGenUsedShowMove,
+          })}
+        </div>
+      )}
+
+      {mode === "general" && !puzzleSolveActive && (() => {
+        const isItemSolved = (p: any) =>
+          Boolean(
+            (p.puzzle_key && (puzzleStarsMap[p.puzzle_key] || 0) > 0) ||
+              (p.best_stars || 0) > 0 ||
+              solvedIds.has(p.puzzle_key) ||
+              p.solved_count > 0
+          );
+        const isItemPending = (p: any) =>
+          Boolean(
+            p.puzzle_key &&
+              !isItemSolved(p) &&
+              (pendingIds.has(p.puzzle_key) || (p.attempts > 0 && p.solved_count === 0))
+          );
+
+        const indexedList = generalPuzzles.map((p, idx) => ({ p, idx }));
+        const pendingEntries = indexedList.filter(({ p }) => isItemPending(p));
+        const statusFiltered = indexedList.filter(({ p }) => {
+          if (genStatusFilter === "pending") return isItemPending(p);
+          if (genStatusFilter === "solved") return isItemSolved(p);
+          if (genStatusFilter === "unsolved") return !isItemSolved(p);
+          return true;
+        });
+
+        const totalPages = Math.max(1, Math.ceil(statusFiltered.length / PUZZLE_PAGE_SIZE));
         const safePage = Math.max(0, Math.min(genPage, totalPages - 1));
         const pageStart = safePage * PUZZLE_PAGE_SIZE;
-        const pageItems = generalPuzzles.slice(pageStart, pageStart + PUZZLE_PAGE_SIZE);
+        const pageItems = statusFiltered.slice(pageStart, pageStart + PUZZLE_PAGE_SIZE);
         const totalCatalog = puzzleMeta?.total || generalPuzzles.length || 1;
         const journeyPct = Math.min(100, (journeyStats.solvedCount / Math.max(1, totalCatalog)) * 100);
-        const filteredSolvedCount = generalPuzzles.filter(
-          (p) => solvedIds.has(p.puzzle_key) || (puzzleStarsMap[p.puzzle_key] || 0) > 0 || p.solved_count > 0
-        ).length;
+        const filteredSolvedCount = indexedList.filter(({ p }) => isItemSolved(p)).length;
 
         return (
           <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3">
@@ -1262,6 +1458,9 @@ export const TrainingView: React.FC = () => {
                 </div>
                 <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-300">
                   <span>Solved {journeyStats.solvedCount}/{totalCatalog}</span>
+                  {pendingEntries.length > 0 && (
+                    <span className="text-amber-300">Pending {pendingEntries.length}</span>
+                  )}
                   {puzzleStreak > 0 && <span className="text-amber-300">🔥 {puzzleStreak}</span>}
                   <span className="text-amber-300">3★:{journeyStats.threeStars}</span>
                   <span className="text-sky-300">2★:{journeyStats.twoStars}</span>
@@ -1274,14 +1473,37 @@ export const TrainingView: React.FC = () => {
                   style={{ width: `${journeyPct}%` }}
                 />
               </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {currentGeneral && (
+                  <button
+                    type="button"
+                    onClick={() => openGeneralPuzzleAt(genIdx)}
+                    className="h-8 px-3.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Resume Puzzle #{genIdx + 1} ({currentGeneral.rating})
+                  </button>
+                )}
+                {pendingEntries.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openGeneralPuzzleAt(pendingEntries[0].idx)}
+                    className="h-8 px-3 rounded-md bg-amber-500/15 border border-amber-500/35 hover:bg-amber-500/25 text-amber-300 text-xs font-semibold cursor-pointer"
+                  >
+                    Resume Pending ({pendingEntries.length})
+                  </button>
+                )}
+              </div>
             </div>
 
-            {/* Filters: Difficulty + Theme + All | White to Move | Black to Move */}
+            {/* Filters: Difficulty + Theme + Side to Move + Status (All | Pending | Unsolved | Solved) */}
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <select
                   value={genTier}
-                  onChange={(e) => setGenTier(e.target.value)}
+                  onChange={(e) => {
+                    setGenTier(e.target.value);
+                    setGenPage(0);
+                  }}
                   aria-label="Puzzle Difficulty"
                   className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 font-medium"
                 >
@@ -1293,7 +1515,10 @@ export const TrainingView: React.FC = () => {
                 </select>
                 <select
                   value={genModeTheme}
-                  onChange={(e) => setGenModeTheme(e.target.value)}
+                  onChange={(e) => {
+                    setGenModeTheme(e.target.value);
+                    setGenPage(0);
+                  }}
                   aria-label="Puzzle Mode or Theme"
                   className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 font-medium"
                 >
@@ -1307,14 +1532,17 @@ export const TrainingView: React.FC = () => {
                   {(
                     [
                       { id: "all", label: "All" },
-                      { id: "white", label: "White to Move" },
-                      { id: "black", label: "Black to Move" },
+                      { id: "white", label: "White" },
+                      { id: "black", label: "Black" },
                     ] as const
                   ).map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => setGenSide(opt.id)}
+                      onClick={() => {
+                        setGenSide(opt.id);
+                        setGenPage(0);
+                      }}
                       className={`h-6 px-2 rounded font-medium cursor-pointer whitespace-nowrap ${
                         genSide === opt.id
                           ? "bg-emerald-600 text-white"
@@ -1325,106 +1553,94 @@ export const TrainingView: React.FC = () => {
                     </button>
                   ))}
                 </div>
+                <div className="cl-tab-group text-[11px]" role="group" aria-label="Status filter">
+                  {(
+                    [
+                      { id: "all", label: "All" },
+                      { id: "pending", label: `Pending (${pendingEntries.length})` },
+                      { id: "unsolved", label: "Unsolved" },
+                      { id: "solved", label: "Solved" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setGenStatusFilter(opt.id);
+                        setGenPage(0);
+                      }}
+                      className={`h-6 px-2 rounded font-medium cursor-pointer whitespace-nowrap ${
+                        genStatusFilter === opt.id
+                          ? "bg-emerald-600 text-white"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <span className="text-xs font-mono text-slate-400">
-                {generalPuzzles.length ? `Puzzle ${genIdx + 1} / ${generalPuzzles.length}` : "0 puzzles"}
-                {puzzleStreak > 0 ? ` • 🔥 ${puzzleStreak}` : ""}
+                {filteredSolvedCount}/{generalPuzzles.length} solved
               </span>
             </div>
 
-            {renderPuzzleWorkspace({
-              puzzle: currentGeneral,
-              list: generalPuzzles,
-              idx: genIdx,
-              setIdx: setGenIdx,
-              fen: genFen,
-              setFen: setGenFen,
-              solved: genSolved,
-              setSolved: setGenSolved,
-              busy: genBusy,
-              setBusy: setGenBusy,
-              stepIdx: genStepIdx,
-              setStepIdx: setGenStepIdx,
-              lastUci: genLastUci,
-              setLastUci: setGenLastUci,
-              fb: genFeedback,
-              setFb: setGenFeedback,
-              arrows: genArrows,
-              setArrows: setGenArrows,
-              highlightSqs: genHighlightSqs,
-              setHighlightSqs: setGenHighlightSqs,
-              usedHint: genUsedHint,
-              setUsedHint: setGenUsedHint,
-              usedShowMove: genUsedShowMove,
-              setUsedShowMove: setGenUsedShowMove,
-            })}
-
-            {generalPuzzles.length > 0 && (
-              <div className="pt-2.5 border-t border-slate-800 space-y-2">
+            {statusFiltered.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-400 rounded-lg bg-slate-950 border border-slate-800">
+                {genStatusFilter === "pending"
+                  ? "No pending puzzles right now — unfinished, hinted, or missed puzzles appear here automatically."
+                  : "No puzzles match your current filters."}
+              </div>
+            ) : (
+              <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
                   <span className="font-medium text-slate-300">
-                    Puzzle Cards ({pageStart + 1}–{Math.min(pageStart + PUZZLE_PAGE_SIZE, generalPuzzles.length)} of {generalPuzzles.length})
+                    Tap any puzzle to solve ({pageStart + 1}–{Math.min(pageStart + PUZZLE_PAGE_SIZE, statusFiltered.length)} of {statusFiltered.length})
                   </span>
-                  <div className="flex items-center gap-2 font-mono">
-                    <span>
-                      {filteredSolvedCount} / {generalPuzzles.length} solved
-                    </span>
-                    {totalPages > 1 && (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setGenPage((p) => Math.max(0, p - 1))}
-                          disabled={safePage === 0}
-                          className="h-6 px-2 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
-                        >
-                          ←
-                        </button>
-                        <span>
-                          {safePage + 1}/{totalPages}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setGenPage((p) => Math.min(totalPages - 1, p + 1))}
-                          disabled={safePage >= totalPages - 1}
-                          className="h-6 px-2 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
-                        >
-                          →
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  {totalPages > 1 && (
+                    <div className="flex items-center gap-1 font-mono">
+                      <button
+                        type="button"
+                        onClick={() => setGenPage((p) => Math.max(0, p - 1))}
+                        disabled={safePage === 0}
+                        className="h-6 px-2 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                      >
+                        ←
+                      </button>
+                      <span>
+                        {safePage + 1}/{totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setGenPage((p) => Math.min(totalPages - 1, p + 1))}
+                        disabled={safePage >= totalPages - 1}
+                        className="h-6 px-2 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                      >
+                        →
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-10 gap-1.5 max-h-52 overflow-y-auto pr-1">
-                  {pageItems.map((p, offset) => {
-                    const i = pageStart + offset;
+                <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-10 gap-1.5 pr-1">
+                  {pageItems.map(({ p, idx: i }) => {
                     const earnedStars =
                       (p.puzzle_key ? puzzleStarsMap[p.puzzle_key] : 0) || p.best_stars || 0;
-                    const isSolvedItem = Boolean(
-                      earnedStars > 0 || solvedIds.has(p.puzzle_key) || p.solved_count > 0
-                    );
+                    const isSolvedItem = isItemSolved(p);
+                    const isPendingItem = isItemPending(p);
                     const isActiveItem = i === genIdx;
                     return (
                       <button
                         key={p.puzzle_key || i}
                         type="button"
-                        onClick={() => {
-                          setGenIdx(i);
-                          setGenFen(p.fen || null);
-                          setGenSolved(false);
-                          setGenStepIdx(0);
-                          setGenLastUci(null);
-                          setGenFeedback(null);
-                          setGenArrows([]);
-                          setGenHighlightSqs([]);
-                          setGenUsedHint(false);
-                          setGenUsedShowMove(false);
-                        }}
-                        title={`${p.title} (${p.rating})${earnedStars ? ` • ${earnedStars}★` : isSolvedItem ? " • Solved" : ""}`}
-                        className={`px-1.5 py-1.5 rounded-md border text-[10.5px] font-mono flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                        onClick={() => openGeneralPuzzleAt(i)}
+                        title={`${p.title} (${p.rating})${earnedStars ? ` • ${earnedStars}★` : isPendingItem ? " • Pending" : isSolvedItem ? " • Solved" : ""}`}
+                        className={`px-1.5 py-2 rounded-md border text-[10.5px] font-mono flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
                           isActiveItem
                             ? "bg-emerald-600 border-emerald-500 text-white"
                             : isSolvedItem
                             ? "bg-emerald-500/12 border-emerald-500/35 text-emerald-300"
+                            : isPendingItem
+                            ? "bg-amber-500/12 border-amber-500/40 text-amber-300"
                             : "bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700"
                         }`}
                       >
@@ -1435,7 +1651,11 @@ export const TrainingView: React.FC = () => {
                           )}
                         </span>
                         <span className="leading-none text-[9px] opacity-80">{p.rating}</span>
-                        {earnedStars > 0 && <MiniStars count={earnedStars} />}
+                        {earnedStars > 0 ? (
+                          <MiniStars count={earnedStars} />
+                        ) : isPendingItem ? (
+                          <span className="text-[8.5px] text-amber-300 font-sans font-semibold">Pending</span>
+                        ) : null}
                       </button>
                     );
                   })}
@@ -2045,6 +2265,12 @@ export const TrainingView: React.FC = () => {
           </div>
         </div>
       )}
+      <WorkspaceSettingsSheet
+        open={modeSettingsOpen}
+        onClose={() => setModeSettingsOpen(false)}
+        title="Puzzle Settings"
+        voiceChannel="coach"
+      />
     </div>
   );
 };

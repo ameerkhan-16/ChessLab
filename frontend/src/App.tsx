@@ -57,6 +57,7 @@ import { SettingsModal } from "./components/SettingsModal";
 import { SharedAnalysisView } from "./components/SharedAnalysisView";
 import { ToolsAndCompareView } from "./components/ToolsAndCompareView";
 import { TrainingView } from "./components/TrainingView";
+import { WorkspaceSettingsSheet } from "./components/WorkspaceSettingsSheet";
 
 export function App() {
   const {
@@ -96,6 +97,8 @@ export function App() {
     setProfileModalOpen,
     analysisFocusMode,
     setAnalysisFocusMode,
+    inWorkspace,
+    setInWorkspace,
     selectGame,
     fetchGames,
     toasts,
@@ -109,6 +112,9 @@ export function App() {
   });
   const [importOpen, setImportOpen] = useState(false);
   const [analysisSubTab, setAnalysisSubTab] = useState<"moves" | "review">("moves");
+  const [reviewStep, setReviewStep] = useState<"none" | "summary" | "board">("none");
+  const [analysisSettingsOpen, setAnalysisSettingsOpen] = useState(false);
+  const [showAnalysisEvalBar, setShowAnalysisEvalBar] = useState(true);
   const [hintArrows, setHintArrows] = useState<Arrow[]>([]);
   const [analysisGameQuery, setAnalysisGameQuery] = useState("");
   const [analysisGameFilter, setAnalysisGameFilter] = useState<"all" | "reviewed" | "unreviewed" | "bot">("all");
@@ -161,6 +167,13 @@ export function App() {
     setCustomMoveAnalyses({});
     pendingWhatIfRef.current = null;
   }, [activeGame?.id]);
+
+  // Hide main tab strip / bottom navigation whenever inside an Analysis / Review isolated workspace
+  useEffect(() => {
+    if (activeTab === "analysis") {
+      setInWorkspace(analysisFocusMode || reviewStep !== "none");
+    }
+  }, [activeTab, analysisFocusMode, reviewStep, setInWorkspace]);
 
   // Populate eval cache from saved review so branching off mainline moves gets instant pre-evals
   useEffect(() => {
@@ -445,6 +458,7 @@ export function App() {
     const startedAtMs = Date.now();
     setReviewProgress({ running: true, done: 0, total: totalPositions, startedAtMs, etaMs: null });
     setAnalysisSubTab("review");
+    setReviewStep("summary");
 
     try {
       await sharedEngine.init(
@@ -583,15 +597,15 @@ export function App() {
 
   return (
     <div className="min-h-screen w-full max-w-[100vw] overflow-x-hidden cl-app-shell flex flex-col">
-      {/* Minimal Precision Top Bar — safe-area inset keeps header below Android status bar/notch */}
-      <header
-        style={{ paddingTop: "max(env(safe-area-inset-top, 0px), 0px)" }}
-        className={`sticky top-0 z-30 border-b ${
-          isLight
-            ? "bg-white border-zinc-200/80"
-            : "bg-[#0c0e11] border-[var(--cl-border)]"
-        }`}
-      >
+      {/* Main Hub Top Bar — hidden inside isolated full-screen workspaces; safe-area cleared on Android */}
+      {!inWorkspace && (
+        <header
+          className={`sticky top-0 z-30 border-b cl-safe-top ${
+            isLight
+              ? "bg-white border-zinc-200/80"
+              : "bg-[#0c0e11] border-[var(--cl-border)]"
+          }`}
+        >
         <div className="max-w-[1600px] mx-auto px-3 sm:px-5 h-12 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex items-center gap-2 font-semibold text-sm tracking-tight shrink-0">
@@ -709,59 +723,118 @@ export function App() {
           ))}
         </div>
       </header>
+      )}
 
       {/* Main Content */}
       <main className="flex-1 max-w-[1600px] w-full overflow-x-hidden mx-auto p-2 sm:p-3.5 min-w-0">
-        {activeTab === "analysis" && (
+        {activeTab === "analysis" && reviewStep === "summary" && (
+          <div className="max-w-3xl mx-auto space-y-3 w-full min-w-0">
+            <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 flex items-center justify-between gap-2 text-xs cl-safe-top">
+              <button
+                type="button"
+                onClick={() => setReviewStep("none")}
+                className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back
+              </button>
+              <span className="font-semibold text-white text-sm truncate flex-1 min-w-0">
+                Game Review Summary
+              </span>
+              <button
+                type="button"
+                onClick={() => setAnalysisSettingsOpen(true)}
+                aria-label="Review Settings"
+                className="w-8 h-8 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+            </div>
+            <GameReviewPanel
+              game={activeGame}
+              review={activeReview}
+              progress={reviewProgress}
+              onRunReview={handleRunGameReview}
+              onJumpToPly={(ply) => {
+                const target = findMainlineNodeAtPly(variationTree, ply);
+                setActiveNodeId(target.id);
+                setReviewStep("board");
+              }}
+              onExportReport={(fmt) => {
+                if (!activeGame) return;
+                downloadFileFromApi(
+                  `/api/reviews/${activeGame.id}/report?format=${fmt}`,
+                  `chesslab-report-${activeGame.id.slice(0, 8)}.${fmt === "json" ? "json" : "md"}`
+                );
+              }}
+            />
+            {activeReview && (
+              <button
+                type="button"
+                onClick={() => {
+                  const first = findMainlineNodeAtPly(variationTree, 1);
+                  setActiveNodeId(first.id);
+                  setReviewStep("board");
+                }}
+                className="w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm cursor-pointer"
+              >
+                Start Move-by-Move Review →
+              </button>
+            )}
+          </div>
+        )}
+
+        {activeTab === "analysis" && reviewStep !== "summary" && (
           <div className="space-y-2.5 w-full max-w-full min-w-0">
-            {analysisFocusMode && (
-              <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <button
-                    type="button"
-                    onClick={() => {
+            {(analysisFocusMode || reviewStep === "board") && (
+              <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 flex items-center justify-between gap-2 text-xs cl-safe-top">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (reviewStep === "board") {
+                      setReviewStep("summary");
+                    } else {
                       setAnalysisFocusMode(false);
                       setActiveTab("library");
-                    }}
-                    className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    Back to Library
-                  </button>
-                  <div className="min-w-0 flex-1">
-                    <div className="font-semibold text-white truncate">
-                      {activeGame
-                        ? `${activeGame.white_player} vs ${activeGame.black_player} (${activeGame.result})`
-                        : "Analysis Board"}
-                    </div>
-                    {activeGame?.opening_name && (
-                      <div className="text-[11px] text-slate-400 truncate">
-                        {activeGame.eco ? `${activeGame.eco} • ` : ""}
-                        {activeGame.opening_name}
-                      </div>
-                    )}
+                    }
+                  }}
+                  className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  {reviewStep === "board" ? "Summary" : "Library"}
+                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold text-white truncate">
+                    {activeGame
+                      ? `${activeGame.white_player} vs ${activeGame.black_player}`
+                      : "Analysis Board"}
+                  </div>
+                  <div className="text-[11px] text-slate-400 truncate font-mono">
+                    {activeGame?.result || ""}
+                    {activeGame?.eco ? ` • ${activeGame.eco}` : ""}
+                    {activeGame?.opening_name ? ` ${activeGame.opening_name}` : ""}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {reviewStep !== "board" && (
+                    <button
+                      type="button"
+                      onClick={() => setReviewStep("summary")}
+                      disabled={!activeGame}
+                      className="h-8 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-medium inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Review</span>
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => setAnalysisFocusMode(false)}
-                    className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium cursor-pointer"
+                    onClick={() => setAnalysisSettingsOpen(true)}
+                    aria-label="Analysis Settings"
+                    title="Analysis Settings"
+                    className="w-8 h-8 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0 cursor-pointer"
                   >
-                    Switch Game
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRunGameReview}
-                    disabled={!activeGame || reviewProgress.running}
-                    className="h-8 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span className="font-mono">
-                      {reviewProgress.running
-                        ? `${reviewProgress.done}/${reviewProgress.total}`
-                        : "Review"}
-                    </span>
+                    <Settings className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -769,8 +842,8 @@ export function App() {
           <div className="grid xl:grid-cols-[auto_370px_340px] md:grid-cols-[auto_minmax(280px,1fr)] gap-3.5 items-start w-full max-w-full min-w-0">
             {/* Board Column */}
             <div className="flex flex-col gap-2 w-full max-w-full min-w-0">
-              {/* Compact Game Header + Direct Search & Filter (hidden in Analysis Focus Mode) */}
-              {!analysisFocusMode && (
+              {/* Compact Game Header + Direct Search & Filter (hidden in Analysis/Review Focus Mode) */}
+              {!analysisFocusMode && reviewStep !== "board" && (
               <div className="rounded-lg bg-slate-900 border border-slate-800 p-2.5 space-y-2 text-xs text-slate-200">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1 basis-[200px]">
@@ -865,12 +938,14 @@ export function App() {
               </div>
 
               <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
-                <EvalBar
-                  evalCp={liveEval?.eval_cp ?? activeMoveAnalysis?.eval_after_cp ?? 0}
-                  mate={liveEval?.mate ?? activeMoveAnalysis?.mate_after ?? null}
-                  orientation={boardOrientation}
-                  heightPx={analysisBoardWidth}
-                />
+                {showAnalysisEvalBar && (
+                  <EvalBar
+                    evalCp={liveEval?.eval_cp ?? activeMoveAnalysis?.eval_after_cp ?? 0}
+                    mate={liveEval?.mate ?? activeMoveAnalysis?.mate_after ?? null}
+                    orientation={boardOrientation}
+                    heightPx={analysisBoardWidth}
+                  />
+                )}
                 <div style={{ maxWidth: analysisBoardWidth }} className="flex-1 max-w-full min-w-0">
                   <AnalysisBoard
                     fen={activeFen}
@@ -902,6 +977,58 @@ export function App() {
                   />
                 </div>
               </div>
+              {/* Compact Bottom Action Bar for Review Board */}
+              {reviewStep === "board" && (
+                <div
+                  style={{ maxWidth: showAnalysisEvalBar ? analysisBoardWidth + 28 : analysisBoardWidth }}
+                  className="w-full grid grid-cols-4 gap-1.5 text-xs"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate("prev")}
+                    className="h-9 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium cursor-pointer"
+                  >
+                    ← Prev
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const bestUci = activeMoveAnalysis?.best_move_uci || liveEval?.best_move_uci;
+                      if (bestUci && bestUci.length >= 4) {
+                        setHintArrows([
+                          {
+                            startSquare: bestUci.slice(0, 2),
+                            endSquare: bestUci.slice(2, 4),
+                            color: "#10b981",
+                          },
+                        ]);
+                      }
+                    }}
+                    className="h-9 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 font-medium cursor-pointer"
+                  >
+                    Show
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const bestUci = activeMoveAnalysis?.best_move_uci || liveEval?.best_move_uci;
+                      if (bestUci && bestUci.length >= 4) {
+                        handleBoardMoveAttempt(bestUci.slice(0, 2), bestUci.slice(2, 4), bestUci[4]);
+                      }
+                    }}
+                    className="h-9 rounded-md bg-sky-500/15 border border-sky-500/30 text-sky-300 font-medium cursor-pointer"
+                  >
+                    Best
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate("next")}
+                    className="h-9 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                  >
+                    Next →
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Middle Column: Moves / Variations / Game Review */}
@@ -1033,6 +1160,18 @@ export function App() {
       <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />
       <ProfileModal open={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={closeSettings} />
+      <WorkspaceSettingsSheet
+        open={analysisSettingsOpen}
+        onClose={() => setAnalysisSettingsOpen(false)}
+        title={reviewStep === "none" ? "Analysis Settings" : "Review Settings"}
+        voiceChannel="coach"
+        showEvalToggle
+        evalEnabled={showAnalysisEvalBar}
+        onToggleEval={() => setShowAnalysisEvalBar((v) => !v)}
+        showEngineDepth
+        engineDepth={engineSettings.depth}
+        onChangeEngineDepth={(d) => useAppStore.getState().setEngineSettings({ depth: d })}
+      />
 
       {/* Toast Notifications — compact top position so bottom board squares are never blocked */}
       <div

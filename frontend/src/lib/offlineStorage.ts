@@ -12,6 +12,7 @@ export const STORAGE_KEYS = {
   CHESSCOM_USERNAME: "chesslab_chesscom_username",
   LICHESS_USERNAME: "chesslab_lichess_username",
   SOLVED_PUZZLES: "chesslab_solved_puzzle_ids",
+  PENDING_PUZZLES: "chesslab_pending_puzzle_ids",
   PUZZLE_STARS: "chesslab_puzzle_stars",
   PUZZLE_STREAK: "chesslab_puzzle_streak",
   PUZZLE_RESUME: "chesslab_puzzle_resume_state",
@@ -32,6 +33,7 @@ export const MIRRORED_PERSISTENCE_KEYS: string[] = [
   STORAGE_KEYS.CHESSCOM_USERNAME,
   STORAGE_KEYS.LICHESS_USERNAME,
   STORAGE_KEYS.SOLVED_PUZZLES,
+  STORAGE_KEYS.PENDING_PUZZLES,
   STORAGE_KEYS.PUZZLE_STARS,
   STORAGE_KEYS.PUZZLE_STREAK,
   STORAGE_KEYS.PUZZLE_RESUME,
@@ -150,6 +152,36 @@ export function markPuzzleIdSolved(puzzleKey: string): Set<string> {
   if (puzzleKey) {
     set.add(puzzleKey);
     safeLsSet(STORAGE_KEYS.SOLVED_PUZZLES, JSON.stringify(Array.from(set)));
+    removePuzzlePending(puzzleKey);
+  }
+  return set;
+}
+
+export function getPendingPuzzleIds(): Set<string> {
+  try {
+    const raw = safeLsGet(STORAGE_KEYS.PENDING_PUZZLES);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function markPuzzlePending(puzzleKey: string): Set<string> {
+  const set = getPendingPuzzleIds();
+  if (puzzleKey && !getSolvedPuzzleIds().has(puzzleKey)) {
+    set.add(puzzleKey);
+    safeLsSet(STORAGE_KEYS.PENDING_PUZZLES, JSON.stringify(Array.from(set)));
+  }
+  return set;
+}
+
+export function removePuzzlePending(puzzleKey: string): Set<string> {
+  const set = getPendingPuzzleIds();
+  if (puzzleKey && set.has(puzzleKey)) {
+    set.delete(puzzleKey);
+    safeLsSet(STORAGE_KEYS.PENDING_PUZZLES, JSON.stringify(Array.from(set)));
   }
   return set;
 }
@@ -310,6 +342,7 @@ export interface PuzzleResumeState {
   tier: string;
   modeTheme: string;
   side?: "all" | "white" | "black";
+  statusFilter?: "all" | "pending" | "solved" | "unsolved";
   genIdx: number;
   genPuzzleKey?: string;
 }
@@ -324,6 +357,9 @@ export function getPuzzleResumeState(): PuzzleResumeState | null {
         tier: typeof parsed.tier === "string" ? parsed.tier : "all",
         modeTheme: typeof parsed.modeTheme === "string" ? parsed.modeTheme : "all",
         side: parsed.side === "white" || parsed.side === "black" ? parsed.side : "all",
+        ...(parsed.statusFilter === "pending" || parsed.statusFilter === "solved" || parsed.statusFilter === "unsolved"
+          ? { statusFilter: parsed.statusFilter }
+          : {}),
         genIdx: typeof parsed.genIdx === "number" && parsed.genIdx >= 0 ? parsed.genIdx : 0,
         genPuzzleKey: typeof parsed.genPuzzleKey === "string" ? parsed.genPuzzleKey : undefined,
       };
@@ -571,6 +607,19 @@ export async function hydratePersistenceFromIdb(): Promise<void> {
             const raw = JSON.stringify(merged);
             localStorage.setItem(key, raw);
             mirrorKeyToIdb(key, raw);
+          } catch {
+            // ignore
+          }
+        } else if (key === STORAGE_KEYS.PENDING_PUZZLES) {
+          try {
+            const a: string[] = JSON.parse(lsVal) || [];
+            const b: string[] = JSON.parse(idbVal) || [];
+            const solved = getSolvedPuzzleIds();
+            const merged = JSON.stringify(
+              Array.from(new Set([...a, ...b])).filter((k) => !solved.has(k))
+            );
+            localStorage.setItem(key, merged);
+            mirrorKeyToIdb(key, merged);
           } catch {
             // ignore
           }

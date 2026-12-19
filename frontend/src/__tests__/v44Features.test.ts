@@ -5,12 +5,15 @@ import { handleOfflineApiRequest } from "../lib/offlineBackend";
 import {
   getBotDefaults,
   getBotStarsMap,
+  getPendingPuzzleIds,
   getPuzzleJourneyStats,
   getPuzzleResumeState,
   getPuzzleStarsMap,
   getPuzzleStreak,
+  markPuzzlePending,
   recordBotVictory,
   recordPuzzleStars,
+  removePuzzlePending,
   saveBotDefaults,
   savePuzzleResumeState,
   setOfflineStandaloneMode,
@@ -152,5 +155,34 @@ describe("ChessLab v4.4 features", () => {
     expect(getBotDefaults().allowTakebacks).toBe(false);
     saveBotDefaults({ allowTakebacks: true, sidePreference: "black" });
     expect(getBotDefaults()).toEqual({ showEvalBar: false, allowTakebacks: true, sidePreference: "black" });
+  });
+
+  it("tracks pending/in-progress puzzles and clears them automatically when solved", () => {
+    markPuzzlePending("pending-a");
+    markPuzzlePending("pending-b");
+    expect(getPendingPuzzleIds().has("pending-a")).toBe(true);
+    expect(getPendingPuzzleIds().has("pending-b")).toBe(true);
+
+    // Solving a puzzle automatically clears it from pending
+    recordPuzzleStars("pending-a", 2);
+    expect(getPendingPuzzleIds().has("pending-a")).toBe(false);
+    expect(getPendingPuzzleIds().has("pending-b")).toBe(true);
+
+    // Solved puzzle cannot be re-added as pending
+    markPuzzlePending("pending-a");
+    expect(getPendingPuzzleIds().has("pending-a")).toBe(false);
+
+    removePuzzlePending("pending-b");
+    expect(getPendingPuzzleIds().size).toBe(0);
+
+    savePuzzleResumeState({
+      tier: "all",
+      modeTheme: "all",
+      side: "white",
+      statusFilter: "pending",
+      genIdx: 3,
+      genPuzzleKey: "pending-b",
+    });
+    expect(getPuzzleResumeState()?.statusFilter).toBe("pending");
   });
 });

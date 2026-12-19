@@ -14,6 +14,7 @@ import {
   Play,
   RotateCcw,
   Save,
+  Settings,
   Shuffle,
   Star,
   Swords,
@@ -49,6 +50,7 @@ import { EngineId } from "../types/chess";
 import { AnalysisBoard } from "./AnalysisBoard";
 import { EvalBar } from "./EvalBar";
 import { OfflineCoachBubble } from "./OfflineCoachBubble";
+import { WorkspaceSettingsSheet } from "./WorkspaceSettingsSheet";
 
 interface ChatMsg {
   sender: string;
@@ -102,6 +104,7 @@ export const PlayVsEngineView: React.FC = () => {
     fetchGames,
     selectGame,
     setActiveTab,
+    setInWorkspace,
     pushToast,
   } = useAppStore();
 
@@ -110,6 +113,12 @@ export const PlayVsEngineView: React.FC = () => {
   const [mode, setMode] = useState<"bots" | "custom_engine" | "engine_vs_engine">("bots");
   const [inFocusMatch, setInFocusMatch] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+  const [modeSettingsOpen, setModeSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    setInWorkspace(inFocusMatch);
+    return () => setInWorkspace(false);
+  }, [inFocusMatch, setInWorkspace]);
 
   const [selectedTier, setSelectedTier] = useState<BotTier>("intermediate");
   const [selectedBot, setSelectedBot] = useState<ChessBotProfile>(
@@ -785,7 +794,7 @@ export const PlayVsEngineView: React.FC = () => {
     return (
       <div className="space-y-3 w-full max-w-full min-w-0">
         {/* Compact Focus Match Header */}
-        <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs cl-safe-top">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
@@ -823,7 +832,7 @@ export const PlayVsEngineView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {mode === "bots" && !gameOver && (
               <span
                 className="px-2 py-1 rounded bg-slate-950 border border-slate-800 inline-flex items-center gap-1 text-[11px] text-slate-300"
@@ -855,6 +864,15 @@ export const PlayVsEngineView: React.FC = () => {
                 <span className="hidden sm:inline">Resign</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setModeSettingsOpen(true)}
+              aria-label="Match Settings"
+              title="Match Settings"
+              className="w-8 h-8 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
           </div>
         </div>
 
@@ -1146,6 +1164,31 @@ export const PlayVsEngineView: React.FC = () => {
             </div>
           </div>
         )}
+
+        <WorkspaceSettingsSheet
+          open={modeSettingsOpen}
+          onClose={() => setModeSettingsOpen(false)}
+          title={mode === "bots" ? `Settings • ${selectedBot.name}` : "Match Settings"}
+          voiceChannel="coach"
+          showEvalToggle={mode !== "engine_vs_engine"}
+          evalEnabled={showEvalBar}
+          onToggleEval={handleToggleEvalBar}
+        >
+          {mode !== "engine_vs_engine" && (
+            <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
+              <div>
+                <div className="font-medium text-slate-200">Allow Takebacks</div>
+                <div className="text-[10.5px] text-slate-400">Using takebacks caps victory at 2★</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={allowTakebacks}
+                onChange={handleToggleAllowTakebacks}
+                className="accent-emerald-500"
+              />
+            </label>
+          )}
+        </WorkspaceSettingsSheet>
       </div>
     );
   }

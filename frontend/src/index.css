@@ -399,6 +399,10 @@ body {
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+.cl-safe-top {
+  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+}
+
 ::-webkit-scrollbar-track {
   background: transparent;
 }

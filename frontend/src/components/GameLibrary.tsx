@@ -41,6 +41,7 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
   const [timeClass, setTimeClass] = useState("all");
   const [resultFilter, setResultFilter] = useState("");
   const [reviewedOnly, setReviewedOnly] = useState(false);
+  const [unreviewedOnly, setUnreviewedOnly] = useState(false);
   const [sortBy, setSortBy] = useState<SortBy>("date_played");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [visibleLimit, setVisibleLimit] = useState(PAGE_STEP);
@@ -68,7 +69,10 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
     await fetchGames(params);
   };
 
-  const visibleGames = useMemo(() => games.slice(0, visibleLimit), [games, visibleLimit]);
+  const visibleGames = useMemo(() => {
+    const base = unreviewedOnly ? games.filter((g) => !g.is_reviewed) : games;
+    return base.slice(0, visibleLimit);
+  }, [games, unreviewedOnly, visibleLimit]);
 
   const createCollection = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -287,10 +291,25 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
             <input
               type="checkbox"
               checked={reviewedOnly}
-              onChange={(e) => setReviewedOnly(e.target.checked)}
+              onChange={(e) => {
+                setReviewedOnly(e.target.checked);
+                if (e.target.checked) setUnreviewedOnly(false);
+              }}
               className="accent-emerald-500"
             />
             Analyzed
+          </label>
+          <label className="flex items-center gap-1.5 text-xs text-amber-300 px-1.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={unreviewedOnly}
+              onChange={(e) => {
+                setUnreviewedOnly(e.target.checked);
+                if (e.target.checked) setReviewedOnly(false);
+              }}
+              className="accent-amber-500"
+            />
+            Pending Review ({games.filter((g) => !g.is_reviewed).length})
           </label>
           <button
             type="button"

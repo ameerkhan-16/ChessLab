@@ -110,10 +110,12 @@ interface AppState {
   settingsFocusSection: string | null;
   profileModalOpen: boolean;
   analysisFocusMode: boolean;
+  inWorkspace: boolean;
   openSettings: (section?: string | null) => void;
   closeSettings: () => void;
   setProfileModalOpen: (open: boolean) => void;
   setAnalysisFocusMode: (open: boolean) => void;
+  setInWorkspace: (active: boolean) => void;
 
   toasts: ToastItem[];
   pushToast: (message: string, type?: "info" | "success" | "error") => void;
@@ -231,10 +233,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   settingsFocusSection: null,
   profileModalOpen: false,
   analysisFocusMode: false,
+  inWorkspace: false,
   openSettings: (section = null) => set({ settingsOpen: true, settingsFocusSection: section }),
   closeSettings: () => set({ settingsOpen: false, settingsFocusSection: null }),
   setProfileModalOpen: (open) => set({ profileModalOpen: open }),
   setAnalysisFocusMode: (open) => set({ analysisFocusMode: open }),
+  setInWorkspace: (inWorkspace) => set({ inWorkspace }),
 
   toasts: [],
   pushToast: (message, type = "info") => {
@@ -247,7 +251,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   dismissToast: (id) =>
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
-  setActiveTab: (activeTab) => set({ activeTab }),
+  setActiveTab: (activeTab) => set({ activeTab, inWorkspace: false }),
   setTheme: (theme) => {
     const currentApp = getAppTheme(get().appThemeId);
     const nextAppThemeId: AppThemeId =

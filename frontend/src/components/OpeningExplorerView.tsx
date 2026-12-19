@@ -17,6 +17,7 @@ import {
   Play,
   RotateCcw,
   Search,
+  Settings,
   Shuffle,
   Sparkles,
   Undo2,
@@ -34,6 +35,7 @@ import { AnalysisBoard } from "./AnalysisBoard";
 import { EvalBar } from "./EvalBar";
 import { OfflineCoachBubble } from "./OfflineCoachBubble";
 import { OpeningTreeNodeData, OpeningTreePanel } from "./OpeningTreePanel";
+import { WorkspaceSettingsSheet } from "./WorkspaceSettingsSheet";
 
 interface ContinuationRow {
   san: string;
@@ -186,11 +188,17 @@ function graftNodeChildren(
 }
 
 export const OpeningExplorerView: React.FC = () => {
-  const { boardThemeId, pieceThemeId, engineSettings, selectGame, setActiveTab, pushToast } =
+  const { boardThemeId, pieceThemeId, engineSettings, selectGame, setActiveTab, setInWorkspace, pushToast } =
     useAppStore();
 
   const boardSize = useResponsiveBoardSize(460, 295);
   const [mode, setMode] = useState<"explorer" | "learner" | "practice_bot">("explorer");
+  const [modeSettingsOpen, setModeSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    setInWorkspace(mode === "learner");
+    return () => setInWorkspace(false);
+  }, [mode, setInWorkspace]);
 
   // Explorer state
   const [fenHistory, setFenHistory] = useState<string[]>([new Chess().fen()]);
@@ -1264,48 +1272,70 @@ export const OpeningExplorerView: React.FC = () => {
 
       {/* MODE 2: ISOLATED OPENING LEARNER FOCUS MODE (locked strictly to selected opening family) */}
       {mode === "learner" && (
-        <div className="space-y-3 w-full max-w-full min-w-0">
-          {/* Isolated Focus Header with Back to Openings */}
-          <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="space-y-2.5 w-full max-w-full min-w-0">
+          {/* Clean Two-Row Isolated Focus Header — never crushes opening title or wraps metadata vertically */}
+          <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2.5 space-y-2 text-xs cl-safe-top">
+            {/* Row 1: ← Back | Opening Name (truncate cleanly) | ⚙️ Mode Settings */}
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => setMode("explorer")}
-                className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                Back to Openings
+                Back
               </button>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                  <GraduationCap className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span className="font-semibold text-white text-sm truncate">
-                    {activeFamily?.name || "Opening Learner"}
-                  </span>
-                  {activeFamily && (
-                    <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-emerald-400 shrink-0">
-                      {activeFamily.eco_min}–{activeFamily.eco_max}
-                    </span>
-                  )}
-                </div>
-                <div className="text-[11px] text-slate-400 font-mono">
-                  {familyTree
-                    ? `${familyTree.total_variations} variations • Ply ${activeNode?.ply || 0} • ${activeFamily?.side === "black" ? "Black" : "White"} repertoire`
-                    : "Loading variations…"}
-                </div>
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <GraduationCap className="w-4 h-4 text-emerald-400 shrink-0" />
+                <h2 className="font-semibold text-white text-sm sm:text-base truncate min-w-0 flex-1">
+                  {activeFamily?.name || "Opening Learner"}
+                </h2>
               </div>
+              <button
+                type="button"
+                onClick={() => setModeSettingsOpen(true)}
+                aria-label="Opening Learner Settings"
+                title="Opening Learner Settings"
+                className="w-8 h-8 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("practice_bot");
-                startPracticeBotGame(activeFamily?.side || "white");
-              }}
-              className="h-8 px-2.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
-            >
-              <Bot className="w-3.5 h-3.5" />
-              Spar This Opening
-            </button>
+
+            {/* Row 2: Compact Metadata Pills + Spar Button */}
+            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                {activeFamily && (
+                  <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-emerald-400 whitespace-nowrap">
+                    {activeFamily.eco_min}–{activeFamily.eco_max}
+                  </span>
+                )}
+                {familyTree && (
+                  <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-slate-300 whitespace-nowrap">
+                    {familyTree.total_variations} lines
+                  </span>
+                )}
+                {activeFamily && (
+                  <span className="text-[10.5px] px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-slate-300 whitespace-nowrap">
+                    {activeFamily.side === "black" ? "Black repertoire" : "White repertoire"}
+                  </span>
+                )}
+                <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-slate-400 whitespace-nowrap">
+                  Ply {activeNode?.ply || 0}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("practice_bot");
+                  startPracticeBotGame(activeFamily?.side || "white");
+                }}
+                className="h-7 px-3 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
+              >
+                <Bot className="w-3.5 h-3.5" />
+                Spar
+              </button>
+            </div>
           </div>
 
           <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
@@ -1334,15 +1364,17 @@ export const OpeningExplorerView: React.FC = () => {
               />
             </div>
 
-            {renderEngineBar()}
+            {evalEnabled && renderEngineBar()}
 
             <div className="w-full max-w-full min-w-0 flex items-start gap-2 justify-center">
-              <EvalBar
-                evalCp={liveEvalCp}
-                mate={liveMate}
-                orientation={orientation}
-                heightPx={boardSize}
-              />
+              {evalEnabled && (
+                <EvalBar
+                  evalCp={liveEvalCp}
+                  mate={liveMate}
+                  orientation={orientation}
+                  heightPx={boardSize}
+                />
+              )}
               <div style={{ maxWidth: boardSize }} className="flex-1 min-w-0 max-w-full">
                 <AnalysisBoard
                   fen={learnFen}
@@ -1809,6 +1841,18 @@ export const OpeningExplorerView: React.FC = () => {
           </div>
         </div>
       )}
+      <WorkspaceSettingsSheet
+        open={modeSettingsOpen}
+        onClose={() => setModeSettingsOpen(false)}
+        title="Opening Learner Settings"
+        voiceChannel="opening"
+        showEvalToggle
+        evalEnabled={evalEnabled}
+        onToggleEval={() => setEvalEnabled((v) => !v)}
+        showEngineDepth
+        engineDepth={targetDepth}
+        onChangeEngineDepth={(d) => setTargetDepth(d)}
+      />
     </div>
   );
 };
