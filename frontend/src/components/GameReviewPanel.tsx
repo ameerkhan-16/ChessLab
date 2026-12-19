@@ -12,6 +12,7 @@ import {
 import { Activity, Award, Download, PlayCircle, Sparkles } from "lucide-react";
 import { CLASSIFICATION_META, getChartPalette } from "../lib/themes";
 import { estimateGameRatingClient } from "../lib/liveClassifier";
+import { formatEtaLabel } from "../lib/textUtils";
 import { useAppStore } from "../store/useAppStore";
 import { GameDetail, GameReview, MoveClassification } from "../types/chess";
 import { ClassificationBadge } from "./ClassificationBadge";
@@ -19,7 +20,7 @@ import { ClassificationBadge } from "./ClassificationBadge";
 interface GameReviewPanelProps {
   game: GameDetail | null;
   review: GameReview | null;
-  progress: { running: boolean; done: number; total: number };
+  progress: { running: boolean; done: number; total: number; startedAtMs?: number; etaMs?: number | null };
   onRunReview: () => void;
   onJumpToPly: (ply: number) => void;
   onExportReport: (format: "markdown" | "json") => void;
@@ -114,7 +115,9 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
           >
             <PlayCircle className="w-4 h-4" />
             {progress.running
-              ? `Analyzing ${progress.done}/${progress.total}...`
+              ? `Analyzing ${progress.done}/${progress.total}${
+                  formatEtaLabel(progress.etaMs) ? ` • ${formatEtaLabel(progress.etaMs)}` : ""
+                }`
               : review
               ? "Re-run Full Review"
               : "Run Game Review"}
@@ -123,13 +126,23 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
       </div>
 
       {progress.running && (
-        <div className="w-full bg-slate-950 rounded-full h-2 overflow-hidden border border-slate-800">
-          <div
-            className="bg-emerald-500 h-full transition-all duration-200"
-            style={{
-              width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%`,
-            }}
-          />
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <span>
+              Progress: {progress.done} / {progress.total} positions
+            </span>
+            <span className="text-emerald-400">
+              {formatEtaLabel(progress.etaMs) || "Estimating time…"}
+            </span>
+          </div>
+          <div className="w-full bg-slate-950 rounded-full h-2 overflow-hidden border border-slate-800">
+            <div
+              className="bg-emerald-500 h-full transition-all duration-200"
+              style={{
+                width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%`,
+              }}
+            />
+          </div>
         </div>
       )}
 

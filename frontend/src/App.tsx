@@ -20,7 +20,9 @@ import {
 } from "lucide-react";
 import { apiRequest, downloadFileFromApi } from "./lib/api";
 import { classifyLiveMove, cpToWinProbWhite, scoreToCpWhite } from "./lib/liveClassifier";
+import { classifyMoveSound, playChessSound } from "./lib/soundAndVoice";
 import { sharedEngine } from "./lib/stockfishWorker";
+import { formatEtaLabel } from "./lib/textUtils";
 import { useResponsiveBoardSize } from "./lib/useResponsiveBoardSize";
 import {
   annotateNodeInTree,
@@ -39,6 +41,7 @@ import { AnalysisBoard } from "./components/AnalysisBoard";
 import { AnalyticsView } from "./components/AnalyticsView";
 import { AuthView } from "./components/AuthView";
 import { CoachSidebar } from "./components/CoachSidebar";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { EvalBar } from "./components/EvalBar";
 import { GameLibrary } from "./components/GameLibrary";
 import { GameReviewPanel } from "./components/GameReviewPanel";
@@ -83,6 +86,9 @@ export function App() {
     setEngineAnalyzing,
     reviewProgress,
     setReviewProgress,
+    settingsOpen,
+    openSettings,
+    closeSettings,
     selectGame,
     fetchGames,
     toasts,
@@ -95,7 +101,6 @@ export function App() {
     return params.get("share");
   });
   const [importOpen, setImportOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [analysisSubTab, setAnalysisSubTab] = useState<"moves" | "review">("moves");
   const [hintArrows, setHintArrows] = useState<Arrow[]>([]);
   const [analysisGameQuery, setAnalysisGameQuery] = useState("");
@@ -383,6 +388,15 @@ export function App() {
 
         setVariationTree(res.tree);
         setActiveNodeId(res.insertedNodeId);
+        playChessSound(
+          classifyMoveSound({
+            san: move.san,
+            flags: move.flags,
+            captured: move.captured,
+            isCheck: chess.inCheck(),
+            isGameOver: chess.isGameOver(),
+          })
+        );
         return true;
       } catch {
         return false;
@@ -400,7 +414,9 @@ export function App() {
         if (parent) setActiveNodeId(parent.id);
       } else if (dir === "next") {
         if (activeNode.children.length > 0) {
-          setActiveNodeId(activeNode.children[0].id);
+          const nextNode = activeNode.children[0];
+          setActiveNodeId(nextNode.id);
+          playChessSound(classifyMoveSound({ san: nextNode.san }));
         }
       } else if (dir === "last") {
         let curr = activeNode;
@@ -419,7 +435,8 @@ export function App() {
     setEngineAnalyzing(false);
     const totalPositions = activeGame.moves_json.length + 1;
     const reviewDepth = Math.min(60, Math.max(6, engineSettings.depth));
-    setReviewProgress({ running: true, done: 0, total: totalPositions });
+    const startedAtMs = Date.now();
+    setReviewProgress({ running: true, done: 0, total: totalPositions, startedAtMs, etaMs: null });
     setAnalysisSubTab("review");
 
     try {
@@ -436,7 +453,13 @@ export function App() {
           movetimeMs: 0,
           engineId: engineSettings.engineId,
           profile: engineSettings.profile,
-          onProgress: (done, total) => setReviewProgress({ running: true, done, total }),
+          onProgress: (done, total) => {
+            const elapsedMs = Date.now() - startedAtMs;
+            const avgPerPos = done > 0 ? elapsedMs / done : 0;
+            const remaining = Math.max(0, total - done);
+            const etaMs = done >= 1 ? avgPerPos * remaining : null;
+            setReviewProgress({ running: true, done, total, startedAtMs, etaMs });
+          },
         }
       );
 
@@ -461,7 +484,7 @@ export function App() {
     } catch (err: any) {
       pushToast(err?.message || "Game review failed", "error");
     } finally {
-      setReviewProgress({ running: false, done: 0, total: 0 });
+      setReviewProgress({ running: false, done: 0, total: 0, startedAtMs: 0, etaMs: null });
     }
   };
 
@@ -618,8 +641,8 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setSettingsOpen(true)}
-              title="Themes, Engines & Depth Settings"
+              onClick={() => openSettings(null)}
+              title="Themes, Engines, Sound & API Key Settings"
               className={`w-8 h-8 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
                 isLight
                   ? "border-zinc-200 hover:bg-zinc-100 text-zinc-700"
@@ -671,16 +694,16 @@ export function App() {
           <div className="grid xl:grid-cols-[auto_370px_340px] md:grid-cols-[auto_minmax(280px,1fr)] gap-3.5 items-start">
             {/* Board Column */}
             <div className="flex flex-col gap-2 min-w-0">
-              {/* Compact Game Header + Direct Search & Filter */}
+              {/* Compact Game Header + Direct Search & Filter (mobile-safe wrapping) */}
               <div className="rounded-lg bg-slate-900 border border-slate-800 p-2.5 space-y-2 text-xs text-slate-200">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1 basis-[200px]">
                     {games.length > 0 ? (
                       <select
                         value={activeGame?.id || ""}
                         onChange={(e) => e.target.value && selectGame(e.target.value)}
                         aria-label="Select game for analysis"
-                        className="h-7 px-2 rounded-md bg-slate-950 border border-slate-800 text-xs flex-1 min-w-[180px] max-w-[300px]"
+                        className="h-8 px-2 rounded-md bg-slate-950 border border-slate-800 text-xs w-full sm:w-auto sm:flex-1 sm:max-w-[320px] min-w-0"
                       >
                         {filteredAnalysisGames.slice(0, 200).map((g) => (
                           <option key={g.id} value={g.id}>
@@ -697,7 +720,7 @@ export function App() {
                       <span className="font-medium text-slate-300">Free Analysis Board</span>
                     )}
                     {activeNode.id !== "root" && (
-                      <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 font-mono text-[11px] text-emerald-400 shrink-0">
+                      <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 font-mono text-[11px] text-emerald-400 shrink-0 whitespace-nowrap">
                         {activeNode.move_number}
                         {activeNode.color === "white" ? "." : "..."} {activeNode.san}
                       </span>
@@ -708,12 +731,16 @@ export function App() {
                     onClick={handleRunGameReview}
                     disabled={!activeGame || reviewProgress.running}
                     title="Run Full Game Review"
-                    className="h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                    className="h-8 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     <span className="font-mono">
                       {reviewProgress.running
-                        ? `${reviewProgress.done}/${reviewProgress.total}`
+                        ? `${reviewProgress.done}/${reviewProgress.total}${
+                            formatEtaLabel(reviewProgress.etaMs)
+                              ? ` • ${formatEtaLabel(reviewProgress.etaMs)}`
+                              : ""
+                          }`
                         : "Review"}
                     </span>
                   </button>
@@ -756,6 +783,7 @@ export function App() {
                   moveAnalysis={activeMoveAnalysis}
                   openingName={activeGame?.opening_name}
                   bestMoveUci={liveEval?.best_move_uci}
+                  voiceChannel="coach"
                 />
               </div>
 
@@ -892,16 +920,40 @@ export function App() {
           </div>
         )}
 
-        {activeTab === "library" && <GameLibrary onOpenImport={() => setImportOpen(true)} />}
-        {activeTab === "play" && <PlayVsEngineView />}
-        {activeTab === "explorer" && <OpeningExplorerView />}
-        {activeTab === "analytics" && <AnalyticsView />}
-        {activeTab === "training" && <TrainingView />}
-        {activeTab === "tools" && <ToolsAndCompareView />}
+        {activeTab === "library" && (
+          <ErrorBoundary sectionName="Game Library">
+            <GameLibrary onOpenImport={() => setImportOpen(true)} />
+          </ErrorBoundary>
+        )}
+        {activeTab === "play" && (
+          <ErrorBoundary sectionName="Play vs Engine">
+            <PlayVsEngineView />
+          </ErrorBoundary>
+        )}
+        {activeTab === "explorer" && (
+          <ErrorBoundary sectionName="Openings Explorer">
+            <OpeningExplorerView />
+          </ErrorBoundary>
+        )}
+        {activeTab === "analytics" && (
+          <ErrorBoundary sectionName="Analytics Dashboard">
+            <AnalyticsView />
+          </ErrorBoundary>
+        )}
+        {activeTab === "training" && (
+          <ErrorBoundary sectionName="Training & Puzzles">
+            <TrainingView />
+          </ErrorBoundary>
+        )}
+        {activeTab === "tools" && (
+          <ErrorBoundary sectionName="Tools & Position Compare">
+            <ToolsAndCompareView />
+          </ErrorBoundary>
+        )}
       </main>
 
       <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />
-      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsModal open={settingsOpen} onClose={closeSettings} />
 
       {/* Toast Notifications */}
       <div className="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm">

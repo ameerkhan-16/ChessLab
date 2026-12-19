@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
+import { Chess } from "chess.js";
 import { Chessboard } from "react-chessboard";
 import {
   ArrowLeftRight,
@@ -15,6 +16,20 @@ import { apiRequest } from "../lib/api";
 import { BOARD_THEMES } from "../lib/themes";
 import { useAppStore } from "../store/useAppStore";
 import { DrillArena } from "./DrillArena";
+import { ErrorBoundary } from "./ErrorBoundary";
+
+const FALLBACK_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+function safeBoardFen(fen: string | undefined | null): { fen: string; valid: boolean } {
+  const trimmed = (fen || "").trim();
+  if (!trimmed) return { fen: FALLBACK_FEN, valid: false };
+  try {
+    const c = new Chess(trimmed);
+    return { fen: c.fen(), valid: true };
+  } catch {
+    return { fen: FALLBACK_FEN, valid: false };
+  }
+}
 
 export const ToolsAndCompareView: React.FC = () => {
   const { games, boardThemeId, selectGame, setActiveTab, pushToast } = useAppStore();
@@ -42,6 +57,9 @@ export const ToolsAndCompareView: React.FC = () => {
   );
   const [stripComments, setStripComments] = useState(true);
   const [valResult, setValResult] = useState<any>(null);
+
+  const safeFenA = useMemo(() => safeBoardFen(fenA), [fenA]);
+  const safeFenB = useMemo(() => safeBoardFen(fenB), [fenB]);
 
   const runCompare = async () => {
     try {
@@ -153,15 +171,20 @@ export const ToolsAndCompareView: React.FC = () => {
                 className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-mono"
               />
               <div className="max-w-[260px] rounded-xl overflow-hidden border border-slate-800">
-                <Chessboard
-                  options={{
-                    position: fenA,
-                    allowDragging: false,
-                    darkSquareStyle: { backgroundColor: theme.dark },
-                    lightSquareStyle: { backgroundColor: theme.light },
-                  }}
-                />
+                <ErrorBoundary sectionName="Position A Preview">
+                  <Chessboard
+                    options={{
+                      position: safeFenA.fen,
+                      allowDragging: false,
+                      darkSquareStyle: { backgroundColor: theme.dark },
+                      lightSquareStyle: { backgroundColor: theme.light },
+                    }}
+                  />
+                </ErrorBoundary>
               </div>
+              {!safeFenA.valid && (
+                <div className="text-[11px] text-amber-400">Enter a valid FEN to preview Position A.</div>
+              )}
             </div>
             <div className="space-y-2">
               <label className="text-xs text-slate-400">Position B (FEN)</label>
@@ -172,36 +195,41 @@ export const ToolsAndCompareView: React.FC = () => {
                 className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-mono"
               />
               <div className="max-w-[260px] rounded-xl overflow-hidden border border-slate-800">
-                <Chessboard
-                  options={{
-                    position: fenB,
-                    allowDragging: false,
-                    darkSquareStyle: { backgroundColor: theme.dark },
-                    lightSquareStyle: { backgroundColor: theme.light },
-                  }}
-                />
+                <ErrorBoundary sectionName="Position B Preview">
+                  <Chessboard
+                    options={{
+                      position: safeFenB.fen,
+                      allowDragging: false,
+                      darkSquareStyle: { backgroundColor: theme.dark },
+                      lightSquareStyle: { backgroundColor: theme.light },
+                    }}
+                  />
+                </ErrorBoundary>
               </div>
+              {!safeFenB.valid && (
+                <div className="text-[11px] text-amber-400">Enter a valid FEN to preview Position B.</div>
+              )}
             </div>
           </div>
 
-          {compareResult && (
+          {compareResult?.delta && (
             <div className="grid sm:grid-cols-4 gap-3 text-xs p-3.5 rounded-xl bg-slate-950 border border-slate-800">
               <div>
                 Material Delta (B − A):{" "}
                 <strong className="font-mono text-white">
-                  {(compareResult.delta.material_cp_diff / 100).toFixed(1)}
+                  {((compareResult.delta.material_cp_diff || 0) / 100).toFixed(1)}
                 </strong>
               </div>
               <div>
                 Center Control Delta:{" "}
                 <strong className="font-mono text-white">
-                  {compareResult.delta.center_control_diff}
+                  {compareResult.delta.center_control_diff ?? 0}
                 </strong>
               </div>
               <div>
                 Legal Moves Delta:{" "}
                 <strong className="font-mono text-white">
-                  {compareResult.delta.legal_moves_diff}
+                  {compareResult.delta.legal_moves_diff ?? 0}
                 </strong>
               </div>
               <div>

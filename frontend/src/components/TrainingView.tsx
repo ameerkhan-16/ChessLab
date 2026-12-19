@@ -17,7 +17,15 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { explainMoveLocally } from "../lib/offlineCoach";
+import {
+  getPuzzleResumeState,
+  getSolvedPuzzleIds,
+  markPuzzleIdSolved,
+  savePuzzleResumeState,
+} from "../lib/offlineStorage";
+import { classifyMoveSound, playChessSound } from "../lib/soundAndVoice";
 import { StockfishEngineClient } from "../lib/stockfishWorker";
+import { getLocalDateString } from "../lib/textUtils";
 import { useResponsiveBoardSize } from "../lib/useResponsiveBoardSize";
 import { useAppStore } from "../store/useAppStore";
 import { TrainingPuzzle } from "../types/chess";
@@ -131,11 +139,14 @@ export const TrainingView: React.FC = () => {
   const [dailyFeedback, setDailyFeedback] = useState<{ solved: boolean; headline?: string; text: string } | null>(null);
   const [dailyArrows, setDailyArrows] = useState<Arrow[]>([]);
 
-  // Simplified Tactical Puzzles (2 clean controls: Difficulty + Mode/Theme)
+  // Simplified Tactical Puzzles (2 clean controls: Difficulty + Mode/Theme) — resumed locally
+  const initialResume = useMemo(() => getPuzzleResumeState(), []);
+  const [solvedIds, setSolvedIds] = useState<Set<string>>(() => getSolvedPuzzleIds());
   const [generalPuzzles, setGeneralPuzzles] = useState<any[]>([]);
-  const [genIdx, setGenIdx] = useState(0);
-  const [genTier, setGenTier] = useState<string>("all");
-  const [genModeTheme, setGenModeTheme] = useState<string>("all");
+  const [genIdx, setGenIdx] = useState(initialResume?.genIdx ?? 0);
+  const [genTier, setGenTier] = useState<string>(initialResume?.tier ?? "all");
+  const [genModeTheme, setGenModeTheme] = useState<string>(initialResume?.modeTheme ?? "all");
+  const restoredResumeRef = useRef<boolean>(false);
   const [genFen, setGenFen] = useState<string | null>(null);
   const [genSolved, setGenSolved] = useState(false);
   const [genStepIdx, setGenStepIdx] = useState(0);
@@ -241,8 +252,32 @@ export const TrainingView: React.FC = () => {
     apiRequest<any[]>(`/api/training/general-puzzles?${qs.toString()}`)
       .then((list) => {
         setGeneralPuzzles(list);
-        setGenIdx(0);
-        setGenFen(list[0]?.fen || null);
+        // Merge any server/IndexedDB solved records into local solved set
+        const nextSolved = new Set(getSolvedPuzzleIds());
+        let mergedChanged = false;
+        for (const item of list) {
+          if (item.puzzle_key && item.solved_count > 0 && !nextSolved.has(item.puzzle_key)) {
+            nextSolved.add(item.puzzle_key);
+            mergedChanged = true;
+          }
+        }
+        if (mergedChanged) setSolvedIds(nextSolved);
+
+        // Resume last active puzzle position on initial load
+        let startIdx = 0;
+        if (!restoredResumeRef.current) {
+          restoredResumeRef.current = true;
+          const saved = getPuzzleResumeState();
+          if (saved?.genPuzzleKey) {
+            const foundIdx = list.findIndex((x) => x.puzzle_key === saved.genPuzzleKey);
+            if (foundIdx >= 0) startIdx = foundIdx;
+            else if (saved.genIdx >= 0 && saved.genIdx < list.length) startIdx = saved.genIdx;
+          } else if (saved && saved.genIdx >= 0 && saved.genIdx < list.length) {
+            startIdx = saved.genIdx;
+          }
+        }
+        setGenIdx(startIdx);
+        setGenFen(list[startIdx]?.fen || null);
         setGenSolved(false);
         setGenStepIdx(0);
         setGenLastUci(null);
@@ -251,6 +286,16 @@ export const TrainingView: React.FC = () => {
       })
       .catch(() => {});
   }, [genModeTheme, genTier]);
+
+  useEffect(() => {
+    if (!generalPuzzles.length) return;
+    savePuzzleResumeState({
+      tier: genTier,
+      modeTheme: genModeTheme,
+      genIdx,
+      genPuzzleKey: generalPuzzles[genIdx]?.puzzle_key,
+    });
+  }, [genTier, genModeTheme, genIdx, generalPuzzles]);
 
   useEffect(() => {
     if (!gtmGameId && games.length > 0) {
@@ -456,6 +501,7 @@ export const TrainingView: React.FC = () => {
       const isCorrectMove = uci === expectedUci || chess.isCheckmate();
 
       if (!isCorrectMove) {
+        playChessSound("puzzle_wrong");
         setFb({
           solved: false,
           headline: `Not ${m.san} — Try Again`,
@@ -473,6 +519,15 @@ export const TrainingView: React.FC = () => {
       setArrowsFn([]);
 
       if (stepIdx + 1 < line.length && !chess.isCheckmate()) {
+        playChessSound(
+          classifyMoveSound({
+            san: m.san,
+            flags: m.flags,
+            captured: m.captured,
+            isCheck: chess.inCheck(),
+            isGameOver: chess.isGameOver(),
+          })
+        );
         const oppUci = line[stepIdx + 1];
         const totalMoves = Math.ceil(line.length / 2);
         const currentMoveNum = Math.floor(stepIdx / 2) + 1;
@@ -507,7 +562,11 @@ export const TrainingView: React.FC = () => {
         return true;
       }
 
+      playChessSound("puzzle_correct");
       setSolvedFn(true);
+      if (puzzle.puzzle_key) {
+        setSolvedIds(markPuzzleIdSolved(puzzle.puzzle_key));
+      }
       setFb({
         solved: true,
         headline: `Solved! ${m.san}`,
@@ -846,38 +905,59 @@ export const TrainingView: React.FC = () => {
         </div>
 
         <div className="space-y-3 min-w-0">
-          {p && (
-            <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs space-y-1">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-white text-sm">{p.title}</span>
-                <div className="flex items-center gap-1.5 font-mono">
-                  <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300">
-                    {p.rating}
+          {p && (() => {
+            const isPersistedSolved = Boolean(
+              opts.solved ||
+                (p.solved_count && p.solved_count > 0) ||
+                (p.puzzle_key && solvedIds.has(p.puzzle_key)) ||
+                p.user_solved
+            );
+            const mateLabel = p.mate_in ? `Mate in ${p.mate_in}` : null;
+            const rawThemeLabel = (p.theme || "").replace(/_/g, " ");
+            const themeLabel =
+              mateLabel && rawThemeLabel.toLowerCase().startsWith("mate in")
+                ? null
+                : rawThemeLabel || null;
+            return (
+              <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-white text-sm flex items-center gap-1.5">
+                    {isPersistedSolved && (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    )}
+                    {p.title}
                   </span>
-                  {p.mate_in && (
-                    <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300">
-                      Mate in {p.mate_in}
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                    <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300">
+                      {p.rating}
+                    </span>
+                    {mateLabel && (
+                      <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300">
+                        {mateLabel}
+                      </span>
+                    )}
+                    {themeLabel && (
+                      <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300 capitalize">
+                        {themeLabel}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center justify-between text-slate-400">
+                  <span className="capitalize">
+                    {p.side_to_move} to move • Step {opts.solved ? totalPlayerMoves : currentStepMove} of{" "}
+                    {totalPlayerMoves}
+                  </span>
+                  {isPersistedSolved && (
+                    <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Solved{p.solved_count > 1 ? ` (${p.solved_count}×)` : ""}
                     </span>
                   )}
-                  <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300">
-                    {p.theme.replace(/_/g, " ")}
-                  </span>
                 </div>
               </div>
-              <div className="flex items-center justify-between text-slate-400">
-                <span className="capitalize">
-                  {p.side_to_move} to move • Step {opts.solved ? totalPlayerMoves : currentStepMove} of{" "}
-                  {totalPlayerMoves}
-                </span>
-                {p.solved_count > 0 && (
-                  <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Solved ({p.solved_count}×)
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Editorial Offline Coach Bubble — ALWAYS Visible */}
           <OfflineCoachBubble
@@ -926,7 +1006,7 @@ export const TrainingView: React.FC = () => {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm font-semibold text-white">
               <Calendar className="w-4 h-4 text-emerald-400" />
-              Daily Puzzle • {dailyPuzzle?.date || "Today"}
+              Daily Puzzle • {getLocalDateString()}
             </div>
             <button
               type="button"
@@ -1014,6 +1094,50 @@ export const TrainingView: React.FC = () => {
             arrows: genArrows,
             setArrows: setGenArrows,
           })}
+
+          {generalPuzzles.length > 0 && (
+            <div className="pt-2.5 border-t border-slate-800 space-y-2">
+              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <span className="font-medium text-slate-300">Puzzle Index</span>
+                <span className="font-mono">
+                  {generalPuzzles.filter((p) => solvedIds.has(p.puzzle_key) || p.solved_count > 0).length} /{" "}
+                  {generalPuzzles.length} solved
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-1">
+                {generalPuzzles.map((p, i) => {
+                  const isSolvedItem = Boolean(solvedIds.has(p.puzzle_key) || p.solved_count > 0);
+                  const isActiveItem = i === genIdx;
+                  return (
+                    <button
+                      key={p.puzzle_key || i}
+                      type="button"
+                      onClick={() => {
+                        setGenIdx(i);
+                        setGenFen(p.fen || null);
+                        setGenSolved(false);
+                        setGenStepIdx(0);
+                        setGenLastUci(null);
+                        setGenFeedback(null);
+                        setGenArrows([]);
+                      }}
+                      title={`${p.title} (${p.rating})${isSolvedItem ? " • Solved" : ""}`}
+                      className={`h-7 px-2 rounded-md border text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer ${
+                        isActiveItem
+                          ? "bg-emerald-600 border-emerald-500 text-white"
+                          : isSolvedItem
+                          ? "bg-emerald-500/12 border-emerald-500/35 text-emerald-300"
+                          : "bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700"
+                      }`}
+                    >
+                      {isSolvedItem && <CheckCircle2 className="w-3 h-3 shrink-0" />}
+                      #{i + 1}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

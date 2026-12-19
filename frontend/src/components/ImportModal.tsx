@@ -3,6 +3,12 @@ import { Chess } from "chess.js";
 import { Chessboard, ChessboardProvider, SparePiece } from "react-chessboard";
 import { FileUp, Globe, Grid3x3, ClipboardPaste, X, Check } from "lucide-react";
 import { apiRequest, runNdjsonStreamRequest } from "../lib/api";
+import {
+  getSavedChesscomUsername,
+  getSavedLichessUsername,
+  setSavedChesscomUsername,
+  setSavedLichessUsername,
+} from "../lib/offlineStorage";
 import { useAppStore } from "../store/useAppStore";
 
 interface ImportModalProps {
@@ -68,7 +74,7 @@ function fenToPositionObject(fen: string): Record<string, { pieceType: string }>
 }
 
 export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
-  const { collections, fetchGames, fetchCollections, selectGame, pushToast, setActiveTab } =
+  const { user, collections, fetchGames, fetchCollections, selectGame, pushToast, setActiveTab } =
     useAppStore();
 
   const [mode, setMode] = useState<ImportMode>("pgn_paste");
@@ -99,14 +105,18 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
   const [manualTurn, setManualTurn] = useState<"w" | "b">("w");
   const [manualCastling, setManualCastling] = useState("KQkq");
 
-  // External usernames (up to 5,000 games)
-  const [ccUsername, setCcUsername] = useState("");
+  // External usernames (up to 5,000 games) — persisted across restarts
+  const [ccUsername, setCcUsername] = useState(
+    () => getSavedChesscomUsername() || user?.chesscom_username || ""
+  );
   const [ccMax, setCcMax] = useState(100);
   const [ccMonthsBack, setCcMonthsBack] = useState<string>("");
   const [ccYear, setCcYear] = useState<string>("");
   const [ccMonth, setCcMonth] = useState<string>("");
 
-  const [lcUsername, setLcUsername] = useState("");
+  const [lcUsername, setLcUsername] = useState(
+    () => getSavedLichessUsername() || user?.lichess_username || ""
+  );
   const [lcMax, setLcMax] = useState(100);
   const [lcPerf, setLcPerf] = useState("");
   const [lcRated, setLcRated] = useState<string>("");
@@ -212,11 +222,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
         });
         await handleSuccess(res);
       } else if (mode === "chesscom") {
+        const cleanCc = ccUsername.trim();
+        if (cleanCc) setSavedChesscomUsername(cleanCc);
         await runNdjsonStream("/api/games/import/chesscom-stream", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            username: ccUsername.trim(),
+            username: cleanCc,
             max_games: Math.max(1, Math.min(5000, ccMax)),
             year: ccYear ? Number(ccYear) : null,
             month: ccMonth ? Number(ccMonth) : null,
@@ -226,11 +238,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
           }),
         });
       } else if (mode === "lichess") {
+        const cleanLc = lcUsername.trim();
+        if (cleanLc) setSavedLichessUsername(cleanLc);
         await runNdjsonStream("/api/games/import/lichess-stream", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            username: lcUsername.trim(),
+            username: cleanLc,
             max_games: Math.max(1, Math.min(5000, lcMax)),
             perf_type: lcPerf || null,
             rated: lcRated === "" ? null : lcRated === "true",

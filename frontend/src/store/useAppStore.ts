@@ -1,6 +1,21 @@
 import { create } from "zustand";
 import { apiRequest, setAuthToken } from "../lib/api";
-import { isOfflineStandaloneMode, setOfflineStandaloneMode } from "../lib/offlineStorage";
+import {
+  getDefaultOfflineUser,
+  isOfflineStandaloneMode,
+  saveOfflineUser,
+  setLocalPin,
+  setOfflineStandaloneMode,
+} from "../lib/offlineStorage";
+import { setStoredGeminiApiKey } from "../lib/geminiClient";
+import {
+  isCoachVoiceEnabled,
+  isOpeningVoiceEnabled,
+  isSoundEnabled,
+  setCoachVoiceEnabled,
+  setOpeningVoiceEnabled,
+  setSoundEnabled,
+} from "../lib/soundAndVoice";
 import { getAppTheme } from "../lib/themes";
 import { createInitialTree, STANDARD_FEN } from "../lib/variationTree";
 import {
@@ -73,7 +88,16 @@ interface AppState {
   engineSettings: EngineSettings;
   liveEval: EngineEvalResult | null;
   engineAnalyzing: boolean;
-  reviewProgress: { running: boolean; done: number; total: number };
+  reviewProgress: { running: boolean; done: number; total: number; startedAtMs?: number; etaMs?: number | null };
+
+  soundEnabled: boolean;
+  coachVoiceEnabled: boolean;
+  openingVoiceEnabled: boolean;
+
+  settingsOpen: boolean;
+  settingsFocusSection: string | null;
+  openSettings: (section?: string | null) => void;
+  closeSettings: () => void;
 
   toasts: ToastItem[];
   pushToast: (message: string, type?: "info" | "success" | "error") => void;
@@ -86,14 +110,17 @@ interface AppState {
   setPieceThemeId: (id: string) => void;
   setBoardOrientation: (o: "white" | "black") => void;
   setEngineSettings: (patch: Partial<EngineSettings>) => void;
+  setSoundEnabledPref: (enabled: boolean) => void;
+  setCoachVoiceEnabledPref: (enabled: boolean) => void;
+  setOpeningVoiceEnabledPref: (enabled: boolean) => void;
   setLiveEval: (ev: EngineEvalResult | null) => void;
   setEngineAnalyzing: (v: boolean) => void;
-  setReviewProgress: (p: { running: boolean; done: number; total: number }) => void;
+  setReviewProgress: (p: { running: boolean; done: number; total: number; startedAtMs?: number; etaMs?: number | null }) => void;
   setVariationTree: (tree: VariationNode) => void;
   setActiveNodeId: (id: string) => void;
 
   bootstrapAuth: () => Promise<void>;
-  enterOfflineMode: () => Promise<void>;
+  enterOfflineMode: (profile?: { username?: string; pin?: string; geminiApiKey?: string; skipPinUpdate?: boolean }) => Promise<void>;
   login: (emailOrUsername: string, password: string) => Promise<void>;
   register: (payload: RegisterPayload) => Promise<RegisterResult>;
   verifyAccount: (contactOrUsername: string, code: string) => Promise<void>;
@@ -166,7 +193,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   liveEval: null,
   engineAnalyzing: false,
-  reviewProgress: { running: false, done: 0, total: 0 },
+  reviewProgress: { running: false, done: 0, total: 0, startedAtMs: 0, etaMs: null },
+
+  soundEnabled: isSoundEnabled(),
+  coachVoiceEnabled: isCoachVoiceEnabled(),
+  openingVoiceEnabled: isOpeningVoiceEnabled(),
+
+  settingsOpen: false,
+  settingsFocusSection: null,
+  openSettings: (section = null) => set({ settingsOpen: true, settingsFocusSection: section }),
+  closeSettings: () => set({ settingsOpen: false, settingsFocusSection: null }),
 
   toasts: [],
   pushToast: (message, type = "info") => {
@@ -241,6 +277,18 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (patch.depth !== undefined) localStorage.setItem("chesslab_engine_depth", String(patch.depth));
       return { engineSettings: next };
     }),
+  setSoundEnabledPref: (enabled) => {
+    setSoundEnabled(enabled);
+    set({ soundEnabled: enabled });
+  },
+  setCoachVoiceEnabledPref: (enabled) => {
+    setCoachVoiceEnabled(enabled);
+    set({ coachVoiceEnabled: enabled });
+  },
+  setOpeningVoiceEnabledPref: (enabled) => {
+    setOpeningVoiceEnabled(enabled);
+    set({ openingVoiceEnabled: enabled });
+  },
   setLiveEval: (liveEval) => set({ liveEval }),
   setEngineAnalyzing: (engineAnalyzing) => set({ engineAnalyzing }),
   setReviewProgress: (reviewProgress) => set({ reviewProgress }),
@@ -302,13 +350,27 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  enterOfflineMode: async () => {
+  enterOfflineMode: async (profile) => {
+    if (profile?.username?.trim()) {
+      const offlineUser = getDefaultOfflineUser();
+      offlineUser.username = profile.username.trim();
+      saveOfflineUser(offlineUser);
+    }
+    if (profile && !profile.skipPinUpdate && profile.pin !== undefined) {
+      setLocalPin(profile.pin);
+    }
+    if (profile?.geminiApiKey !== undefined && profile.geminiApiKey.trim()) {
+      setStoredGeminiApiKey(profile.geminiApiKey.trim());
+    }
     setOfflineStandaloneMode(true);
     setAuthToken("offline-local-token");
     const user = await apiRequest<User>("/api/auth/me");
     set({ user, authChecked: true, pendingVerification: null });
     await Promise.all([get().fetchCollections(), get().fetchGames()]);
-    get().pushToast("Entered Offline Standalone Mode", "success");
+    get().pushToast(
+      `Welcome, ${user.username}! (Local Offline Mode)`,
+      "success"
+    );
   },
 
   login: async (emailOrUsername, password) => {

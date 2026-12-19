@@ -10,7 +10,14 @@ import json
 from pathlib import Path
 import re
 from typing import Dict, List, Optional
+import unicodedata
 import chess
+
+
+def _normalize_search(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", text or "")
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return stripped.lower().strip()
 
 
 @dataclass(frozen=True)
@@ -242,8 +249,12 @@ def get_opening_by_epd(epd: str) -> Optional[OpeningEntry]:
 def list_eco_catalog(q: Optional[str] = None, limit: int = 100, offset: int = 0) -> List[dict]:
     items = ECO_OPENINGS
     if q and q.strip():
-        ql = q.strip().lower()
-        items = [e for e in ECO_OPENINGS if ql in e.eco.lower() or ql in e.name.lower()]
+        ql = _normalize_search(q)
+        items = [
+            e
+            for e in ECO_OPENINGS
+            if ql in _normalize_search(e.eco) or ql in _normalize_search(e.name)
+        ]
     sliced = items[offset : offset + limit]
     return [
         {
@@ -260,11 +271,13 @@ def list_eco_catalog(q: Optional[str] = None, limit: int = 100, offset: int = 0)
 def list_opening_families(q: Optional[str] = None) -> List[dict]:
     if not q or not q.strip():
         return _OPENING_FAMILIES
-    ql = q.strip().lower()
+    ql = _normalize_search(q)
     return [
         f
         for f in _OPENING_FAMILIES
-        if ql in f["name"].lower() or ql in f["eco_min"].lower() or ql in f["eco_max"].lower()
+        if ql in _normalize_search(f["name"])
+        or ql in _normalize_search(f["eco_min"])
+        or ql in _normalize_search(f["eco_max"])
     ]
 
 

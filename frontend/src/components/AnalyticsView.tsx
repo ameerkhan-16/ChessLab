@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { StockfishEngineClient } from "../lib/stockfishWorker";
+import { formatEtaLabel } from "../lib/textUtils";
 import { CLASSIFICATION_META, getChartPalette } from "../lib/themes";
 import { useAppStore } from "../store/useAppStore";
 import { GameDetail, MoveClassification } from "../types/chess";
@@ -75,6 +76,8 @@ export const AnalyticsView: React.FC = () => {
     currentLabel: string;
     plyDone: number;
     plyTotal: number;
+    startedAtMs: number;
+    etaMs: number | null;
   }>({
     status: "idle",
     doneGames: 0,
@@ -82,6 +85,8 @@ export const AnalyticsView: React.FC = () => {
     currentLabel: "",
     plyDone: 0,
     plyTotal: 0,
+    startedAtMs: 0,
+    etaMs: null,
   });
 
   const pauseRef = useRef(false);
@@ -164,6 +169,12 @@ export const AnalyticsView: React.FC = () => {
       batchEngineRef.current = new StockfishEngineClient(false, engineSettings.engineId);
     }
 
+    const batchStartedAt = Date.now();
+    let totalPliesCompleted = 0;
+    const estAvgPliesPerGame = Math.max(
+      10,
+      Math.round(queue.reduce((acc, q) => acc + (q.ply_count || 30) + 1, 0) / Math.max(1, queue.length))
+    );
     setBatchState({
       status: "running",
       doneGames: 0,
@@ -171,6 +182,8 @@ export const AnalyticsView: React.FC = () => {
       currentLabel: "",
       plyDone: 0,
       plyTotal: 0,
+      startedAtMs: batchStartedAt,
+      etaMs: null,
     });
 
     try {
@@ -202,10 +215,17 @@ export const AnalyticsView: React.FC = () => {
               movetimeMs: 0,
               engineId: engineSettings.engineId,
               shouldCancel: () => cancelRef.current,
-              onProgress: (done, total) =>
-                setBatchState((s) => ({ ...s, plyDone: done, plyTotal: total })),
+              onProgress: (done, total) => {
+                const overallPliesDone = totalPliesCompleted + done;
+                const remainingGames = Math.max(0, queue.length - i - 1);
+                const remainingPlies = Math.max(0, total - done) + remainingGames * estAvgPliesPerGame;
+                const elapsedMs = Date.now() - batchStartedAt;
+                const etaMs = overallPliesDone >= 2 ? (elapsedMs / overallPliesDone) * remainingPlies : null;
+                setBatchState((s) => ({ ...s, plyDone: done, plyTotal: total, etaMs }));
+              },
             }
           );
+          totalPliesCompleted += detail.moves_json.length + 1;
 
           await apiRequest(`/api/reviews/${item.id}`, {
             method: "POST",
@@ -247,6 +267,8 @@ export const AnalyticsView: React.FC = () => {
         currentLabel: "",
         plyDone: 0,
         plyTotal: 0,
+        startedAtMs: 0,
+        etaMs: null,
       });
     }
   };
@@ -260,22 +282,22 @@ export const AnalyticsView: React.FC = () => {
   }
 
   const {
-    totals,
-    by_color,
-    by_time_class,
-    opening_performance,
-    rating_history,
-    rating_history_by_time_class,
-    rating_summary,
-    accuracy_trend,
-    classification_tally,
-    weaknesses,
+    totals = { games: 0, wins: 0, draws: 0, losses: 0, reviewed_games: 0 },
+    by_color = { white: { win_rate: 0, games: 0 }, black: { win_rate: 0, games: 0 } },
+    by_time_class = [],
+    opening_performance = [],
+    rating_history = [],
+    rating_history_by_time_class = {},
+    rating_summary = {},
+    accuracy_trend = [],
+    classification_tally = {},
+    weaknesses = [],
     historical_comparison,
-    unreviewed_count,
-    available_players,
-    excluded_count,
-    engine_vs_engine_excluded,
-    analytics_games,
+    unreviewed_count = 0,
+    available_players = [],
+    excluded_count = 0,
+    engine_vs_engine_excluded = 0,
+    analytics_games = [],
     bot_analytics,
   } = data;
 
@@ -351,11 +373,16 @@ export const AnalyticsView: React.FC = () => {
                   className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 text-xs max-w-[190px]"
                 >
                   <option value="all">Primary Account (Auto)</option>
-                  {(available_players || []).map((p: any) => (
-                    <option key={p.name} value={p.name}>
-                      {p.name} ({p.count}g)
-                    </option>
-                  ))}
+                  {(available_players || []).map((p: any) => {
+                    const name = typeof p === "string" ? p : p.name;
+                    const count = typeof p === "string" ? "" : ` (${p.count}g)`;
+                    return (
+                      <option key={name} value={name}>
+                        {name}
+                        {count}
+                      </option>
+                    );
+                  })}
                 </select>
                 <select
                   value={timeClass}
@@ -614,9 +641,12 @@ export const AnalyticsView: React.FC = () => {
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0 font-mono">
-                        {g.accuracy !== null && (
-                          <span className="text-emerald-400">{g.accuracy}%</span>
-                        )}
+                        {(g.accuracy ?? g.user_accuracy) !== null &&
+                          (g.accuracy ?? g.user_accuracy) !== undefined && (
+                            <span className="text-emerald-400">
+                              {g.accuracy ?? g.user_accuracy}%
+                            </span>
+                          )}
                         <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-200">
                           {g.result}
                         </span>
@@ -719,6 +749,7 @@ export const AnalyticsView: React.FC = () => {
               </span>
               <span className="font-mono text-emerald-400">
                 {batchState.doneGames} / {batchState.totalGames} games
+                {formatEtaLabel(batchState.etaMs) ? ` • ${formatEtaLabel(batchState.etaMs)}` : ""}
               </span>
             </div>
             <div className="w-full h-1.5 rounded bg-slate-950 border border-slate-800 overflow-hidden">
@@ -760,7 +791,7 @@ export const AnalyticsView: React.FC = () => {
         <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
           <div className="text-[11px] font-medium text-slate-400">Reviewed Games</div>
           <div className="text-xl font-mono font-semibold text-emerald-400 mt-1 tabular-nums">
-            {data.blunder_stats?.reviewed_games || 0}
+            {data.blunder_stats?.reviewed_games ?? totals?.reviewed_games ?? 0}
           </div>
           <div className="text-[11px] font-mono text-slate-400 mt-1">
             {totalClassifiedMoves} classified moves
@@ -770,12 +801,12 @@ export const AnalyticsView: React.FC = () => {
         <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
           <div className="text-[11px] font-medium text-slate-400">Historical Comparison</div>
           <div className="text-xs text-slate-300 mt-1.5 font-mono">
-            Earlier ({historical_comparison.earlier.games}g):{" "}
-            <strong className="text-white">{historical_comparison.earlier.win_rate}%</strong>
+            Earlier ({historical_comparison?.earlier?.games ?? 0}g):{" "}
+            <strong className="text-white">{historical_comparison?.earlier?.win_rate ?? 0}%</strong>
           </div>
           <div className="text-xs text-emerald-400 mt-1 font-mono">
-            Recent ({historical_comparison.recent.games}g):{" "}
-            <strong>{historical_comparison.recent.win_rate}%</strong>
+            Recent ({historical_comparison?.recent?.games ?? 0}g):{" "}
+            <strong>{historical_comparison?.recent?.win_rate ?? 0}%</strong>
           </div>
         </div>
       </div>

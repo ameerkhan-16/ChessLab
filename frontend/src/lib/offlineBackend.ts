@@ -1,5 +1,6 @@
 import { Chess } from "chess.js";
 import { Collection, GameDetail, GameSummary, MoveRecord, SavedVariation, TrainingPuzzle } from "../types/chess";
+import { hasLocalGeminiApiKey } from "./geminiClient";
 import { explainMoveLocally } from "./offlineCoach";
 import {
   analyzeGameReviewLocal,
@@ -13,10 +14,13 @@ import {
   offlineStore,
   PuzzleProgressRecord,
   saveOfflineUser,
+  setSavedChesscomUsername,
+  setSavedLichessUsername,
   STORAGE_KEYS,
   StoredOfflineGame,
   StoredOfflineReview,
 } from "./offlineStorage";
+import { normalizeSearchText } from "./textUtils";
 
 interface TrainingBundle {
   puzzles_meta: any;
@@ -250,9 +254,15 @@ async function buildOfflineAnalytics(params: URLSearchParams) {
     const top = Array.from(nameFreq.entries()).sort((a, b) => b[1] - a[1])[0][0];
     primaryNames.add(top);
   }
-  const availablePlayers = Array.from(primaryNames)
-    .map((p) => casing.get(p) || p)
-    .sort();
+  const availablePlayers = Array.from(nameFreq.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12)
+    .map(([lower, count]) => ({ name: casing.get(lower) || lower, count }));
+  if (availablePlayers.length === 0 && primaryNames.size > 0) {
+    for (const p of primaryNames) {
+      availablePlayers.push({ name: casing.get(p) || p, count: 0 });
+    }
+  }
 
   const filteredRecords: Array<{ g: StoredOfflineGame; myColor: "white" | "black"; outcome: "win" | "loss" | "draw" }> = [];
   const analyticsCatalog: any[] = [];
@@ -428,12 +438,70 @@ async function buildOfflineAnalytics(params: URLSearchParams) {
     opMap.set(key, cur);
   }
 
-  const ratingHistory = filteredRecords
+  const sortedForHistory = [...filteredRecords].sort((a, b) =>
+    (a.g.date_played || a.g.created_at || "").localeCompare(b.g.date_played || b.g.created_at || "")
+  );
+  const ratingHistory = sortedForHistory
     .map((r) => {
       const elo = r.myColor === "white" ? r.g.white_elo : r.g.black_elo;
-      return elo ? { date: r.g.date_played, rating: elo, time_class: r.g.time_class } : null;
+      return elo
+        ? {
+            date: r.g.date_played,
+            timestamp_label: r.g.date_played,
+            rating: elo,
+            elo,
+            time_class: r.g.time_class,
+          }
+        : null;
     })
-    .filter(Boolean);
+    .filter(Boolean) as Array<{
+    date: string;
+    timestamp_label: string;
+    rating: number;
+    elo: number;
+    time_class: string;
+  }>;
+
+  const ratingHistoryByTc: Record<string, typeof ratingHistory> = {};
+  const ratingSummary: Record<string, { latest: number; delta: number; peak: number; count: number }> = {};
+  for (const pt of ratingHistory) {
+    if (!ratingHistoryByTc[pt.time_class]) ratingHistoryByTc[pt.time_class] = [];
+    ratingHistoryByTc[pt.time_class].push(pt);
+  }
+  for (const [tc, pts] of Object.entries(ratingHistoryByTc)) {
+    const first = pts[0].elo;
+    const latest = pts[pts.length - 1].elo;
+    const peak = Math.max(...pts.map((x) => x.elo));
+    ratingSummary[tc] = { latest, delta: latest - first, peak, count: pts.length };
+  }
+
+  const splitIdx = Math.floor(sortedForHistory.length / 2);
+  const earlierSlice = sortedForHistory.slice(0, splitIdx);
+  const recentSlice = sortedForHistory.slice(splitIdx);
+  const historicalComparison = {
+    earlier: {
+      games: earlierSlice.length,
+      win_rate: earlierSlice.length
+        ? Math.round((1000 * earlierSlice.filter((r) => r.outcome === "win").length) / earlierSlice.length) / 10
+        : 0,
+      avg_accuracy: avg(
+        earlierSlice
+          .map((r) => (r.myColor === "white" ? r.g.white_accuracy : r.g.black_accuracy))
+          .filter((x): x is number => typeof x === "number")
+      ),
+    },
+    recent: {
+      games: recentSlice.length,
+      win_rate: recentSlice.length
+        ? Math.round((1000 * recentSlice.filter((r) => r.outcome === "win").length) / recentSlice.length) / 10
+        : 0,
+      avg_accuracy: avg(
+        recentSlice
+          .map((r) => (r.myColor === "white" ? r.g.white_accuracy : r.g.black_accuracy))
+          .filter((x): x is number => typeof x === "number")
+      ),
+    },
+  };
 
   const accuracyTrend = filteredRecords
     .filter((r) => r.g.is_reviewed)
@@ -462,6 +530,29 @@ async function buildOfflineAnalytics(params: URLSearchParams) {
     }
   }
 
+  const weaknesses: Array<{ area: string; metric: string; recommendation: string }> = [];
+  if (phaseVals.opening.length >= 5 && avg(phaseVals.opening) < 70) {
+    weaknesses.push({
+      area: "Opening",
+      metric: `${avg(phaseVals.opening)}% avg accuracy`,
+      recommendation: "Practice core opening plans in the Opening Learner to reduce early inaccuracies.",
+    });
+  }
+  if (phaseVals.endgame.length >= 5 && avg(phaseVals.endgame) < 70) {
+    weaknesses.push({
+      area: "Endgame",
+      metric: `${avg(phaseVals.endgame)}% avg accuracy`,
+      recommendation: "Drill king opposition and rook endgames inside Tools → Drills Library.",
+    });
+  }
+  if ((classTally.blunder || 0) >= 3) {
+    weaknesses.push({
+      area: "Blunder Rate",
+      metric: `${classTally.blunder} blunder(s)`,
+      recommendation: "Review your critical moments and solve My Mistakes puzzles to spot tactical threats sooner.",
+    });
+  }
+
   return {
     totals,
     win_rate: totals.games ? Math.round((1000 * totals.wins) / totals.games) / 10 : 0.0,
@@ -476,10 +567,11 @@ async function buildOfflineAnalytics(params: URLSearchParams) {
         avg_accuracy: avg(o.accs),
       })),
     rating_history: ratingHistory,
-    rating_history_by_time_class: {},
-    rating_summary: {},
+    rating_history_by_time_class: ratingHistoryByTc,
+    rating_summary: ratingSummary,
     accuracy_trend: accuracyTrend,
     blunder_stats: {
+      reviewed_games: totals.reviewed_games,
       total_blunders: classTally.blunder || 0,
       total_mistakes: classTally.mistake || 0,
       total_inaccuracies: classTally.inaccuracy || 0,
@@ -491,8 +583,8 @@ async function buildOfflineAnalytics(params: URLSearchParams) {
       middlegame: avg(phaseVals.middlegame),
       endgame: avg(phaseVals.endgame),
     },
-    weaknesses: [],
-    historical_comparison: null,
+    weaknesses,
+    historical_comparison: historicalComparison,
     unreviewed_count: filteredRecords.filter((r) => !r.g.is_reviewed).length,
     available_players: availablePlayers,
     excluded_count: excludedCount,
@@ -563,16 +655,29 @@ async function fetchLichessExplorerWithFallback(fen: string, source: string, mov
       if (resp.ok) {
         const data = await resp.json();
         const total = (data.white || 0) + (data.draws || 0) + (data.black || 0);
+        const wPct = total ? Math.round((1000 * (data.white || 0)) / total) / 10 : 0;
+        const dPct = total ? Math.round((1000 * (data.draws || 0)) / total) / 10 : 0;
+        const bPct = total ? Math.round((1000 * (data.black || 0)) / total) / 10 : 0;
+        const openingMeta = data.opening || openings.eco_by_epd[epd] || null;
         const out = {
           source,
           cached: false,
           offline_fallback: false,
+          fallback_used: false,
+          status_note: `Lichess ${source === "masters" ? "Masters" : "DB"} (live)`,
           fen,
+          eco: openingMeta?.eco || null,
+          opening_name: openingMeta?.name || null,
           white: data.white || 0,
+          white_wins: data.white || 0,
           draws: data.draws || 0,
           black: data.black || 0,
+          black_wins: data.black || 0,
+          white_pct: wPct,
+          draw_pct: dPct,
+          black_pct: bPct,
           total_games: total,
-          opening: data.opening || openings.eco_by_epd[epd] || null,
+          opening: openingMeta,
           moves: (data.moves || []).slice(0, movesLimit).map((m: any) => {
             const mt = (m.white || 0) + (m.draws || 0) + (m.black || 0);
             return {
@@ -586,6 +691,8 @@ async function fetchLichessExplorerWithFallback(fen: string, source: string, mov
               white_pct: mt ? Math.round((1000 * (m.white || 0)) / mt) / 10 : 0,
               draw_pct: mt ? Math.round((1000 * (m.draws || 0)) / mt) / 10 : 0,
               black_pct: mt ? Math.round((1000 * (m.black || 0)) / mt) / 10 : 0,
+              opening: m.opening || null,
+              is_book: true,
             };
           }),
           top_games: data.topGames || [],
@@ -627,19 +734,31 @@ async function fetchLichessExplorerWithFallback(fen: string, source: string, mov
       white_pct: 33.3,
       draw_pct: 33.4,
       black_pct: 33.3,
+      opening: null,
+      is_book: true,
     };
   });
 
+  const openingMeta = openings.eco_by_epd[epd] || null;
   return {
     source,
     cached: false,
     offline_fallback: true,
+    fallback_used: true,
+    status_note: "Offline ECO book",
     fen,
+    eco: openingMeta?.eco || null,
+    opening_name: openingMeta?.name || null,
     white: 0,
+    white_wins: 0,
     draws: 0,
     black: 0,
+    black_wins: 0,
+    white_pct: 33.3,
+    draw_pct: 33.4,
+    black_pct: 33.3,
     total_games: 0,
-    opening: openings.eco_by_epd[epd] || null,
+    opening: openingMeta,
     moves,
     top_games: [],
   };
@@ -766,7 +885,8 @@ export async function handleOfflineApiRequest<T = any>(
   }
   if (pathname === "/api/auth/preferences" && method === "PATCH") {
     const user = getDefaultOfflineUser();
-    user.preferences = { ...user.preferences, ...body };
+    const patch = body.preferences && typeof body.preferences === "object" ? body.preferences : body;
+    user.preferences = { ...user.preferences, ...patch };
     saveOfflineUser(user);
     return user as T;
   }
@@ -819,14 +939,16 @@ export async function handleOfflineApiRequest<T = any>(
   if (pathname === "/api/games" && method === "GET") {
     const games = await offlineStore.getAllGames();
     const colId = params.get("collection_id");
-    const search = (params.get("search") || "").trim().toLowerCase();
+    const search = (params.get("q") || params.get("search") || "").trim().toLowerCase();
+    const sortBy = params.get("sort_by") || "date_played";
+    const sortDir = params.get("sort_dir") === "asc" ? 1 : -1;
     const colorF = params.get("color");
     const resultF = params.get("result");
     const tcF = params.get("time_class");
     const revOnly = params.get("reviewed_only") === "true";
     const ecoF = params.get("eco")?.toLowerCase();
     const tagF = params.get("tag")?.toLowerCase();
-    const limit = Number(params.get("limit") || 500);
+    const limit = Number(params.get("limit") || 2000);
 
     const filtered = games
       .filter((g) => {
@@ -843,7 +965,11 @@ export async function handleOfflineApiRequest<T = any>(
         }
         return true;
       })
-      .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""))
+      .sort((a, b) => {
+        const av = String((a as any)[sortBy] || a.created_at || "");
+        const bv = String((b as any)[sortBy] || b.created_at || "");
+        return av.localeCompare(bv) * sortDir;
+      })
       .slice(0, limit);
     return filtered.map(toSummary) as T;
   }
@@ -1377,9 +1503,16 @@ export async function handleOfflineApiRequest<T = any>(
     const openings = await getOpeningsBundle();
 
     if (pathname === "/api/explorer/families") {
-      const q = (params.get("q") || "").trim().toLowerCase();
+      const q = normalizeSearchText(params.get("q") || "");
       return (q
-        ? openings.families.filter((f) => f.name.toLowerCase().includes(q) || f.slug.includes(q))
+        ? openings.families.filter(
+            (f) =>
+              normalizeSearchText(f.name).includes(q) ||
+              normalizeSearchText(f.slug).includes(q) ||
+              normalizeSearchText(f.eco_min).includes(q) ||
+              normalizeSearchText(f.eco_max).includes(q) ||
+              normalizeSearchText(f.sample_moves).includes(q)
+          )
         : openings.families) as T;
     }
     const treeMatch = pathname.match(/^\/api\/explorer\/families\/([^/]+)\/tree$/);
@@ -1444,10 +1577,17 @@ export async function handleOfflineApiRequest<T = any>(
           moveStats.set(san, { san, games: 0, white_wins: 0, draws: 0, black_wins: 0, is_book: true });
         }
       }
+      const detected = openings.eco_by_epd[epd] || null;
       return {
         fen,
         epd,
-        detected_opening: openings.eco_by_epd[epd] || null,
+        eco: detected?.eco || null,
+        opening_name: detected?.name || null,
+        detected_opening: detected,
+        total_games: totalReached,
+        white_wins: whiteWins,
+        draws,
+        black_wins: blackWins,
         stats: { total_games: totalReached, white_wins: whiteWins, draws, black_wins: blackWins },
         continuations: Array.from(moveStats.values()).sort((a, b) => b.games - a.games || (b.is_book ? 1 : 0) - (a.is_book ? 1 : 0)),
         matching_games: matchedGames.slice(0, 20),
@@ -1465,27 +1605,36 @@ export async function handleOfflineApiRequest<T = any>(
     if (pathname === "/api/explorer/lichess/deep-line") {
       let curFen = params.get("fen") || "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
       const source = params.get("source") || "masters";
-      const steps = Math.min(16, Math.max(1, Number(params.get("steps") || 10)));
-      const line: any[] = [];
+      const stepsLimit = Math.min(16, Math.max(1, Number(params.get("steps") || 10)));
+      const steps: any[] = [];
+      let fallbackUsed = false;
       const board = new Chess(curFen);
-      for (let i = 0; i < steps; i++) {
+      for (let i = 0; i < stepsLimit; i++) {
         const data = await fetchLichessExplorerWithFallback(curFen, source, 4);
+        if (data.fallback_used) fallbackUsed = true;
         const top = data.moves?.[0];
         if (!top?.san) break;
+        const fenBefore = board.fen();
         const mv = board.move(top.san);
         if (!mv) break;
         curFen = board.fen();
-        line.push({
+        const epd = fenToEpd(curFen);
+        const ecoMeta = openings.eco_by_epd[epd];
+        steps.push({
           san: mv.san,
           uci: `${mv.from}${mv.to}${mv.promotion || ""}`,
+          fen_before: fenBefore,
           fen: curFen,
+          epd,
           total: top.total || 0,
           white_pct: top.white_pct ?? 33.3,
           draw_pct: top.draw_pct ?? 33.4,
           black_pct: top.black_pct ?? 33.3,
+          eco: ecoMeta?.eco || null,
+          opening_name: ecoMeta?.name || null,
         });
       }
-      return { source, line } as T;
+      return { source, fallback_used: fallbackUsed, steps, line: steps } as T;
     }
 
     if (pathname === "/api/explorer/positions/compare" && method === "POST") {
@@ -1602,10 +1751,13 @@ export async function handleOfflineApiRequest<T = any>(
 
   // --- COACH ---
   if (pathname === "/api/coach/status") {
+    const localConfigured = hasLocalGeminiApiKey();
     return {
-      gemini_configured: false,
-      model: "offline-coach",
-      setup_hint: "Offline Coach is active. Connect a backend server with GEMINI_API_KEY in Settings for cloud Gemini AI chat.",
+      gemini_configured: localConfigured,
+      model: localConfigured ? "gemini-2.0-flash" : "offline-coach",
+      setup_hint: localConfigured
+        ? null
+        : "Add an optional Gemini API key in Settings → API Key to enable AI Q&A coaching.",
     } as T;
   }
   if (pathname === "/api/coach/facts" && method === "POST") {
@@ -1706,6 +1858,7 @@ export async function handleOfflineNdjsonImport(
     const user = getDefaultOfflineUser();
     user.chesscom_username = username;
     saveOfflineUser(user);
+    setSavedChesscomUsername(username);
     onEvent({ type: "done", ...res });
     return;
   }
@@ -1735,6 +1888,7 @@ export async function handleOfflineNdjsonImport(
     const user = getDefaultOfflineUser();
     user.lichess_username = username;
     saveOfflineUser(user);
+    setSavedLichessUsername(username);
     onEvent({ type: "done", ...res });
     return;
   }
@@ -1743,9 +1897,11 @@ export async function handleOfflineNdjsonImport(
 }
 
 export async function handleOfflineDownload(path: string, filename: string): Promise<void> {
+  const [pathname, rawQuery = ""] = path.split("?");
+  const params = new URLSearchParams(rawQuery);
   let content = "";
-  const pgnMatch = path.match(/^\/api\/games\/([^/]+)\/export\/pgn$/);
-  const reportMatch = path.match(/^\/api\/reviews\/([^/]+)\/report\.md$/);
+  const pgnMatch = pathname.match(/^\/api\/games\/([^/]+)\/export\/pgn$/);
+  const reportMatch = pathname.match(/^\/api\/reviews\/([^/]+)\/report(?:\.md)?$/);
   if (pgnMatch) {
     const g = await offlineStore.getGame(pgnMatch[1]);
     if (!g) throw new Error("Game not found");
@@ -1754,7 +1910,8 @@ export async function handleOfflineDownload(path: string, filename: string): Pro
     const g = await offlineStore.getGame(reportMatch[1]);
     if (!g) throw new Error("Game not found");
     const rv = await offlineStore.getReview(reportMatch[1]);
-    content = buildMarkdownReportLocal(g, rv as any);
+    const fmt = params.get("format") || "markdown";
+    content = fmt === "json" ? JSON.stringify({ game: g, review: rv }, null, 2) : buildMarkdownReportLocal(g, rv as any);
   } else {
     throw new Error("Offline export unavailable for this endpoint");
   }

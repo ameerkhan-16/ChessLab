@@ -367,6 +367,8 @@ export class StockfishEngineClient {
       movetimeMs?: number;
       multiPv?: number;
       skillLevel?: number;
+      limitStrength?: boolean;
+      uciElo?: number;
       engineId?: EngineId;
       profile?: EngineProfile;
       useMultiThread?: boolean;
@@ -424,12 +426,23 @@ export class StockfishEngineClient {
       const sideToMove: "w" | "b" = (fen.trim().split(/\s+/)[1] || "w") === "b" ? "b" : "w";
 
       worker.postMessage(`setoption name MultiPV value ${multiPv}`);
-      if (opts.skillLevel !== undefined && opts.skillLevel < 20) {
+      if (opts.limitStrength && opts.uciElo !== undefined) {
+        // Stockfish UCI_Elo valid range is typically 1320..3190
+        const clampedElo = Math.max(1320, Math.min(3190, Math.round(opts.uciElo)));
+        worker.postMessage("setoption name UCI_LimitStrength value true");
+        worker.postMessage(`setoption name UCI_Elo value ${clampedElo}`);
+        if (opts.skillLevel !== undefined) {
+          worker.postMessage(
+            `setoption name Skill Level value ${Math.max(0, Math.min(20, opts.skillLevel))}`
+          );
+        }
+      } else if (opts.skillLevel !== undefined && opts.skillLevel < 20) {
         worker.postMessage("setoption name UCI_LimitStrength value false");
         worker.postMessage(
           `setoption name Skill Level value ${Math.max(0, Math.min(20, opts.skillLevel))}`
         );
       } else {
+        // Always explicitly restore full analysis strength so bot settings never leak into Analysis
         worker.postMessage("setoption name UCI_LimitStrength value false");
         worker.postMessage("setoption name Skill Level value 20");
       }
@@ -577,6 +590,8 @@ export class StockfishEngineClient {
         depth: targetDepth,
         movetimeMs: targetMovetime,
         multiPv: 2,
+        skillLevel: 20,
+        limitStrength: false,
         engineId: opts.engineId,
         profile: opts.profile,
       });

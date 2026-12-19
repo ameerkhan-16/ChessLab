@@ -3,7 +3,7 @@
     "id": "cl-backrank-0001",
     "puzzle_id": "cl-backrank-0001",
     "puzzle_key": "cl-backrank-0001",
-    "title": "Back Rank Rook Mate",
+    "title": "Back Rank Rook \u2014 Mate in 1",
     "fen": "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
     "moves": "a1a8",
     "solution_line_uci": [
@@ -24,15 +24,15 @@
       "back_rank"
     ],
     "mate_in": 1,
-    "hint_prompt": "White to move \u2014 target the opponent's weak back rank.",
-    "explanation": "Ra8# initiates a forced mate in 1 (Ra8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 find the immediate checkmate!",
+    "explanation": "Ra8# forces checkmate in 1 (Ra8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-backrank-0002",
     "puzzle_id": "cl-backrank-0002",
     "puzzle_key": "cl-backrank-0002",
-    "title": "Back Rank Rook Mate",
+    "title": "Back Rank Rook \u2014 Mate in 1",
     "fen": "r5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1",
     "moves": "a8a1",
     "solution_line_uci": [
@@ -53,15 +53,15 @@
       "back_rank"
     ],
     "mate_in": 1,
-    "hint_prompt": "Black to move \u2014 target the opponent's weak back rank.",
-    "explanation": "Ra1# initiates a forced mate in 1 (Ra1#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
+    "explanation": "Ra1# forces checkmate in 1 (Ra1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0003",
     "puzzle_id": "cl-matein1-0003",
     "puzzle_key": "cl-matein1-0003",
-    "title": "Smothered Knight Mate",
+    "title": "Smothered Knight \u2014 Mate in 1",
     "fen": "6rk/6pp/7N/8/8/8/8/6K1 w - - 0 1",
     "moves": "h6f7",
     "solution_line_uci": [
@@ -82,14 +82,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Nf7# initiates a forced mate in 1 (Nf7#), leaving the enemy king with no escape.",
+    "explanation": "Nf7# forces checkmate in 1 (Nf7#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0004",
     "puzzle_id": "cl-matein1-0004",
     "puzzle_key": "cl-matein1-0004",
-    "title": "Smothered Knight Mate",
+    "title": "Smothered Knight \u2014 Mate in 1",
     "fen": "6k1/8/8/8/8/7n/6PP/6RK b - - 0 1",
     "moves": "h3f2",
     "solution_line_uci": [
@@ -110,14 +110,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Nf2# initiates a forced mate in 1 (Nf2#), leaving the enemy king with no escape.",
+    "explanation": "Nf2# forces checkmate in 1 (Nf2#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0005",
     "puzzle_id": "cl-matein1-0005",
     "puzzle_key": "cl-matein1-0005",
-    "title": "Boden's Mate",
+    "title": "Boden's \u2014 Mate in 1",
     "fen": "2kr4/p2n4/1pp5/8/5B2/3B4/PPP5/2KR4 w - - 0 1",
     "moves": "d3a6",
     "solution_line_uci": [
@@ -137,14 +137,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Ba6# initiates a forced mate in 1 (Ba6#), leaving the enemy king with no escape.",
+    "explanation": "Ba6# forces checkmate in 1 (Ba6#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0006",
     "puzzle_id": "cl-matein1-0006",
     "puzzle_key": "cl-matein1-0006",
-    "title": "Boden's Mate",
+    "title": "Boden's \u2014 Mate in 1",
     "fen": "2kr4/ppp5/3b4/5b2/8/1PP5/P2N4/2KR4 b - - 0 1",
     "moves": "d6a3",
     "solution_line_uci": [
@@ -164,14 +164,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Ba3# initiates a forced mate in 1 (Ba3#), leaving the enemy king with no escape.",
+    "explanation": "Ba3# forces checkmate in 1 (Ba3#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-backrank-0007",
     "puzzle_id": "cl-backrank-0007",
     "puzzle_key": "cl-backrank-0007",
-    "title": "Opera House Mate",
+    "title": "Opera House \u2014 Mate in 1",
     "fen": "1n2kb1r/p4ppp/4q3/4p1B1/4P3/8/PPP2PPP/2KR4 w k - 0 1",
     "moves": "d1d8",
     "solution_line_uci": [
@@ -192,15 +192,15 @@
       "back_rank"
     ],
     "mate_in": 1,
-    "hint_prompt": "White to move \u2014 target the opponent's weak back rank.",
-    "explanation": "Rd8# initiates a forced mate in 1 (Rd8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 find the immediate checkmate!",
+    "explanation": "Rd8# forces checkmate in 1 (Rd8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-backrank-0008",
     "puzzle_id": "cl-backrank-0008",
     "puzzle_key": "cl-backrank-0008",
-    "title": "Opera House Mate",
+    "title": "Opera House \u2014 Mate in 1",
     "fen": "2kr4/ppp2ppp/8/4p3/4P1b1/4Q3/P4PPP/1N2KB1R b K - 0 1",
     "moves": "d8d1",
     "solution_line_uci": [
@@ -221,15 +221,15 @@
       "back_rank"
     ],
     "mate_in": 1,
-    "hint_prompt": "Black to move \u2014 target the opponent's weak back rank.",
-    "explanation": "Rd1# initiates a forced mate in 1 (Rd1#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
+    "explanation": "Rd1# forces checkmate in 1 (Rd1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0009",
     "puzzle_id": "cl-matein1-0009",
     "puzzle_key": "cl-matein1-0009",
-    "title": "Lolli's Mate",
+    "title": "Lolli's \u2014 Mate in 1",
     "fen": "6k1/5p1p/5BpQ/8/8/8/5PPP/6K1 w - - 0 1",
     "moves": "h6g7",
     "solution_line_uci": [
@@ -251,14 +251,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Qg7# initiates a forced mate in 1 (Qg7#), leaving the enemy king with no escape.",
+    "explanation": "Qg7# forces checkmate in 1 (Qg7#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0010",
     "puzzle_id": "cl-matein1-0010",
     "puzzle_key": "cl-matein1-0010",
-    "title": "Lolli's Mate",
+    "title": "Lolli's \u2014 Mate in 1",
     "fen": "6k1/5ppp/8/8/8/5bPq/5P1P/6K1 b - - 0 1",
     "moves": "h3g2",
     "solution_line_uci": [
@@ -280,14 +280,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Qg2# initiates a forced mate in 1 (Qg2#), leaving the enemy king with no escape.",
+    "explanation": "Qg2# forces checkmate in 1 (Qg2#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0011",
     "puzzle_id": "cl-matein1-0011",
     "puzzle_key": "cl-matein1-0011",
-    "title": "Scholar's Mate",
+    "title": "Scholar's \u2014 Mate in 1",
     "fen": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 2 3",
     "moves": "h5f7",
     "solution_line_uci": [
@@ -308,14 +308,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Qxf7# initiates a forced mate in 1 (Qxf7#), leaving the enemy king with no escape.",
+    "explanation": "Qxf7# forces checkmate in 1 (Qxf7#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0012",
     "puzzle_id": "cl-matein1-0012",
     "puzzle_key": "cl-matein1-0012",
-    "title": "Scholar's Mate",
+    "title": "Scholar's \u2014 Mate in 1",
     "fen": "rnb1k1nr/pppp1ppp/8/2b1p3/4P2q/2N5/PPPP1PPP/R1BQKBNR b KQkq - 2 3",
     "moves": "h4f2",
     "solution_line_uci": [
@@ -336,14 +336,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Qxf2# initiates a forced mate in 1 (Qxf2#), leaving the enemy king with no escape.",
+    "explanation": "Qxf2# forces checkmate in 1 (Qxf2#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0013",
     "puzzle_id": "cl-matein1-0013",
     "puzzle_key": "cl-matein1-0013",
-    "title": "Hook Mate",
+    "title": "Hook Mate (Tactical Win)",
     "fen": "4r1k1/5N1p/6p1/8/8/8/8/4R1K1 w - - 0 1",
     "moves": "e1e8 g8f7 e8e5",
     "solution_line_uci": [
@@ -361,22 +361,21 @@
     "side_to_move": "white",
     "rating": 840,
     "difficulty_tier": "easy",
-    "theme": "mate_in_1",
+    "theme": "endgame",
     "themes": [
-      "mate_in_1",
       "endgame",
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "The rook move Rxe8+ wins decisively via the forcing sequence Rxe8+ Kxf7 Re5.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Rxe8+ wins decisively via Rxe8+ Kxf7 Re5.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0014",
     "puzzle_id": "cl-matein1-0014",
     "puzzle_key": "cl-matein1-0014",
-    "title": "Hook Mate",
+    "title": "Hook Mate (Tactical Win)",
     "fen": "4r1k1/8/8/8/8/6P1/5n1P/4R1K1 b - - 0 1",
     "moves": "e8e1 g1f2 e1e4",
     "solution_line_uci": [
@@ -394,22 +393,21 @@
     "side_to_move": "black",
     "rating": 875,
     "difficulty_tier": "easy",
-    "theme": "mate_in_1",
+    "theme": "endgame",
     "themes": [
-      "mate_in_1",
       "endgame",
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "The rook move Rxe1+ wins decisively via the forcing sequence Rxe1+ Kxf2 Re4.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Rxe1+ wins decisively via Rxe1+ Kxf2 Re4.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0015",
     "puzzle_id": "cl-matein2-0015",
     "puzzle_key": "cl-matein2-0015",
-    "title": "Legal's Finale Mate in 2",
+    "title": "Legal's Finale",
     "fen": "r1b2k1r/ppp1bppp/8/4N3/4Q3/8/PPP2PPP/RNB1K2R w KQ - 0 1",
     "moves": "b1c3 f7f6 e5d3",
     "solution_line_uci": [
@@ -427,20 +425,20 @@
     "side_to_move": "white",
     "rating": 1220,
     "difficulty_tier": "rookie",
-    "theme": "mate_in_2",
+    "theme": "tactical",
     "themes": [
-      "mate_in_2"
+      "tactical"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "The knight move Nc3 wins decisively via the forcing sequence Nc3 f6 Nd3.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Nc3 wins decisively via Nc3 f6 Nd3.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0016",
     "puzzle_id": "cl-matein2-0016",
     "puzzle_key": "cl-matein2-0016",
-    "title": "Queen + Rook Mate in 2",
+    "title": "Queen + Rook",
     "fen": "5rk1/4Q1pp/5p2/8/8/8/5PPP/4R1K1 w - - 0 1",
     "moves": "e7e6 f8f7 e6c8",
     "solution_line_uci": [
@@ -458,20 +456,20 @@
     "side_to_move": "white",
     "rating": 1120,
     "difficulty_tier": "rookie",
-    "theme": "mate_in_2",
+    "theme": "tactical",
     "themes": [
-      "mate_in_2"
+      "tactical"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "The queen move Qe6+ wins decisively via the forcing sequence Qe6+ Rf7 Qc8+.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Qe6+ wins decisively via Qe6+ Rf7 Qc8+.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0017",
     "puzzle_id": "cl-matein2-0017",
     "puzzle_key": "cl-matein2-0017",
-    "title": "Back-Rank Queen Sac Mate in 2",
+    "title": "Back-Rank Queen Sac",
     "fen": "4rrk1/4Q1pp/8/8/8/8/5PPP/4R1K1 w - - 0 1",
     "moves": "e7e8 f8e8 e1e8",
     "solution_line_uci": [
@@ -489,23 +487,22 @@
     "side_to_move": "white",
     "rating": 1280,
     "difficulty_tier": "rookie",
-    "theme": "mate_in_2",
+    "theme": "sacrifice",
     "themes": [
-      "mate_in_2",
       "sacrifice",
       "pin",
       "deflection"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "The queen move Qxe8 wins decisively via the forcing sequence Qxe8 Rxe8 Rxe8+.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Qxe8 wins decisively via Qxe8 Rxe8 Rxe8+.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0018",
     "puzzle_id": "cl-matein2-0018",
     "puzzle_key": "cl-matein2-0018",
-    "title": "Back-Rank Queen Sac Mate in 2",
+    "title": "Back-Rank Queen Sac",
     "fen": "4r1k1/5ppp/8/8/8/8/4q1PP/4RRK1 b - - 0 1",
     "moves": "e2e1 f1e1 e8e1",
     "solution_line_uci": [
@@ -523,23 +520,22 @@
     "side_to_move": "black",
     "rating": 1315,
     "difficulty_tier": "intermediate",
-    "theme": "mate_in_2",
+    "theme": "sacrifice",
     "themes": [
-      "mate_in_2",
       "sacrifice",
       "pin",
       "deflection"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "The queen move Qxe1 wins decisively via the forcing sequence Qxe1 Rxe1 Rxe1+.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Qxe1 wins decisively via Qxe1 Rxe1 Rxe1+.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0019",
     "puzzle_id": "cl-matein1-0019",
     "puzzle_key": "cl-matein1-0019",
-    "title": "Lolli Battery Mate in 2",
+    "title": "Lolli Battery \u2014 Mate in 1",
     "fen": "6k1/5p1p/5Bp1/7Q/8/8/5PPP/3R2K1 w - - 0 1",
     "moves": "d1d8",
     "solution_line_uci": [
@@ -560,14 +556,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Rd8# initiates a forced mate in 1 (Rd8#), leaving the enemy king with no escape.",
+    "explanation": "Rd8# forces checkmate in 1 (Rd8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0020",
     "puzzle_id": "cl-matein1-0020",
     "puzzle_key": "cl-matein1-0020",
-    "title": "Lolli Battery Mate in 2",
+    "title": "Lolli Battery \u2014 Mate in 1",
     "fen": "3r2k1/5ppp/8/8/7q/5bP1/5P1P/6K1 b - - 0 1",
     "moves": "d8d1",
     "solution_line_uci": [
@@ -588,14 +584,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Rd1# initiates a forced mate in 1 (Rd1#), leaving the enemy king with no escape.",
+    "explanation": "Rd1# forces checkmate in 1 (Rd1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0021",
     "puzzle_id": "cl-matein1-0021",
     "puzzle_key": "cl-matein1-0021",
-    "title": "Lolli Invasion Mate in 2",
+    "title": "Lolli Invasion \u2014 Mate in 1",
     "fen": "r4rk1/5p1p/5BpQ/8/8/8/5PPP/4R1K1 w - - 0 1",
     "moves": "h6g7",
     "solution_line_uci": [
@@ -616,14 +612,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Qg7# initiates a forced mate in 1 (Qg7#), leaving the enemy king with no escape.",
+    "explanation": "Qg7# forces checkmate in 1 (Qg7#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0022",
     "puzzle_id": "cl-matein1-0022",
     "puzzle_key": "cl-matein1-0022",
-    "title": "Lolli Invasion Mate in 2",
+    "title": "Lolli Invasion \u2014 Mate in 1",
     "fen": "4r1k1/5ppp/8/8/8/5bPq/5P1P/R4RK1 b - - 0 1",
     "moves": "h3g2",
     "solution_line_uci": [
@@ -644,14 +640,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Qg2# initiates a forced mate in 1 (Qg2#), leaving the enemy king with no escape.",
+    "explanation": "Qg2# forces checkmate in 1 (Qg2#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0023",
     "puzzle_id": "cl-matein1-0023",
     "puzzle_key": "cl-matein1-0023",
-    "title": "Corner Box Mate in 2",
+    "title": "Corner Box \u2014 Mate in 1",
     "fen": "7k/6p1/6K1/8/8/8/8/R7 w - - 0 1",
     "moves": "a1a8",
     "solution_line_uci": [
@@ -673,14 +669,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Ra8# initiates a forced mate in 1 (Ra8#), leaving the enemy king with no escape.",
+    "explanation": "Ra8# forces checkmate in 1 (Ra8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0024",
     "puzzle_id": "cl-matein1-0024",
     "puzzle_key": "cl-matein1-0024",
-    "title": "Corner Box Mate in 2",
+    "title": "Corner Box \u2014 Mate in 1",
     "fen": "r7/8/8/8/8/6k1/6P1/7K b - - 0 1",
     "moves": "a8a1",
     "solution_line_uci": [
@@ -702,14 +698,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Ra1# initiates a forced mate in 1 (Ra1#), leaving the enemy king with no escape.",
+    "explanation": "Ra1# forces checkmate in 1 (Ra1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0025",
     "puzzle_id": "cl-matein1-0025",
     "puzzle_key": "cl-matein1-0025",
-    "title": "Rook & Pawn Mate in 2",
+    "title": "Rook & Pawn \u2014 Mate in 1",
     "fen": "4k3/4P3/4K3/8/8/8/8/3R4 w - - 0 1",
     "moves": "d1d8",
     "solution_line_uci": [
@@ -732,14 +728,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Rd8# initiates a forced mate in 1 (Rd8#), leaving the enemy king with no escape.",
+    "explanation": "Rd8# forces checkmate in 1 (Rd8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0026",
     "puzzle_id": "cl-matein1-0026",
     "puzzle_key": "cl-matein1-0026",
-    "title": "Rook & Pawn Mate in 2",
+    "title": "Rook & Pawn \u2014 Mate in 1",
     "fen": "3r4/8/8/8/8/4k3/4p3/4K3 b - - 0 1",
     "moves": "d8d1",
     "solution_line_uci": [
@@ -762,14 +758,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Rd1# initiates a forced mate in 1 (Rd1#), leaving the enemy king with no escape.",
+    "explanation": "Rd1# forces checkmate in 1 (Rd1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0027",
     "puzzle_id": "cl-matein1-0027",
     "puzzle_key": "cl-matein1-0027",
-    "title": "Scholar's Attack Mate in 2",
+    "title": "Scholar's Attack \u2014 Mate in 1",
     "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
     "moves": "h5f7",
     "solution_line_uci": [
@@ -790,14 +786,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Qxf7# initiates a forced mate in 1 (Qxf7#), leaving the enemy king with no escape.",
+    "explanation": "Qxf7# forces checkmate in 1 (Qxf7#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0028",
     "puzzle_id": "cl-matein1-0028",
     "puzzle_key": "cl-matein1-0028",
-    "title": "Scholar's Attack Mate in 2",
+    "title": "Scholar's Attack \u2014 Mate in 1",
     "fen": "rnb1k1nr/pppp1ppp/8/2b1p3/4P2q/2N2N2/PPPP1PPP/R1BQKB1R b KQkq - 4 4",
     "moves": "h4f2",
     "solution_line_uci": [
@@ -818,14 +814,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Qxf2# initiates a forced mate in 1 (Qxf2#), leaving the enemy king with no escape.",
+    "explanation": "Qxf2# forces checkmate in 1 (Qxf2#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0029",
     "puzzle_id": "cl-matein1-0029",
     "puzzle_key": "cl-matein1-0029",
-    "title": "Back-Rank Queen Deflection",
+    "title": "Back-Rank Queen Deflection \u2014 Mate in 1",
     "fen": "4r1k1/p4ppp/8/8/8/7Q/P4PPP/4R1K1 w - - 0 1",
     "moves": "e1e8",
     "solution_line_uci": [
@@ -847,14 +843,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Rxe8# initiates a forced mate in 1 (Rxe8#), leaving the enemy king with no escape.",
+    "explanation": "Rxe8# forces checkmate in 1 (Rxe8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0030",
     "puzzle_id": "cl-matein1-0030",
     "puzzle_key": "cl-matein1-0030",
-    "title": "Back-Rank Queen Deflection",
+    "title": "Back-Rank Queen Deflection \u2014 Mate in 1",
     "fen": "4r1k1/p4ppp/7q/8/8/8/P4PPP/4R1K1 b - - 0 1",
     "moves": "e8e1",
     "solution_line_uci": [
@@ -876,14 +872,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Rxe1# initiates a forced mate in 1 (Rxe1#), leaving the enemy king with no escape.",
+    "explanation": "Rxe1# forces checkmate in 1 (Rxe1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein3-0031",
     "puzzle_id": "cl-matein3-0031",
     "puzzle_key": "cl-matein3-0031",
-    "title": "Back-Rank Queen & Rook Mate in 3",
+    "title": "Back-Rank Queen & Rook \u2014 Mate in 3",
     "fen": "6k1/4qppp/8/8/8/1B5Q/5PPP/3RR1K1 w - - 0 1",
     "moves": "h3c8 e7f8 c8f8 g8f8 d1d8",
     "solution_line_uci": [
@@ -911,15 +907,15 @@
       "back_rank"
     ],
     "mate_in": 3,
-    "hint_prompt": "White to move \u2014 calculate a 3-move forcing mating sequence.",
-    "explanation": "Qc8+ initiates a forced mate in 3 (Qc8+ Qf8 Qxf8+ Kxf8 Rd8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 3.",
+    "explanation": "Qc8+ forces checkmate in 3 (Qc8+ Qf8 Qxf8+ Kxf8 Rd8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein3-0032",
     "puzzle_id": "cl-matein3-0032",
     "puzzle_key": "cl-matein3-0032",
-    "title": "Back-Rank Queen & Rook Mate in 3",
+    "title": "Back-Rank Queen & Rook \u2014 Mate in 3",
     "fen": "3rr1k1/5ppp/1b5q/8/8/8/4QPPP/6K1 b - - 0 1",
     "moves": "h6c1 e2f1 c1f1 g1f1 d8d1",
     "solution_line_uci": [
@@ -947,15 +943,15 @@
       "back_rank"
     ],
     "mate_in": 3,
-    "hint_prompt": "Black to move \u2014 calculate a 3-move forcing mating sequence.",
-    "explanation": "Qc1+ initiates a forced mate in 3 (Qc1+ Qf1 Qxf1+ Kxf1 Rd1#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 3.",
+    "explanation": "Qc1+ forces checkmate in 3 (Qc1+ Qf1 Qxf1+ Kxf1 Rd1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein3-0033",
     "puzzle_id": "cl-matein3-0033",
     "puzzle_key": "cl-matein3-0033",
-    "title": "File Invasion Mate in 3",
+    "title": "File Invasion",
     "fen": "5rk1/4qppp/8/8/8/7Q/5PPP/3RR1K1 w - - 0 1",
     "moves": "e1e7 g7g6 g2g3",
     "solution_line_uci": [
@@ -973,21 +969,20 @@
     "side_to_move": "white",
     "rating": 1460,
     "difficulty_tier": "intermediate",
-    "theme": "mate_in_3",
+    "theme": "hanging_piece",
     "themes": [
-      "mate_in_3",
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 calculate a 3-move forcing mating sequence.",
-    "explanation": "The rook move Rxe7 wins decisively via the forcing sequence Rxe7 g6 g3.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Rxe7 wins decisively via Rxe7 g6 g3.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein3-0034",
     "puzzle_id": "cl-matein3-0034",
     "puzzle_key": "cl-matein3-0034",
-    "title": "File Invasion Mate in 3",
+    "title": "File Invasion",
     "fen": "3rr1k1/5ppp/7q/8/8/8/4QPPP/5RK1 b - - 0 1",
     "moves": "e8e2 h2h3 e2a2",
     "solution_line_uci": [
@@ -1005,21 +1000,20 @@
     "side_to_move": "black",
     "rating": 1495,
     "difficulty_tier": "intermediate",
-    "theme": "mate_in_3",
+    "theme": "hanging_piece",
     "themes": [
-      "mate_in_3",
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 calculate a 3-move forcing mating sequence.",
-    "explanation": "The rook move Rxe2 wins decisively via the forcing sequence Rxe2 h3 Ra2.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Rxe2 wins decisively via Rxe2 h3 Ra2.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0035",
     "puzzle_id": "cl-matein2-0035",
     "puzzle_key": "cl-matein2-0035",
-    "title": "Queen Sacrifice Mate",
+    "title": "Queen Sacrifice \u2014 Mate in 2",
     "fen": "2r3k1/5ppp/8/8/3Q4/8/5PPP/3RR1K1 w - - 0 1",
     "moves": "d4d8 c8d8 d1d8",
     "solution_line_uci": [
@@ -1046,15 +1040,15 @@
       "deflection"
     ],
     "mate_in": 2,
-    "hint_prompt": "White to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "Qd8+ initiates a forced mate in 2 (Qd8+ Rxd8 Rxd8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 2.",
+    "explanation": "Qd8+ forces checkmate in 2 (Qd8+ Rxd8 Rxd8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0036",
     "puzzle_id": "cl-matein2-0036",
     "puzzle_key": "cl-matein2-0036",
-    "title": "Queen Sacrifice Mate",
+    "title": "Queen Sacrifice \u2014 Mate in 2",
     "fen": "3rr1k1/5ppp/8/3q4/8/8/5PPP/2R3K1 b - - 0 1",
     "moves": "d5d1 c1d1 d8d1",
     "solution_line_uci": [
@@ -1081,15 +1075,15 @@
       "deflection"
     ],
     "mate_in": 2,
-    "hint_prompt": "Black to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "Qd1+ initiates a forced mate in 2 (Qd1+ Rxd1 Rxd1#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 2.",
+    "explanation": "Qd1+ forces checkmate in 2 (Qd1+ Rxd1 Rxd1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0037",
     "puzzle_id": "cl-matein2-0037",
     "puzzle_key": "cl-matein2-0037",
-    "title": "Boden's Queen Sacrifice",
+    "title": "Boden's Queen Sacrifice \u2014 Mate in 2",
     "fen": "2kr4/pp1n1p2/2p5/8/5B2/3B1Q2/PPP5/2KR4 w - - 0 1",
     "moves": "f3c6 b7c6 d3a6",
     "solution_line_uci": [
@@ -1115,15 +1109,15 @@
       "deflection"
     ],
     "mate_in": 2,
-    "hint_prompt": "White to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "Qxc6+ initiates a forced mate in 2 (Qxc6+ bxc6 Ba6#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 2.",
+    "explanation": "Qxc6+ forces checkmate in 2 (Qxc6+ bxc6 Ba6#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0038",
     "puzzle_id": "cl-matein2-0038",
     "puzzle_key": "cl-matein2-0038",
-    "title": "Boden's Queen Sacrifice",
+    "title": "Boden's Queen Sacrifice \u2014 Mate in 2",
     "fen": "2kr4/ppp5/3b1q2/5b2/8/2P5/PP1N1P2/2KR4 b - - 0 1",
     "moves": "f6c3 b2c3 d6a3",
     "solution_line_uci": [
@@ -1149,15 +1143,15 @@
       "deflection"
     ],
     "mate_in": 2,
-    "hint_prompt": "Black to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "Qxc3+ initiates a forced mate in 2 (Qxc3+ bxc3 Ba3#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 2.",
+    "explanation": "Qxc3+ forces checkmate in 2 (Qxc3+ bxc3 Ba3#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0039",
     "puzzle_id": "cl-matein2-0039",
     "puzzle_key": "cl-matein2-0039",
-    "title": "Dark-Square Cage Mate in 3",
+    "title": "Dark-Square Cage \u2014 Mate in 2",
     "fen": "6k1/5ppp/8/8/6b1/6Pq/5P2/6K1 b - - 0 1",
     "moves": "g4f3 g3g4 h3g2",
     "solution_line_uci": [
@@ -1181,15 +1175,15 @@
       "endgame"
     ],
     "mate_in": 2,
-    "hint_prompt": "Black to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "Bf3 initiates a forced mate in 2 (Bf3 g4 Qg2#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 2.",
+    "explanation": "Bf3 forces checkmate in 2 (Bf3 g4 Qg2#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0040",
     "puzzle_id": "cl-matein1-0040",
     "puzzle_key": "cl-matein1-0040",
-    "title": "Rook & Pawn Net Mate in 3",
+    "title": "Rook & Pawn Net \u2014 Mate in 1",
     "fen": "7k/5p1p/5P1K/8/8/8/8/4R3 w - - 0 1",
     "moves": "e1e8",
     "solution_line_uci": [
@@ -1211,14 +1205,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Re8# initiates a forced mate in 1 (Re8#), leaving the enemy king with no escape.",
+    "explanation": "Re8# forces checkmate in 1 (Re8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0041",
     "puzzle_id": "cl-matein1-0041",
     "puzzle_key": "cl-matein1-0041",
-    "title": "Rook & Pawn Net Mate in 3",
+    "title": "Rook & Pawn Net \u2014 Mate in 1",
     "fen": "4r3/8/8/8/8/5p1k/5P1P/7K b - - 0 1",
     "moves": "e8e1",
     "solution_line_uci": [
@@ -1240,14 +1234,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Re1# initiates a forced mate in 1 (Re1#), leaving the enemy king with no escape.",
+    "explanation": "Re1# forces checkmate in 1 (Re1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0042",
     "puzzle_id": "cl-matein1-0042",
     "puzzle_key": "cl-matein1-0042",
-    "title": "Knight Shield Mate in 3",
+    "title": "Knight Shield \u2014 Mate in 1",
     "fen": "4r2k/5p1p/5P2/6N1/8/8/5PPP/4R1K1 w - - 0 1",
     "moves": "e1e8",
     "solution_line_uci": [
@@ -1270,14 +1264,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Rxe8# initiates a forced mate in 1 (Rxe8#), leaving the enemy king with no escape.",
+    "explanation": "Rxe8# forces checkmate in 1 (Rxe8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0043",
     "puzzle_id": "cl-matein1-0043",
     "puzzle_key": "cl-matein1-0043",
-    "title": "Knight Shield Mate in 3",
+    "title": "Knight Shield \u2014 Mate in 1",
     "fen": "4r1k1/5ppp/8/8/6n1/5p2/5P1P/4R2K b - - 0 1",
     "moves": "e8e1",
     "solution_line_uci": [
@@ -1300,14 +1294,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Rxe1# initiates a forced mate in 1 (Rxe1#), leaving the enemy king with no escape.",
+    "explanation": "Rxe1# forces checkmate in 1 (Rxe1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0044",
     "puzzle_id": "cl-matein1-0044",
     "puzzle_key": "cl-matein1-0044",
-    "title": "Battery Pin Mate in 3",
+    "title": "Battery Pin \u2014 Mate in 1",
     "fen": "6k1/3r1ppp/8/8/8/1B5Q/5PPP/3RR1K1 w - - 0 1",
     "moves": "e1e8",
     "solution_line_uci": [
@@ -1328,14 +1322,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Re8# initiates a forced mate in 1 (Re8#), leaving the enemy king with no escape.",
+    "explanation": "Re8# forces checkmate in 1 (Re8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0045",
     "puzzle_id": "cl-matein1-0045",
     "puzzle_key": "cl-matein1-0045",
-    "title": "Battery Pin Mate in 3",
+    "title": "Battery Pin \u2014 Mate in 1",
     "fen": "3rr1k1/5ppp/1b5q/8/8/8/3R1PPP/6K1 b - - 0 1",
     "moves": "e8e1",
     "solution_line_uci": [
@@ -1356,14 +1350,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Re1# initiates a forced mate in 1 (Re1#), leaving the enemy king with no escape.",
+    "explanation": "Re1# forces checkmate in 1 (Re1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0046",
     "puzzle_id": "cl-matein1-0046",
     "puzzle_key": "cl-matein1-0046",
-    "title": "f7 Breakthrough Mate",
+    "title": "f7 Breakthrough \u2014 Mate in 1",
     "fen": "6k1/5ppp/8/4N3/8/1B5Q/5PPP/4R1K1 w - - 0 1",
     "moves": "h3c8",
     "solution_line_uci": [
@@ -1384,14 +1378,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Qc8# initiates a forced mate in 1 (Qc8#), leaving the enemy king with no escape.",
+    "explanation": "Qc8# forces checkmate in 1 (Qc8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0047",
     "puzzle_id": "cl-matein1-0047",
     "puzzle_key": "cl-matein1-0047",
-    "title": "f7 Breakthrough Mate",
+    "title": "f7 Breakthrough \u2014 Mate in 1",
     "fen": "4r1k1/5ppp/1b5q/8/4n3/8/5PPP/6K1 b - - 0 1",
     "moves": "h6c1",
     "solution_line_uci": [
@@ -1412,14 +1406,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Qc1# initiates a forced mate in 1 (Qc1#), leaving the enemy king with no escape.",
+    "explanation": "Qc1# forces checkmate in 1 (Qc1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein4-0048",
     "puzzle_id": "cl-matein4-0048",
     "puzzle_key": "cl-matein4-0048",
-    "title": "Sacrifice on f7/e7 Mate in 4",
+    "title": "Sacrifice on f7/e7",
     "fen": "2r2rk1/5ppp/8/3N4/8/1B5Q/5PPP/4R1K1 w - - 0 1",
     "moves": "d5e7 g8h8 e7c8",
     "solution_line_uci": [
@@ -1437,21 +1431,20 @@
     "side_to_move": "white",
     "rating": 1880,
     "difficulty_tier": "advanced",
-    "theme": "mate_in_4",
+    "theme": "fork",
     "themes": [
-      "mate_in_4",
       "fork"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 launch a forced Mate in 4 attack.",
-    "explanation": "The knight move Ne7+ wins decisively via the forcing sequence Ne7+ Kh8 Nxc8.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Ne7+ wins decisively via Ne7+ Kh8 Nxc8.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein4-0049",
     "puzzle_id": "cl-matein4-0049",
     "puzzle_key": "cl-matein4-0049",
-    "title": "Sacrifice on f7/e7 Mate in 4",
+    "title": "Sacrifice on f7/e7",
     "fen": "4r1k1/5ppp/1b5q/8/3n4/8/5PPP/2R2RK1 b - - 0 1",
     "moves": "d4e2 g1h1 e2c1",
     "solution_line_uci": [
@@ -1469,21 +1462,20 @@
     "side_to_move": "black",
     "rating": 1915,
     "difficulty_tier": "hard",
-    "theme": "mate_in_4",
+    "theme": "fork",
     "themes": [
-      "mate_in_4",
       "fork"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 launch a forced Mate in 4 attack.",
-    "explanation": "The knight move Ne2+ wins decisively via the forcing sequence Ne2+ Kh1 Nxc1.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Ne2+ wins decisively via Ne2+ Kh1 Nxc1.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0050",
     "puzzle_id": "cl-matein1-0050",
     "puzzle_key": "cl-matein1-0050",
-    "title": "Pin & Overloading Mate in 4",
+    "title": "Pin & Overloading \u2014 Mate in 1",
     "fen": "3r2k1/p4ppp/8/8/8/1B6/P4QPP/3RR1K1 w - - 0 1",
     "moves": "d1d8",
     "solution_line_uci": [
@@ -1505,14 +1497,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Rxd8# initiates a forced mate in 1 (Rxd8#), leaving the enemy king with no escape.",
+    "explanation": "Rxd8# forces checkmate in 1 (Rxd8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0051",
     "puzzle_id": "cl-matein1-0051",
     "puzzle_key": "cl-matein1-0051",
-    "title": "Pin & Overloading Mate in 4",
+    "title": "Pin & Overloading \u2014 Mate in 1",
     "fen": "3rr1k1/p4qpp/1b6/8/8/8/P4PPP/3R2K1 b - - 0 1",
     "moves": "d8d1",
     "solution_line_uci": [
@@ -1534,14 +1526,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Rxd1# initiates a forced mate in 1 (Rxd1#), leaving the enemy king with no escape.",
+    "explanation": "Rxd1# forces checkmate in 1 (Rxd1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein4-0052",
     "puzzle_id": "cl-matein4-0052",
     "puzzle_key": "cl-matein4-0052",
-    "title": "Bishop + Rook Siege Mate in 4",
+    "title": "Bishop + Rook Siege",
     "fen": "r4rk1/pb3ppp/1p6/8/8/2B5/PP3QPP/3RR1K1 w - - 0 1",
     "moves": "f2g3 g7g6 g3e5",
     "solution_line_uci": [
@@ -1559,21 +1551,20 @@
     "side_to_move": "white",
     "rating": 1850,
     "difficulty_tier": "advanced",
-    "theme": "mate_in_4",
+    "theme": "pin",
     "themes": [
-      "mate_in_4",
       "pin"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 launch a forced Mate in 4 attack.",
-    "explanation": "The queen move Qg3 wins decisively via the forcing sequence Qg3 g6 Qe5.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Qg3 wins decisively via Qg3 g6 Qe5.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0053",
     "puzzle_id": "cl-matein1-0053",
     "puzzle_key": "cl-matein1-0053",
-    "title": "Forcing Checks Mate in 4",
+    "title": "Forcing Checks \u2014 Mate in 1",
     "fen": "4r1k1/5p1p/6pP/8/3N4/7Q/5PPP/4R1K1 w - - 0 1",
     "moves": "e1e8",
     "solution_line_uci": [
@@ -1595,14 +1586,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Rxe8# initiates a forced mate in 1 (Rxe8#), leaving the enemy king with no escape.",
+    "explanation": "Rxe8# forces checkmate in 1 (Rxe8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0054",
     "puzzle_id": "cl-matein1-0054",
     "puzzle_key": "cl-matein1-0054",
-    "title": "Forcing Checks Mate in 4",
+    "title": "Forcing Checks \u2014 Mate in 1",
     "fen": "4r1k1/5ppp/7q/3n4/8/6Pp/5P1P/4R1K1 b - - 0 1",
     "moves": "e8e1",
     "solution_line_uci": [
@@ -1624,14 +1615,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Rxe1# initiates a forced mate in 1 (Rxe1#), leaving the enemy king with no escape.",
+    "explanation": "Rxe1# forces checkmate in 1 (Rxe1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0055",
     "puzzle_id": "cl-matein2-0055",
     "puzzle_key": "cl-matein2-0055",
-    "title": "Queen + Knight Hunt",
+    "title": "Queen + Knight Hunt \u2014 Mate in 2",
     "fen": "2r3k1/4Qppp/8/3N4/8/8/5PPP/3RR1K1 w - - 0 1",
     "moves": "e7e8 c8e8 e1e8",
     "solution_line_uci": [
@@ -1658,15 +1649,15 @@
       "deflection"
     ],
     "mate_in": 2,
-    "hint_prompt": "White to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "Qe8+ initiates a forced mate in 2 (Qe8+ Rxe8 Rxe8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 2.",
+    "explanation": "Qe8+ forces checkmate in 2 (Qe8+ Rxe8 Rxe8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0056",
     "puzzle_id": "cl-matein2-0056",
     "puzzle_key": "cl-matein2-0056",
-    "title": "Queen + Knight Hunt",
+    "title": "Queen + Knight Hunt \u2014 Mate in 2",
     "fen": "3rr1k1/5ppp/8/8/3n4/8/4qPPP/2R3K1 b - - 0 1",
     "moves": "e2e1 c1e1 e8e1",
     "solution_line_uci": [
@@ -1693,15 +1684,15 @@
       "deflection"
     ],
     "mate_in": 2,
-    "hint_prompt": "Black to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "Qe1+ initiates a forced mate in 2 (Qe1+ Rxe1 Rxe1#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 2.",
+    "explanation": "Qe1+ forces checkmate in 2 (Qe1+ Rxe1 Rxe1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein4-0057",
     "puzzle_id": "cl-matein4-0057",
     "puzzle_key": "cl-matein4-0057",
-    "title": "Black's Diagonal Siege",
+    "title": "Black's Diagonal Siege \u2014 Mate in 4",
     "fen": "3rr1k1/5ppp/8/8/8/1q4b1/5PPP/3R1RK1 b - - 0 1",
     "moves": "g3f2 g1h1 d8d1 h2h4 d1f1 h1h2 b3g3",
     "solution_line_uci": [
@@ -1734,15 +1725,15 @@
       "deflection"
     ],
     "mate_in": 4,
-    "hint_prompt": "Black to move \u2014 launch a forced Mate in 4 attack.",
-    "explanation": "Bxf2+ initiates a forced mate in 4 (Bxf2+ Kh1 Rxd1 h4 Rxf1+ Kh2 Qg3#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 4.",
+    "explanation": "Bxf2+ forces checkmate in 4 (Bxf2+ Kh1 Rxd1 h4 Rxf1+ Kh2 Qg3#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein4-0058",
     "puzzle_id": "cl-matein4-0058",
     "puzzle_key": "cl-matein4-0058",
-    "title": "Black's Diagonal Siege",
+    "title": "Black's Diagonal Siege \u2014 Mate in 4",
     "fen": "3r1rk1/5ppp/1Q4B1/8/8/8/5PPP/3RR1K1 w - - 0 1",
     "moves": "g6f7 f8f7 d1d8 f7f8 b6e6 g8h8 d8f8",
     "solution_line_uci": [
@@ -1776,15 +1767,15 @@
       "deflection"
     ],
     "mate_in": 4,
-    "hint_prompt": "White to move \u2014 launch a forced Mate in 4 attack.",
-    "explanation": "Bxf7+ initiates a forced mate in 4 (Bxf7+ Rxf7 Rxd8+ Rf8 Qe6+ Kh8 Rxf8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 4.",
+    "explanation": "Bxf7+ forces checkmate in 4 (Bxf7+ Rxf7 Rxd8+ Rf8 Qe6+ Kh8 Rxf8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0059",
     "puzzle_id": "cl-matein5plus-0059",
     "puzzle_key": "cl-matein5plus-0059",
-    "title": "Deep Back-Rank Clearance",
+    "title": "Deep Back-Rank Clearance \u2014 Mate in 6",
     "fen": "r3r1k1/5ppp/8/8/8/1B5Q/5PPP/3RR1K1 w - - 0 1",
     "moves": "e1e8 a8e8 h3d7 e8e1 d1e1 h7h6 d7f7 g8h7 b3c2 h7h8 f7e8",
     "solution_line_uci": [
@@ -1825,8 +1816,8 @@
       "back_rank"
     ],
     "mate_in": 6,
-    "hint_prompt": "White to move \u2014 calculate the deep forcing mating net (Mate in 6).",
-    "explanation": "Rxe8+ initiates a forced mate in 6 (Rxe8+ Rxe8 Qd7 Re1+ Rxe1 h6 Qxf7+ Kh7 Bc2+ Kh8 Qe8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 6.",
+    "explanation": "Rxe8+ forces checkmate in 6 (Rxe8+ Rxe8 Qd7 Re1+ Rxe1 h6 Qxf7+ Kh7 Bc2+ Kh8 Qe8#).",
     "source_type": "general_puzzle"
   },
   {
@@ -1851,20 +1842,20 @@
     "side_to_move": "black",
     "rating": 2135,
     "difficulty_tier": "hard",
-    "theme": "mate_in_5_plus",
+    "theme": "tactical",
     "themes": [
-      "mate_in_5_plus"
+      "tactical"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 calculate the deep forcing mating net (Mate in None).",
-    "explanation": "The queen move Qf6 wins decisively via the forcing sequence Qf6 Rf1 Rd2.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Qf6 wins decisively via Qf6 Rf1 Rd2.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0061",
     "puzzle_id": "cl-matein5plus-0061",
     "puzzle_key": "cl-matein5plus-0061",
-    "title": "Master Mate in 5+",
+    "title": "Master+ \u2014 Mate in 7",
     "fen": "3r1rk1/pp3ppp/8/8/8/1B5Q/PP3PPP/3RR1K1 w - - 0 1",
     "moves": "b3f7 g8h8 d1d8 f8d8 f7g6 h7h6 h3f5 b7b6 f5f7 b6b5 e1e8 d8e8 f7e8",
     "solution_line_uci": [
@@ -1910,15 +1901,15 @@
       "deflection"
     ],
     "mate_in": 7,
-    "hint_prompt": "White to move \u2014 calculate the deep forcing mating net (Mate in 7).",
-    "explanation": "Bxf7+ initiates a forced mate in 7 (Bxf7+ Kh8 Rxd8 Rxd8 Bg6 h6 Qf5 b6 Qf7 b5 Re8+ Rxe8 Qxe8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 7.",
+    "explanation": "Bxf7+ forces checkmate in 7 (Bxf7+ Kh8 Rxd8 Rxd8 Bg6 h6 Qf5 b6 Qf7 b5 Re8+ Rxe8 Qxe8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0062",
     "puzzle_id": "cl-matein5plus-0062",
     "puzzle_key": "cl-matein5plus-0062",
-    "title": "Master Mate in 5+",
+    "title": "Master+ \u2014 Mate in 7",
     "fen": "3rr1k1/pp3ppp/1b5q/8/8/8/PP3PPP/3R1RK1 b - - 0 1",
     "moves": "b6f2 g1h1 d8d1 f1d1 f2g3 h2h3 h6e6 d1g1 e6e1 h3h4 e1g1 h1g1 e8e1",
     "solution_line_uci": [
@@ -1964,15 +1955,15 @@
       "deflection"
     ],
     "mate_in": 7,
-    "hint_prompt": "Black to move \u2014 calculate the deep forcing mating net (Mate in 7).",
-    "explanation": "Bxf2+ initiates a forced mate in 7 (Bxf2+ Kh1 Rxd1 Rxd1 Bg3 h3 Qe6 Rg1 Qe1 h4 Qxg1+ Kxg1 Re1#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 7.",
+    "explanation": "Bxf2+ forces checkmate in 7 (Bxf2+ Kh1 Rxd1 Rxd1 Bg3 h3 Qe6 Rg1 Qe1 h4 Qxg1+ Kxg1 Re1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0063",
     "puzzle_id": "cl-matein5plus-0063",
     "puzzle_key": "cl-matein5plus-0063",
-    "title": "Exchange & Back-Rank Mate",
+    "title": "Exchange & Back-Rank \u2014 Mate in 6",
     "fen": "2r1r1k1/5ppp/8/8/8/1B5Q/5PPP/3RR1K1 w - - 0 1",
     "moves": "e1e8 c8e8 h3d7 e8e1 d1e1 h7h6 d7f7 g8h7 b3c2 h7h8 f7e8",
     "solution_line_uci": [
@@ -2013,15 +2004,15 @@
       "back_rank"
     ],
     "mate_in": 6,
-    "hint_prompt": "White to move \u2014 calculate the deep forcing mating net (Mate in 6).",
-    "explanation": "Rxe8+ initiates a forced mate in 6 (Rxe8+ Rxe8 Qd7 Re1+ Rxe1 h6 Qxf7+ Kh7 Bc2+ Kh8 Qe8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 6.",
+    "explanation": "Rxe8+ forces checkmate in 6 (Rxe8+ Rxe8 Qd7 Re1+ Rxe1 h6 Qxf7+ Kh7 Bc2+ Kh8 Qe8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0064",
     "puzzle_id": "cl-matein5plus-0064",
     "puzzle_key": "cl-matein5plus-0064",
-    "title": "Exchange & Back-Rank Mate",
+    "title": "Exchange & Back-Rank \u2014 Mate in 10",
     "fen": "3rr1k1/5ppp/1b5q/8/8/8/5PPP/2R1R1K1 b - - 0 1",
     "moves": "e8e1 c1e1 h6f4 g1h1 f4f2 e1a1 d8e8 h2h3 g8f8 a1b1 e8e1 b1e1 f2e1 h1h2 b6c7 g2g3 e1g3 h2h1 g3h2",
     "solution_line_uci": [
@@ -2077,15 +2068,15 @@
       "fork"
     ],
     "mate_in": 10,
-    "hint_prompt": "Black to move \u2014 calculate the deep forcing mating net (Mate in 10).",
-    "explanation": "Rxe1+ initiates a forced mate in 10 (Rxe1+ Rxe1 Qf4 Kh1 Qxf2 Ra1 Re8 h3 Kf8 Rb1 Re1+ Rxe1 Qxe1+ Kh2 Bc7+ g3 Qxg3+ Kh1 Qh2#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 10.",
+    "explanation": "Rxe1+ forces checkmate in 10 (Rxe1+ Rxe1 Qf4 Kh1 Qxf2 Ra1 Re8 h3 Kf8 Rb1 Re1+ Rxe1 Qxe1+ Kh2 Bc7+ g3 Qxg3+ Kh1 Qh2#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0065",
     "puzzle_id": "cl-matein5plus-0065",
     "puzzle_key": "cl-matein5plus-0065",
-    "title": "Rook Lift Mating Net",
+    "title": "Rook Lift Mating Net \u2014 Mate in 6",
     "fen": "4rrk1/5ppp/8/8/8/1B5Q/5PPP/3RR1K1 w - - 0 1",
     "moves": "e1e8 f8e8 h3d7 e8e1 d1e1 h7h6 d7f7 g8h7 b3c2 h7h8 f7e8",
     "solution_line_uci": [
@@ -2126,15 +2117,15 @@
       "back_rank"
     ],
     "mate_in": 6,
-    "hint_prompt": "White to move \u2014 calculate the deep forcing mating net (Mate in 6).",
-    "explanation": "Rxe8 initiates a forced mate in 6 (Rxe8 Rxe8 Qd7 Re1+ Rxe1 h6 Qxf7+ Kh7 Bc2+ Kh8 Qe8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 6.",
+    "explanation": "Rxe8 forces checkmate in 6 (Rxe8 Rxe8 Qd7 Re1+ Rxe1 h6 Qxf7+ Kh7 Bc2+ Kh8 Qe8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0066",
     "puzzle_id": "cl-matein5plus-0066",
     "puzzle_key": "cl-matein5plus-0066",
-    "title": "Rook Lift Mating Net",
+    "title": "Rook Lift Mating Net \u2014 Mate in 6",
     "fen": "3rr1k1/5ppp/1b5q/8/8/8/5PPP/4RRK1 b - - 0 1",
     "moves": "e8e1 f1e1 h6d2 e1e8 d8e8 h2h3 d2f2 g1h2 b6c7 h2h1 e8e1",
     "solution_line_uci": [
@@ -2175,8 +2166,8 @@
       "back_rank"
     ],
     "mate_in": 6,
-    "hint_prompt": "Black to move \u2014 calculate the deep forcing mating net (Mate in 6).",
-    "explanation": "Rxe1 initiates a forced mate in 6 (Rxe1 Rxe1 Qd2 Re8+ Rxe8 h3 Qxf2+ Kh2 Bc7+ Kh1 Re1#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 6.",
+    "explanation": "Rxe1 forces checkmate in 6 (Rxe1 Rxe1 Qd2 Re8+ Rxe8 h3 Qxf2+ Kh2 Bc7+ Kh1 Re1#).",
     "source_type": "general_puzzle"
   },
   {
@@ -2201,14 +2192,13 @@
     "side_to_move": "white",
     "rating": 2040,
     "difficulty_tier": "hard",
-    "theme": "mate_in_4",
+    "theme": "hanging_piece",
     "themes": [
-      "mate_in_4",
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 launch a forced Mate in 4 attack.",
-    "explanation": "The rook move Rxe7 wins decisively via the forcing sequence Rxe7 Kh8 Rxf7.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Rxe7 wins decisively via Rxe7 Kh8 Rxf7.",
     "source_type": "general_puzzle"
   },
   {
@@ -2233,21 +2223,20 @@
     "side_to_move": "black",
     "rating": 2075,
     "difficulty_tier": "hard",
-    "theme": "mate_in_4",
+    "theme": "hanging_piece",
     "themes": [
-      "mate_in_4",
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 launch a forced Mate in 4 attack.",
-    "explanation": "The rook move Rxe2 wins decisively via the forcing sequence Rxe2 Rb1 Qf6.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Rxe2 wins decisively via Rxe2 Rb1 Qf6.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0069",
     "puzzle_id": "cl-matein5plus-0069",
     "puzzle_key": "cl-matein5plus-0069",
-    "title": "Deep Siege Mate in 5+",
+    "title": "Deep Siege+ \u2014 Mate in 6",
     "fen": "1r2r1k1/5ppp/8/8/8/1B5Q/5PPP/3RR1K1 w - - 0 1",
     "moves": "e1e8 b8e8 h3d7 e8e1 d1e1 h7h6 d7f7 g8h7 b3c2 h7h8 f7e8",
     "solution_line_uci": [
@@ -2288,15 +2277,15 @@
       "back_rank"
     ],
     "mate_in": 6,
-    "hint_prompt": "White to move \u2014 calculate the deep forcing mating net (Mate in 6).",
-    "explanation": "Rxe8+ initiates a forced mate in 6 (Rxe8+ Rxe8 Qd7 Re1+ Rxe1 h6 Qxf7+ Kh7 Bc2+ Kh8 Qe8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 6.",
+    "explanation": "Rxe8+ forces checkmate in 6 (Rxe8+ Rxe8 Qd7 Re1+ Rxe1 h6 Qxf7+ Kh7 Bc2+ Kh8 Qe8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0070",
     "puzzle_id": "cl-matein5plus-0070",
     "puzzle_key": "cl-matein5plus-0070",
-    "title": "Deep Siege Mate in 5+",
+    "title": "Deep Siege+ \u2014 Mate in 6",
     "fen": "3rr1k1/5ppp/1b5q/8/8/8/5PPP/1R2R1K1 b - - 0 1",
     "moves": "e8e1 b1e1 h6d2 e1e8 d8e8 h2h3 d2f2 g1h2 b6c7 h2h1 e8e1",
     "solution_line_uci": [
@@ -2337,15 +2326,15 @@
       "back_rank"
     ],
     "mate_in": 6,
-    "hint_prompt": "Black to move \u2014 calculate the deep forcing mating net (Mate in 6).",
-    "explanation": "Rxe1+ initiates a forced mate in 6 (Rxe1+ Rxe1 Qd2 Re8+ Rxe8 h3 Qxf2+ Kh2 Bc7+ Kh1 Re1#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 6.",
+    "explanation": "Rxe1+ forces checkmate in 6 (Rxe1+ Rxe1 Qd2 Re8+ Rxe8 h3 Qxf2+ Kh2 Bc7+ Kh1 Re1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0071",
     "puzzle_id": "cl-matein5plus-0071",
     "puzzle_key": "cl-matein5plus-0071",
-    "title": "Pawn Fork on Queen & Rook",
+    "title": "Pawn Fork on Queen & Rook \u2014 Mate in 6",
     "fen": "4k3/2q1r3/5ppp/3P4/8/8/2Q1RPPP/4K3 w - - 0 1",
     "moves": "c2c7 e7e5 e2e5 f6e5 d5d6 e8f8 d6d7 f8f7 d7d8q f7e6 c7d7",
     "solution_line_uci": [
@@ -2384,15 +2373,15 @@
       "mate_in_5_plus"
     ],
     "mate_in": 6,
-    "hint_prompt": "White to move \u2014 calculate the deep forcing mating net (Mate in 6).",
-    "explanation": "Qxc7 initiates a forced mate in 6 (Qxc7 Re5 Rxe5+ fxe5 d6 Kf8 d7 Kf7 d8=Q+ Ke6 Qcd7#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 6.",
+    "explanation": "Qxc7 forces checkmate in 6 (Qxc7 Re5 Rxe5+ fxe5 d6 Kf8 d7 Kf7 d8=Q+ Ke6 Qcd7#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0072",
     "puzzle_id": "cl-matein5plus-0072",
     "puzzle_key": "cl-matein5plus-0072",
-    "title": "Pawn Fork on Queen & Rook",
+    "title": "Pawn Fork on Queen & Rook \u2014 Mate in 6",
     "fen": "4k3/2q1rppp/8/8/3p4/5PPP/2Q1R3/4K3 b - - 0 1",
     "moves": "c7c2 e2e4 e7e4 f3e4 d4d3 e1f1 c2e2 f1g1 d3d2 e4e5 d2d1q",
     "solution_line_uci": [
@@ -2432,8 +2421,8 @@
       "back_rank"
     ],
     "mate_in": 6,
-    "hint_prompt": "Black to move \u2014 calculate the deep forcing mating net (Mate in 6).",
-    "explanation": "Qxc2 initiates a forced mate in 6 (Qxc2 Re4 Rxe4+ fxe4 d3 Kf1 Qe2+ Kg1 d2 e5 d1=Q#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 6.",
+    "explanation": "Qxc2 forces checkmate in 6 (Qxc2 Re4 Rxe4+ fxe4 d3 Kf1 Qe2+ Kg1 d2 e5 d1=Q#).",
     "source_type": "general_puzzle"
   },
   {
@@ -2465,8 +2454,8 @@
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 look for a double attack hitting two valuable targets at once.",
-    "explanation": "The rook move Rxc8+ wins decisively via the forcing sequence Rxc8+ Ke7 Nxf7.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Rxc8+ wins decisively via Rxc8+ Ke7 Nxf7.",
     "source_type": "general_puzzle"
   },
   {
@@ -2498,8 +2487,8 @@
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 look for a double attack hitting two valuable targets at once.",
-    "explanation": "The rook move Rxc1+ wins decisively via the forcing sequence Rxc1+ Ke2 Rc8.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Rxc1+ wins decisively via Rxc1+ Ke2 Rc8.",
     "source_type": "general_puzzle"
   },
   {
@@ -2531,8 +2520,8 @@
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 look for a double attack hitting two valuable targets at once.",
-    "explanation": "The rook move Rxb7 wins decisively via the forcing sequence Rxb7 f5 Ra7.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Rxb7 wins decisively via Rxb7 f5 Ra7.",
     "source_type": "general_puzzle"
   },
   {
@@ -2564,8 +2553,8 @@
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 look for a double attack hitting two valuable targets at once.",
-    "explanation": "The rook move Rxb2 wins decisively via the forcing sequence Rxb2 g3 Rb8.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Rxb2 wins decisively via Rxb2 g3 Rb8.",
     "source_type": "general_puzzle"
   },
   {
@@ -2592,12 +2581,12 @@
     "difficulty_tier": "easy",
     "theme": "pin",
     "themes": [
-      "endgame",
-      "pin"
+      "pin",
+      "endgame"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 exploit an alignment to immobilize a key defender.",
-    "explanation": "The bishop move Bc4 wins decisively via the forcing sequence Bc4 Ke7 Bxd5.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Bc4 wins decisively via Bc4 Ke7 Bxd5.",
     "source_type": "general_puzzle"
   },
   {
@@ -2624,12 +2613,12 @@
     "difficulty_tier": "easy",
     "theme": "pin",
     "themes": [
-      "endgame",
-      "pin"
+      "pin",
+      "endgame"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 exploit an alignment to immobilize a key defender.",
-    "explanation": "The bishop move Bc5 wins decisively via the forcing sequence Bc5 Ke2 Bxd4.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Bc5 wins decisively via Bc5 Ke2 Bxd4.",
     "source_type": "general_puzzle"
   },
   {
@@ -2656,12 +2645,12 @@
     "difficulty_tier": "easy",
     "theme": "pin",
     "themes": [
-      "endgame",
-      "pin"
+      "pin",
+      "endgame"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 exploit an alignment to immobilize a key defender.",
-    "explanation": "The bishop move Bb5 wins decisively via the forcing sequence Bb5 Kf8 Rxd7.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Bb5 wins decisively via Bb5 Kf8 Rxd7.",
     "source_type": "general_puzzle"
   },
   {
@@ -2688,12 +2677,12 @@
     "difficulty_tier": "easy",
     "theme": "pin",
     "themes": [
-      "endgame",
-      "pin"
+      "pin",
+      "endgame"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 exploit an alignment to immobilize a key defender.",
-    "explanation": "The bishop move Bb4 wins decisively via the forcing sequence Bb4 Ke2 Bxd2.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Bb4 wins decisively via Bb4 Ke2 Bxd2.",
     "source_type": "general_puzzle"
   },
   {
@@ -2724,8 +2713,8 @@
       "endgame"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 attack a high-value piece to win the target behind it.",
-    "explanation": "The rook move Ra6+ wins decisively via the forcing sequence Ra6+ Ke5 Rxh6.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Ra6+ wins decisively via Ra6+ Ke5 Rxh6.",
     "source_type": "general_puzzle"
   },
   {
@@ -2756,8 +2745,8 @@
       "endgame"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 attack a high-value piece to win the target behind it.",
-    "explanation": "The rook move Ra3+ wins decisively via the forcing sequence Ra3+ Kf4 Rxh3.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Ra3+ wins decisively via Ra3+ Kf4 Rxh3.",
     "source_type": "general_puzzle"
   },
   {
@@ -2789,8 +2778,8 @@
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 attack a high-value piece to win the target behind it.",
-    "explanation": "The rook move Rxe5+ wins decisively via the forcing sequence Rxe5+ Kd7 Kf2.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Rxe5+ wins decisively via Rxe5+ Kd7 Kf2.",
     "source_type": "general_puzzle"
   },
   {
@@ -2822,8 +2811,8 @@
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 attack a high-value piece to win the target behind it.",
-    "explanation": "The rook move Rxe4+ wins decisively via the forcing sequence Rxe4+ Kd2 Kf7.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Rxe4+ wins decisively via Rxe4+ Kd2 Kf7.",
     "source_type": "general_puzzle"
   },
   {
@@ -2855,8 +2844,8 @@
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 attack a high-value piece to win the target behind it.",
-    "explanation": "The bishop move Bxe5+ wins decisively via the forcing sequence Bxe5+ Kc8 Kf2.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Bxe5+ wins decisively via Bxe5+ Kc8 Kf2.",
     "source_type": "general_puzzle"
   },
   {
@@ -2888,8 +2877,8 @@
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 attack a high-value piece to win the target behind it.",
-    "explanation": "The bishop move Bxe4+ wins decisively via the forcing sequence Bxe4+ Kc1 Kg7.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Bxe4+ wins decisively via Bxe4+ Kc1 Kg7.",
     "source_type": "general_puzzle"
   },
   {
@@ -2916,12 +2905,12 @@
     "difficulty_tier": "rookie",
     "theme": "discovered_attack",
     "themes": [
-      "hanging_piece",
-      "discovered_attack"
+      "discovered_attack",
+      "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 move a piece to unleash a hidden attack behind it.",
-    "explanation": "The knight move Nxc4+ wins decisively via the forcing sequence Nxc4+ Kf7 Kf2.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Nxc4+ wins decisively via Nxc4+ Kf7 Kf2.",
     "source_type": "general_puzzle"
   },
   {
@@ -2948,19 +2937,19 @@
     "difficulty_tier": "rookie",
     "theme": "discovered_attack",
     "themes": [
-      "hanging_piece",
-      "discovered_attack"
+      "discovered_attack",
+      "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 move a piece to unleash a hidden attack behind it.",
-    "explanation": "The knight move Nxc5+ wins decisively via the forcing sequence Nxc5+ Kf1 Kf7.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Nxc5+ wins decisively via Nxc5+ Kf1 Kf7.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0089",
     "puzzle_id": "cl-matein5plus-0089",
     "puzzle_key": "cl-matein5plus-0089",
-    "title": "Back-Rank Deflection",
+    "title": "Back-Rank Deflection \u2014 Mate in 7",
     "fen": "3r2k1/5ppp/8/8/8/1B6/1Q3PPP/4R1K1 w - - 0 1",
     "moves": "b2e5 d8f8 e5f5 h7h6 b3f7 g8h8 f7g6 f8d8 f5f7 h6h5 e1e8 d8e8 f7e8",
     "solution_line_uci": [
@@ -3004,8 +2993,8 @@
       "back_rank"
     ],
     "mate_in": 7,
-    "hint_prompt": "White to move \u2014 calculate the deep forcing mating net (Mate in 7).",
-    "explanation": "Qe5 initiates a forced mate in 7 (Qe5 Rf8 Qf5 h6 Bxf7+ Kh8 Bg6 Rd8 Qf7 h5 Re8+ Rxe8 Qxe8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 7.",
+    "explanation": "Qe5 forces checkmate in 7 (Qe5 Rf8 Qf5 h6 Bxf7+ Kh8 Bg6 Rd8 Qf7 h5 Re8+ Rxe8 Qxe8#).",
     "source_type": "general_puzzle"
   },
   {
@@ -3032,12 +3021,12 @@
     "difficulty_tier": "intermediate",
     "theme": "deflection",
     "themes": [
-      "sacrifice",
-      "deflection"
+      "deflection",
+      "sacrifice"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 lure an overloaded defender away from its duty.",
-    "explanation": "The bishop move Bxf2+ wins decisively via the forcing sequence Bxf2+ Kh1 Qe4.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Bxf2+ wins decisively via Bxf2+ Kh1 Qe4.",
     "source_type": "general_puzzle"
   },
   {
@@ -3068,8 +3057,8 @@
       "pin"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 consider a bold sacrifice to break open the position.",
-    "explanation": "The bishop move Bxd8 wins decisively via the forcing sequence Bxd8 Nb6 Bh4.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Bxd8 wins decisively via Bxd8 Nb6 Bh4.",
     "source_type": "general_puzzle"
   },
   {
@@ -3100,15 +3089,15 @@
       "pin"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 consider a bold sacrifice to break open the position.",
-    "explanation": "The bishop move Bxd1 wins decisively via the forcing sequence Bxd1 Nb3 Be2.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Bxd1 wins decisively via Bxd1 Nb3 Be2.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0093",
     "puzzle_id": "cl-matein2-0093",
     "puzzle_key": "cl-matein2-0093",
-    "title": "Pin & Deflection",
+    "title": "Pin & Deflection \u2014 Mate in 2",
     "fen": "5rk1/1p3ppp/p7/8/8/1B6/P4QPP/4R1K1 w - - 0 1",
     "moves": "f2f7 f8f7 e1e8",
     "solution_line_uci": [
@@ -3135,15 +3124,15 @@
       "deflection"
     ],
     "mate_in": 2,
-    "hint_prompt": "White to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "Qxf7+ initiates a forced mate in 2 (Qxf7+ Rxf7 Re8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 2.",
+    "explanation": "Qxf7+ forces checkmate in 2 (Qxf7+ Rxf7 Re8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0094",
     "puzzle_id": "cl-matein2-0094",
     "puzzle_key": "cl-matein2-0094",
-    "title": "Pin & Deflection",
+    "title": "Pin & Deflection \u2014 Mate in 2",
     "fen": "4r1k1/p4qpp/1b6/8/8/P7/1P3PPP/5RK1 b - - 0 1",
     "moves": "f7f2 f1f2 e8e1",
     "solution_line_uci": [
@@ -3170,8 +3159,8 @@
       "deflection"
     ],
     "mate_in": 2,
-    "hint_prompt": "Black to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "Qxf2+ initiates a forced mate in 2 (Qxf2+ Rxf2 Re1#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 2.",
+    "explanation": "Qxf2+ forces checkmate in 2 (Qxf2+ Rxf2 Re1#).",
     "source_type": "general_puzzle"
   },
   {
@@ -3202,8 +3191,8 @@
       "endgame"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 use pawn promotion threats to decide the game.",
-    "explanation": "The king move Ke2 wins decisively via the forcing sequence Ke2 Kd6 b8=Q+.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Ke2 wins decisively via Ke2 Kd6 b8=Q+.",
     "source_type": "general_puzzle"
   },
   {
@@ -3230,12 +3219,12 @@
     "difficulty_tier": "beginner",
     "theme": "promotion",
     "themes": [
-      "endgame",
-      "promotion"
+      "promotion",
+      "endgame"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 use pawn promotion threats to decide the game.",
-    "explanation": "The pawn move a8=Q wins decisively via the forcing sequence a8=Q Kc4 Qe4+.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "a8=Q wins decisively via a8=Q Kc4 Qe4+.",
     "source_type": "general_puzzle"
   },
   {
@@ -3262,12 +3251,12 @@
     "difficulty_tier": "beginner",
     "theme": "promotion",
     "themes": [
-      "endgame",
-      "promotion"
+      "promotion",
+      "endgame"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 use pawn promotion threats to decide the game.",
-    "explanation": "The pawn move a1=Q wins decisively via the forcing sequence a1=Q Kc5 Kc8.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "a1=Q wins decisively via a1=Q Kc5 Kc8.",
     "source_type": "general_puzzle"
   },
   {
@@ -3298,15 +3287,15 @@
       "endgame"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 use pawn promotion threats to decide the game.",
-    "explanation": "The king move Kd1 wins decisively via the forcing sequence Kd1 Kf2 Kd2.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Kd1 wins decisively via Kd1 Kf2 Kd2.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0099",
     "puzzle_id": "cl-matein5plus-0099",
     "puzzle_key": "cl-matein5plus-0099",
-    "title": "Clearance for Promotion",
+    "title": "Clearance for Promotion \u2014 Mate in 7",
     "fen": "8/3P4/8/8/8/3k4/8/3K3R w - - 0 1",
     "moves": "h1h5 d3e3 d7d8q e3f3 h5h4 f3f2 d1d2 f2g3 d2e1 g3f3 d8f6 f3g3 f6f2",
     "solution_line_uci": [
@@ -3350,15 +3339,15 @@
       "endgame"
     ],
     "mate_in": 7,
-    "hint_prompt": "White to move \u2014 calculate the deep forcing mating net (Mate in 7).",
-    "explanation": "Rh5 initiates a forced mate in 7 (Rh5 Ke3 d8=Q Kf3 Rh4 Kf2 Kd2 Kg3 Ke1 Kf3 Qf6+ Kg3 Qf2#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 7.",
+    "explanation": "Rh5 forces checkmate in 7 (Rh5 Ke3 d8=Q Kf3 Rh4 Kf2 Kd2 Kg3 Ke1 Kf3 Qf6+ Kg3 Qf2#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0100",
     "puzzle_id": "cl-matein5plus-0100",
     "puzzle_key": "cl-matein5plus-0100",
-    "title": "Clearance for Promotion",
+    "title": "Clearance for Promotion \u2014 Mate in 7",
     "fen": "3k3r/8/3K4/8/8/8/3p4/8 b - - 0 1",
     "moves": "h8h4 d6e6 d2d1q e6f6 d8d7 f6f7 d1a1 f7f8 a1e5 f8f7 e5g5 f7f8 h4f4",
     "solution_line_uci": [
@@ -3402,15 +3391,15 @@
       "endgame"
     ],
     "mate_in": 7,
-    "hint_prompt": "Black to move \u2014 calculate the deep forcing mating net (Mate in 7).",
-    "explanation": "Rh4 initiates a forced mate in 7 (Rh4 Ke6 d1=Q Kf6 Kd7 Kf7 Qa1 Kf8 Qe5 Kf7 Qg5 Kf8 Rf4#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 7.",
+    "explanation": "Rh4 forces checkmate in 7 (Rh4 Ke6 d1=Q Kf6 Kd7 Kf7 Qa1 Kf8 Qe5 Kf7 Qg5 Kf8 Rf4#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0101",
     "puzzle_id": "cl-matein1-0101",
     "puzzle_key": "cl-matein1-0101",
-    "title": "Queen Sacrifice Back Rank",
+    "title": "Queen Sacrifice Back Rank \u2014 Mate in 1",
     "fen": "4r1k1/5ppp/8/8/8/2B5/2Q2PPP/4R1K1 w - - 0 1",
     "moves": "e1e8",
     "solution_line_uci": [
@@ -3432,14 +3421,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Rxe8# initiates a forced mate in 1 (Rxe8#), leaving the enemy king with no escape.",
+    "explanation": "Rxe8# forces checkmate in 1 (Rxe8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0102",
     "puzzle_id": "cl-matein1-0102",
     "puzzle_key": "cl-matein1-0102",
-    "title": "Queen Sacrifice Back Rank",
+    "title": "Queen Sacrifice Back Rank \u2014 Mate in 1",
     "fen": "4r1k1/2q2ppp/2b5/8/8/8/5PPP/4R1K1 b - - 0 1",
     "moves": "e8e1",
     "solution_line_uci": [
@@ -3461,14 +3450,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Rxe1# initiates a forced mate in 1 (Rxe1#), leaving the enemy king with no escape.",
+    "explanation": "Rxe1# forces checkmate in 1 (Rxe1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0103",
     "puzzle_id": "cl-matein1-0103",
     "puzzle_key": "cl-matein1-0103",
-    "title": "Queen Deflection on d8",
+    "title": "Queen Deflection on d8 \u2014 Mate in 1",
     "fen": "3r2k1/5ppp/8/8/3Q4/8/5PPP/3R2K1 w - - 0 1",
     "moves": "d4d8",
     "solution_line_uci": [
@@ -3490,14 +3479,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "White to move \u2014 find the immediate checkmate!",
-    "explanation": "Qxd8# initiates a forced mate in 1 (Qxd8#), leaving the enemy king with no escape.",
+    "explanation": "Qxd8# forces checkmate in 1 (Qxd8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein1-0104",
     "puzzle_id": "cl-matein1-0104",
     "puzzle_key": "cl-matein1-0104",
-    "title": "Queen Deflection on d8",
+    "title": "Queen Deflection on d8 \u2014 Mate in 1",
     "fen": "3r2k1/5ppp/8/3q4/8/8/5PPP/3R2K1 b - - 0 1",
     "moves": "d5d1",
     "solution_line_uci": [
@@ -3519,14 +3508,14 @@
     ],
     "mate_in": 1,
     "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
-    "explanation": "Qxd1# initiates a forced mate in 1 (Qxd1#), leaving the enemy king with no escape.",
+    "explanation": "Qxd1# forces checkmate in 1 (Qxd1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein3-0105",
     "puzzle_id": "cl-matein3-0105",
     "puzzle_key": "cl-matein3-0105",
-    "title": "Queen & Rook Invasion Mate in 3",
+    "title": "Queen & Rook Invasion \u2014 Mate in 3",
     "fen": "2r3k1/4qppp/8/8/8/1B5Q/5PPP/3RR1K1 w - - 0 1",
     "moves": "h3c8 e7f8 c8f8 g8f8 d1d8",
     "solution_line_uci": [
@@ -3555,15 +3544,15 @@
       "back_rank"
     ],
     "mate_in": 3,
-    "hint_prompt": "White to move \u2014 calculate a 3-move forcing mating sequence.",
-    "explanation": "Qxc8+ initiates a forced mate in 3 (Qxc8+ Qf8 Qxf8+ Kxf8 Rd8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 3.",
+    "explanation": "Qxc8+ forces checkmate in 3 (Qxc8+ Qf8 Qxf8+ Kxf8 Rd8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein3-0106",
     "puzzle_id": "cl-matein3-0106",
     "puzzle_key": "cl-matein3-0106",
-    "title": "Queen & Rook Invasion Mate in 3",
+    "title": "Queen & Rook Invasion \u2014 Mate in 3",
     "fen": "3rr1k1/5ppp/1b5q/8/8/8/4QPPP/2R3K1 b - - 0 1",
     "moves": "h6c1 e2f1 c1f1 g1f1 d8d1",
     "solution_line_uci": [
@@ -3592,15 +3581,15 @@
       "back_rank"
     ],
     "mate_in": 3,
-    "hint_prompt": "Black to move \u2014 calculate a 3-move forcing mating sequence.",
-    "explanation": "Qxc1+ initiates a forced mate in 3 (Qxc1+ Qf1 Qxf1+ Kxf1 Rd1#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 3.",
+    "explanation": "Qxc1+ forces checkmate in 3 (Qxc1+ Qf1 Qxf1+ Kxf1 Rd1#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein3-0107",
     "puzzle_id": "cl-matein3-0107",
     "puzzle_key": "cl-matein3-0107",
-    "title": "Diagonal & File Mate in 3",
+    "title": "Diagonal & File",
     "fen": "1r4k1/4qppp/8/8/8/1B5Q/5PPP/3RR1K1 w - - 0 1",
     "moves": "e1e7 g8h8 h3f3",
     "solution_line_uci": [
@@ -3618,21 +3607,20 @@
     "side_to_move": "white",
     "rating": 1480,
     "difficulty_tier": "intermediate",
-    "theme": "mate_in_3",
+    "theme": "hanging_piece",
     "themes": [
-      "mate_in_3",
       "hanging_piece"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 calculate a 3-move forcing mating sequence.",
-    "explanation": "The rook move Rxe7 wins decisively via the forcing sequence Rxe7 Kh8 Qf3.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Rxe7 wins decisively via Rxe7 Kh8 Qf3.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0108",
     "puzzle_id": "cl-matein5plus-0108",
     "puzzle_key": "cl-matein5plus-0108",
-    "title": "Diagonal & File Mate in 3",
+    "title": "Diagonal & File \u2014 Mate in 7",
     "fen": "3rr1k1/5ppp/1b5q/8/8/8/4QPPP/1R4K1 b - - 0 1",
     "moves": "e8e2 g1h1 h6h4 g2g3 h4e4 h1g1 e4f3 b1f1 b6f2 f1f2 f3f2 g1h1 f2h2",
     "solution_line_uci": [
@@ -3676,15 +3664,15 @@
       "hanging_piece"
     ],
     "mate_in": 7,
-    "hint_prompt": "Black to move \u2014 calculate the deep forcing mating net (Mate in 7).",
-    "explanation": "Rxe2 initiates a forced mate in 7 (Rxe2 Kh1 Qh4 g3 Qe4+ Kg1 Qf3 Rf1 Bxf2+ Rxf2 Qxf2+ Kh1 Qxh2#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 7.",
+    "explanation": "Rxe2 forces checkmate in 7 (Rxe2 Kh1 Qh4 g3 Qe4+ Kg1 Qf3 Rf1 Bxf2+ Rxf2 Qxf2+ Kh1 Qxh2#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0109",
     "puzzle_id": "cl-matein5plus-0109",
     "puzzle_key": "cl-matein5plus-0109",
-    "title": "Back-Rank Pressure Mate in 3",
+    "title": "Back-Rank Pressure \u2014 Mate in 6",
     "fen": "r5k1/4qppp/8/8/8/1B5Q/5PPP/3RR1K1 w - - 0 1",
     "moves": "e1e7 g8h8 h3f3 a8f8 e7f7 f8g8 f7f8 h7h6 b3g8 h6h5 f3h5",
     "solution_line_uci": [
@@ -3724,15 +3712,15 @@
       "hanging_piece"
     ],
     "mate_in": 6,
-    "hint_prompt": "White to move \u2014 calculate the deep forcing mating net (Mate in 6).",
-    "explanation": "Rxe7 initiates a forced mate in 6 (Rxe7 Kh8 Qf3 Rf8 Rxf7 Rg8 Rf8 h6 Bxg8 h5 Qxh5#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 6.",
+    "explanation": "Rxe7 forces checkmate in 6 (Rxe7 Kh8 Qf3 Rf8 Rxf7 Rg8 Rf8 h6 Bxg8 h5 Qxh5#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0110",
     "puzzle_id": "cl-matein5plus-0110",
     "puzzle_key": "cl-matein5plus-0110",
-    "title": "Back-Rank Pressure Mate in 3",
+    "title": "Back-Rank Pressure \u2014 Mate in 6",
     "fen": "3rr1k1/5ppp/1b5q/8/8/8/4QPPP/R5K1 b - - 0 1",
     "moves": "e8e2 g1h1 h6f6 a1f1 d8d1 h2h3 d1f1 h1h2 f6f4 g2g3 f4f2",
     "solution_line_uci": [
@@ -3772,15 +3760,15 @@
       "hanging_piece"
     ],
     "mate_in": 6,
-    "hint_prompt": "Black to move \u2014 calculate the deep forcing mating net (Mate in 6).",
-    "explanation": "Rxe2 initiates a forced mate in 6 (Rxe2 Kh1 Qf6 Rf1 Rd1 h3 Rxf1+ Kh2 Qf4+ g3 Qxf2#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 6.",
+    "explanation": "Rxe2 forces checkmate in 6 (Rxe2 Kh1 Qf6 Rf1 Rd1 h3 Rxf1+ Kh2 Qf4+ g3 Qxf2#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0111",
     "puzzle_id": "cl-matein5plus-0111",
     "puzzle_key": "cl-matein5plus-0111",
-    "title": "Four-Move Mating Attack",
+    "title": "Four-Move Mating Attack \u2014 Mate in 5",
     "fen": "4r1k1/3q1ppp/8/8/8/1B5Q/5PPP/3RR1K1 w - - 0 1",
     "moves": "h3d7 e8e1 d1e1 h7h6 d7f7 g8h7 b3c2 h7h8 e1e8",
     "solution_line_uci": [
@@ -3817,15 +3805,15 @@
       "back_rank"
     ],
     "mate_in": 5,
-    "hint_prompt": "White to move \u2014 calculate the deep forcing mating net (Mate in 5).",
-    "explanation": "Qxd7 initiates a forced mate in 5 (Qxd7 Rxe1+ Rxe1 h6 Qxf7+ Kh7 Bc2+ Kh8 Re8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 5.",
+    "explanation": "Qxd7 forces checkmate in 5 (Qxd7 Rxe1+ Rxe1 h6 Qxf7+ Kh7 Bc2+ Kh8 Re8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein5plus-0112",
     "puzzle_id": "cl-matein5plus-0112",
     "puzzle_key": "cl-matein5plus-0112",
-    "title": "Four-Move Mating Attack",
+    "title": "Four-Move Mating Attack \u2014 Mate in 5",
     "fen": "3rr1k1/5ppp/1b5q/8/8/8/3Q1PPP/4R1K1 b - - 0 1",
     "moves": "h6d2 e1e8 d8e8 h2h3 e8e1 g1h2 d2f4 g2g3 f4f2",
     "solution_line_uci": [
@@ -3861,15 +3849,15 @@
       "hanging_piece"
     ],
     "mate_in": 5,
-    "hint_prompt": "Black to move \u2014 calculate the deep forcing mating net (Mate in 5).",
-    "explanation": "Qxd2 initiates a forced mate in 5 (Qxd2 Rxe8+ Rxe8 h3 Re1+ Kh2 Qf4+ g3 Qxf2#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 5.",
+    "explanation": "Qxd2 forces checkmate in 5 (Qxd2 Rxe8+ Rxe8 h3 Re1+ Kh2 Qf4+ g3 Qxf2#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein4-0113",
     "puzzle_id": "cl-matein4-0113",
     "puzzle_key": "cl-matein4-0113",
-    "title": "Double Rook Siege Mate in 4",
+    "title": "Double Rook Siege \u2014 Mate in 4",
     "fen": "3r2k1/3q1ppp/8/8/8/1B5Q/5PPP/3RR1K1 w - - 0 1",
     "moves": "h3d7 h7h6 d7f7 g8h7 d1d8 h6h5 f7h5",
     "solution_line_uci": [
@@ -3900,15 +3888,15 @@
       "mate_in_4"
     ],
     "mate_in": 4,
-    "hint_prompt": "White to move \u2014 launch a forced Mate in 4 attack.",
-    "explanation": "Qxd7 initiates a forced mate in 4 (Qxd7 h6 Qxf7+ Kh7 Rxd8 h5 Qxh5#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 4.",
+    "explanation": "Qxd7 forces checkmate in 4 (Qxd7 h6 Qxf7+ Kh7 Rxd8 h5 Qxh5#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein4-0114",
     "puzzle_id": "cl-matein4-0114",
     "puzzle_key": "cl-matein4-0114",
-    "title": "Double Rook Siege Mate in 4",
+    "title": "Double Rook Siege \u2014 Mate in 4",
     "fen": "3rr1k1/5ppp/1b5q/8/8/8/3Q1PPP/3R2K1 b - - 0 1",
     "moves": "h6d2 h2h3 d2f2 g1h1 d8d1 h1h2 b6c7",
     "solution_line_uci": [
@@ -3939,8 +3927,8 @@
       "mate_in_4"
     ],
     "mate_in": 4,
-    "hint_prompt": "Black to move \u2014 launch a forced Mate in 4 attack.",
-    "explanation": "Qxd2 initiates a forced mate in 4 (Qxd2 h3 Qxf2+ Kh1 Rxd1+ Kh2 Bc7#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 4.",
+    "explanation": "Qxd2 forces checkmate in 4 (Qxd2 h3 Qxf2+ Kh1 Rxd1+ Kh2 Bc7#).",
     "source_type": "general_puzzle"
   },
   {
@@ -3971,8 +3959,8 @@
       "endgame"
     ],
     "mate_in": null,
-    "hint_prompt": "White to move \u2014 look for a double attack hitting two valuable targets at once.",
-    "explanation": "The knight move Nd7+ wins decisively via the forcing sequence Nd7+ Ke7 Rxc8.",
+    "hint_prompt": "White to move \u2014 find the best tactical sequence.",
+    "explanation": "Nd7+ wins decisively via Nd7+ Ke7 Rxc8.",
     "source_type": "general_puzzle"
   },
   {
@@ -4003,8 +3991,8 @@
       "endgame"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 look for a double attack hitting two valuable targets at once.",
-    "explanation": "The knight move Nd2+ wins decisively via the forcing sequence Nd2+ Ke2 Rxc1.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "Nd2+ wins decisively via Nd2+ Ke2 Rxc1.",
     "source_type": "general_puzzle"
   },
   {
@@ -4034,15 +4022,15 @@
       "endgame"
     ],
     "mate_in": null,
-    "hint_prompt": "Black to move \u2014 apply precise endgame technique to convert.",
-    "explanation": "The pawn move c3 wins decisively via the forcing sequence c3 Kc5 Kc7.",
+    "hint_prompt": "Black to move \u2014 find the best tactical sequence.",
+    "explanation": "c3 wins decisively via c3 Kc5 Kc7.",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0118",
     "puzzle_id": "cl-matein2-0118",
     "puzzle_key": "cl-matein2-0118",
-    "title": "Rook File Skewer",
+    "title": "Rook File Skewer \u2014 Mate in 2",
     "fen": "6k1/3q1ppp/8/8/8/8/1R3PPP/6K1 w - - 0 1",
     "moves": "b2b8 d7d8 b8d8",
     "solution_line_uci": [
@@ -4067,15 +4055,15 @@
       "back_rank"
     ],
     "mate_in": 2,
-    "hint_prompt": "White to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "Rb8+ initiates a forced mate in 2 (Rb8+ Qd8 Rxd8#), leaving the enemy king with no escape.",
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 2.",
+    "explanation": "Rb8+ forces checkmate in 2 (Rb8+ Qd8 Rxd8#).",
     "source_type": "general_puzzle"
   },
   {
     "id": "cl-matein2-0119",
     "puzzle_id": "cl-matein2-0119",
     "puzzle_key": "cl-matein2-0119",
-    "title": "Rook File Skewer",
+    "title": "Rook File Skewer \u2014 Mate in 2",
     "fen": "6k1/1r3ppp/8/8/8/8/3Q1PPP/6K1 b - - 0 1",
     "moves": "b7b1 d2d1 b1d1",
     "solution_line_uci": [
@@ -4100,8 +4088,549 @@
       "back_rank"
     ],
     "mate_in": 2,
-    "hint_prompt": "Black to move \u2014 find the forcing move that sets up Mate in 2.",
-    "explanation": "Rb1+ initiates a forced mate in 2 (Rb1+ Qd1 Rxd1#), leaving the enemy king with no escape.",
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 2.",
+    "explanation": "Rb1+ forces checkmate in 2 (Rb1+ Qd1 Rxd1#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein1-0120",
+    "puzzle_id": "cl-v4-matein1-0120",
+    "puzzle_key": "cl-v4-matein1-0120",
+    "title": "Double Rook Back-Rank \u2014 Mate in 1",
+    "fen": "r5k1/5ppp/8/8/8/7Q/5PPP/R3R1K1 w - - 0 1",
+    "moves": "a1a8",
+    "solution_line_uci": [
+      "a1a8"
+    ],
+    "pv_uci": [
+      "a1a8"
+    ],
+    "best_move_uci": "a1a8",
+    "best_move_san": "Rxa8#",
+    "side_to_move": "white",
+    "rating": 1100,
+    "difficulty_tier": "rookie",
+    "theme": "mate_in_1",
+    "themes": [
+      "mate_in_1"
+    ],
+    "mate_in": 1,
+    "hint_prompt": "White to move \u2014 find the immediate checkmate!",
+    "explanation": "Rxa8# forces checkmate in 1 (Rxa8#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein2-0121",
+    "puzzle_id": "cl-v4-matein2-0121",
+    "puzzle_key": "cl-v4-matein2-0121",
+    "title": "Queen Overloads Back Rank \u2014 Mate in 2",
+    "fen": "3r2k1/5ppp/8/8/8/4Q3/5PPP/4R1K1 w - - 0 1",
+    "moves": "e3e8 d8e8 e1e8",
+    "solution_line_uci": [
+      "e3e8",
+      "d8e8",
+      "e1e8"
+    ],
+    "pv_uci": [
+      "e3e8",
+      "d8e8",
+      "e1e8"
+    ],
+    "best_move_uci": "e3e8",
+    "best_move_san": "Qe8+",
+    "side_to_move": "white",
+    "rating": 1080,
+    "difficulty_tier": "easy",
+    "theme": "mate_in_2",
+    "themes": [
+      "mate_in_2"
+    ],
+    "mate_in": 2,
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 2.",
+    "explanation": "Qe8+ forces checkmate in 2 (Qe8+ Rxe8 Rxe8#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein1-0122",
+    "puzzle_id": "cl-v4-matein1-0122",
+    "puzzle_key": "cl-v4-matein1-0122",
+    "title": "Rook Lift Back-Rank \u2014 Mate in 1",
+    "fen": "4r1k1/p4ppp/8/8/8/5N2/P4PPP/4R1K1 w - - 0 1",
+    "moves": "e1e8",
+    "solution_line_uci": [
+      "e1e8"
+    ],
+    "pv_uci": [
+      "e1e8"
+    ],
+    "best_move_uci": "e1e8",
+    "best_move_san": "Rxe8#",
+    "side_to_move": "white",
+    "rating": 1020,
+    "difficulty_tier": "easy",
+    "theme": "mate_in_1",
+    "themes": [
+      "mate_in_1"
+    ],
+    "mate_in": 1,
+    "hint_prompt": "White to move \u2014 find the immediate checkmate!",
+    "explanation": "Rxe8# forces checkmate in 1 (Rxe8#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein1-0123",
+    "puzzle_id": "cl-v4-matein1-0123",
+    "puzzle_key": "cl-v4-matein1-0123",
+    "title": "Eighth-Rank Intrusion \u2014 Mate in 1",
+    "fen": "6k1/5ppp/4p3/8/8/2Q5/5PPP/4R1K1 w - - 0 1",
+    "moves": "c3c8",
+    "solution_line_uci": [
+      "c3c8"
+    ],
+    "pv_uci": [
+      "c3c8"
+    ],
+    "best_move_uci": "c3c8",
+    "best_move_san": "Qc8#",
+    "side_to_move": "white",
+    "rating": 1040,
+    "difficulty_tier": "easy",
+    "theme": "mate_in_1",
+    "themes": [
+      "mate_in_1"
+    ],
+    "mate_in": 1,
+    "hint_prompt": "White to move \u2014 find the immediate checkmate!",
+    "explanation": "Qc8# forces checkmate in 1 (Qc8#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein1-0124",
+    "puzzle_id": "cl-v4-matein1-0124",
+    "puzzle_key": "cl-v4-matein1-0124",
+    "title": "Battery Threat on f7 \u2014 Mate in 1",
+    "fen": "r1bqk2r/pppp1ppp/2n5/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 2 4",
+    "moves": "f3f7",
+    "solution_line_uci": [
+      "f3f7"
+    ],
+    "pv_uci": [
+      "f3f7"
+    ],
+    "best_move_uci": "f3f7",
+    "best_move_san": "Qxf7#",
+    "side_to_move": "white",
+    "rating": 980,
+    "difficulty_tier": "easy",
+    "theme": "mate_in_1",
+    "themes": [
+      "mate_in_1"
+    ],
+    "mate_in": 1,
+    "hint_prompt": "White to move \u2014 find the immediate checkmate!",
+    "explanation": "Qxf7# forces checkmate in 1 (Qxf7#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein1-0125",
+    "puzzle_id": "cl-v4-matein1-0125",
+    "puzzle_key": "cl-v4-matein1-0125",
+    "title": "Arabian Queen Siege \u2014 Mate in 1",
+    "fen": "r4r1k/5ppp/8/6N1/8/7Q/5PPP/4R1K1 w - - 0 1",
+    "moves": "h3h7",
+    "solution_line_uci": [
+      "h3h7"
+    ],
+    "pv_uci": [
+      "h3h7"
+    ],
+    "best_move_uci": "h3h7",
+    "best_move_san": "Qxh7#",
+    "side_to_move": "white",
+    "rating": 1290,
+    "difficulty_tier": "rookie",
+    "theme": "mate_in_1",
+    "themes": [
+      "mate_in_1"
+    ],
+    "mate_in": 1,
+    "hint_prompt": "White to move \u2014 find the immediate checkmate!",
+    "explanation": "Qxh7# forces checkmate in 1 (Qxh7#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein1-0126",
+    "puzzle_id": "cl-v4-matein1-0126",
+    "puzzle_key": "cl-v4-matein1-0126",
+    "title": "Deflecting Rook on e8 \u2014 Mate in 1",
+    "fen": "4rk2/5ppp/4Q3/8/8/8/5PPP/4R1K1 w - - 0 1",
+    "moves": "e6e8",
+    "solution_line_uci": [
+      "e6e8"
+    ],
+    "pv_uci": [
+      "e6e8"
+    ],
+    "best_move_uci": "e6e8",
+    "best_move_san": "Qxe8#",
+    "side_to_move": "white",
+    "rating": 1050,
+    "difficulty_tier": "easy",
+    "theme": "mate_in_1",
+    "themes": [
+      "mate_in_1"
+    ],
+    "mate_in": 1,
+    "hint_prompt": "White to move \u2014 find the immediate checkmate!",
+    "explanation": "Qxe8# forces checkmate in 1 (Qxe8#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein1-0127",
+    "puzzle_id": "cl-v4-matein1-0127",
+    "puzzle_key": "cl-v4-matein1-0127",
+    "title": "c-File Battery \u2014 Mate in 1",
+    "fen": "2r3k1/5ppp/8/8/8/2Q5/5PPP/2R3K1 w - - 0 1",
+    "moves": "c3c8",
+    "solution_line_uci": [
+      "c3c8"
+    ],
+    "pv_uci": [
+      "c3c8"
+    ],
+    "best_move_uci": "c3c8",
+    "best_move_san": "Qxc8#",
+    "side_to_move": "white",
+    "rating": 1130,
+    "difficulty_tier": "rookie",
+    "theme": "mate_in_1",
+    "themes": [
+      "mate_in_1"
+    ],
+    "mate_in": 1,
+    "hint_prompt": "White to move \u2014 find the immediate checkmate!",
+    "explanation": "Qxc8# forces checkmate in 1 (Qxc8#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein1-0128",
+    "puzzle_id": "cl-v4-matein1-0128",
+    "puzzle_key": "cl-v4-matein1-0128",
+    "title": "Rook & Queen Back-Rank Net \u2014 Mate in 1",
+    "fen": "4r1k1/1p3ppp/8/8/8/1B5Q/5PPP/3RR1K1 w - - 0 1",
+    "moves": "e1e8",
+    "solution_line_uci": [
+      "e1e8"
+    ],
+    "pv_uci": [
+      "e1e8"
+    ],
+    "best_move_uci": "e1e8",
+    "best_move_san": "Rxe8#",
+    "side_to_move": "white",
+    "rating": 1450,
+    "difficulty_tier": "intermediate",
+    "theme": "mate_in_1",
+    "themes": [
+      "mate_in_1"
+    ],
+    "mate_in": 1,
+    "hint_prompt": "White to move \u2014 find the immediate checkmate!",
+    "explanation": "Rxe8# forces checkmate in 1 (Rxe8#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein2-0129",
+    "puzzle_id": "cl-v4-matein2-0129",
+    "puzzle_key": "cl-v4-matein2-0129",
+    "title": "f7 Target Mating Attack \u2014 Mate in 2",
+    "fen": "6k1/5p1p/6p1/8/8/1B5Q/5PPP/4R1K1 w - - 0 1",
+    "moves": "h3h6 g8h8 h6f8",
+    "solution_line_uci": [
+      "h3h6",
+      "g8h8",
+      "h6f8"
+    ],
+    "pv_uci": [
+      "h3h6",
+      "g8h8",
+      "h6f8"
+    ],
+    "best_move_uci": "h3h6",
+    "best_move_san": "Qh6",
+    "side_to_move": "white",
+    "rating": 1420,
+    "difficulty_tier": "intermediate",
+    "theme": "mate_in_2",
+    "themes": [
+      "mate_in_2"
+    ],
+    "mate_in": 2,
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 2.",
+    "explanation": "Qh6 forces checkmate in 2 (Qh6 Kh8 Qf8#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-tactical-0130",
+    "puzzle_id": "cl-v4-tactical-0130",
+    "puzzle_key": "cl-v4-tactical-0130",
+    "title": "Long Diagonal Mating Net",
+    "fen": "r5k1/5p1p/6p1/8/8/1B5Q/5PPP/4R1K1 w - - 0 1",
+    "moves": "h3f3 a8f8 f3f6",
+    "solution_line_uci": [
+      "h3f3",
+      "a8f8",
+      "f3f6"
+    ],
+    "pv_uci": [
+      "h3f3",
+      "a8f8",
+      "f3f6"
+    ],
+    "best_move_uci": "h3f3",
+    "best_move_san": "Qf3",
+    "side_to_move": "white",
+    "rating": 1580,
+    "difficulty_tier": "intermediate",
+    "theme": "tactical",
+    "themes": [
+      "tactical"
+    ],
+    "mate_in": null,
+    "hint_prompt": "White to move \u2014 find the strongest tactical continuation.",
+    "explanation": "Qf3 wins decisively via Qf3 Rf8 Qf6.",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein1-0131",
+    "puzzle_id": "cl-v4-matein1-0131",
+    "puzzle_key": "cl-v4-matein1-0131",
+    "title": "Queen Penetration on h8 \u2014 Mate in 1",
+    "fen": "4r1k1/5p1p/5Qp1/8/8/8/5PPP/4R1K1 w - - 0 1",
+    "moves": "e1e8",
+    "solution_line_uci": [
+      "e1e8"
+    ],
+    "pv_uci": [
+      "e1e8"
+    ],
+    "best_move_uci": "e1e8",
+    "best_move_san": "Rxe8#",
+    "side_to_move": "white",
+    "rating": 1440,
+    "difficulty_tier": "intermediate",
+    "theme": "mate_in_1",
+    "themes": [
+      "mate_in_1"
+    ],
+    "mate_in": 1,
+    "hint_prompt": "White to move \u2014 find the immediate checkmate!",
+    "explanation": "Rxe8# forces checkmate in 1 (Rxe8#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein1-0132",
+    "puzzle_id": "cl-v4-matein1-0132",
+    "puzzle_key": "cl-v4-matein1-0132",
+    "title": "Grandmaster File Break \u2014 Mate in 1",
+    "fen": "3r2k1/pp3ppp/8/8/8/2B4Q/PP3PPP/3RR1K1 w - - 0 1",
+    "moves": "d1d8",
+    "solution_line_uci": [
+      "d1d8"
+    ],
+    "pv_uci": [
+      "d1d8"
+    ],
+    "best_move_uci": "d1d8",
+    "best_move_san": "Rxd8#",
+    "side_to_move": "white",
+    "rating": 1680,
+    "difficulty_tier": "advanced",
+    "theme": "mate_in_1",
+    "themes": [
+      "mate_in_1"
+    ],
+    "mate_in": 1,
+    "hint_prompt": "White to move \u2014 find the immediate checkmate!",
+    "explanation": "Rxd8# forces checkmate in 1 (Rxd8#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein1-0133",
+    "puzzle_id": "cl-v4-matein1-0133",
+    "puzzle_key": "cl-v4-matein1-0133",
+    "title": "Black Queen Deflection \u2014 Mate in 1",
+    "fen": "4r1k1/5ppp/8/8/8/8/5PPP/3rqRK1 b - - 0 1",
+    "moves": "e1f1",
+    "solution_line_uci": [
+      "e1f1"
+    ],
+    "pv_uci": [
+      "e1f1"
+    ],
+    "best_move_uci": "e1f1",
+    "best_move_san": "Qxf1#",
+    "side_to_move": "black",
+    "rating": 1040,
+    "difficulty_tier": "easy",
+    "theme": "mate_in_1",
+    "themes": [
+      "mate_in_1"
+    ],
+    "mate_in": 1,
+    "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
+    "explanation": "Qxf1# forces checkmate in 1 (Qxf1#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein1-0134",
+    "puzzle_id": "cl-v4-matein1-0134",
+    "puzzle_key": "cl-v4-matein1-0134",
+    "title": "Black Diagonal Finish \u2014 Mate in 1",
+    "fen": "6k1/5ppp/8/8/8/1b6/4qPPP/4R1K1 b - - 0 1",
+    "moves": "e2e1",
+    "solution_line_uci": [
+      "e2e1"
+    ],
+    "pv_uci": [
+      "e2e1"
+    ],
+    "best_move_uci": "e2e1",
+    "best_move_san": "Qxe1#",
+    "side_to_move": "black",
+    "rating": 1180,
+    "difficulty_tier": "rookie",
+    "theme": "mate_in_1",
+    "themes": [
+      "mate_in_1"
+    ],
+    "mate_in": 1,
+    "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
+    "explanation": "Qxe1# forces checkmate in 1 (Qxe1#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein1-0135",
+    "puzzle_id": "cl-v4-matein1-0135",
+    "puzzle_key": "cl-v4-matein1-0135",
+    "title": "Black Queen File Strike \u2014 Mate in 1",
+    "fen": "6k1/5ppp/8/8/8/8/1q3PPP/2R3K1 b - - 0 1",
+    "moves": "b2c1",
+    "solution_line_uci": [
+      "b2c1"
+    ],
+    "pv_uci": [
+      "b2c1"
+    ],
+    "best_move_uci": "b2c1",
+    "best_move_san": "Qxc1#",
+    "side_to_move": "black",
+    "rating": 1090,
+    "difficulty_tier": "easy",
+    "theme": "mate_in_1",
+    "themes": [
+      "mate_in_1"
+    ],
+    "mate_in": 1,
+    "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
+    "explanation": "Qxc1# forces checkmate in 1 (Qxc1#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein2-0136",
+    "puzzle_id": "cl-v4-matein2-0136",
+    "puzzle_key": "cl-v4-matein2-0136",
+    "title": "Black Bishop + Queen Net \u2014 Mate in 2",
+    "fen": "4r1k1/5ppp/8/8/8/1b6/4qPPP/2R3K1 b - - 0 1",
+    "moves": "e2e1 c1e1 e8e1",
+    "solution_line_uci": [
+      "e2e1",
+      "c1e1",
+      "e8e1"
+    ],
+    "pv_uci": [
+      "e2e1",
+      "c1e1",
+      "e8e1"
+    ],
+    "best_move_uci": "e2e1",
+    "best_move_san": "Qe1+",
+    "side_to_move": "black",
+    "rating": 1210,
+    "difficulty_tier": "rookie",
+    "theme": "mate_in_2",
+    "themes": [
+      "mate_in_2"
+    ],
+    "mate_in": 2,
+    "hint_prompt": "Black to move \u2014 calculate the forced Mate in 2.",
+    "explanation": "Qe1+ forces checkmate in 2 (Qe1+ Rxe1 Rxe1#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein1-0137",
+    "puzzle_id": "cl-v4-matein1-0137",
+    "puzzle_key": "cl-v4-matein1-0137",
+    "title": "Black Double Attack Finish \u2014 Mate in 1",
+    "fen": "6k1/5p1p/6p1/8/8/6q1/4rPPP/6K1 b - - 0 1",
+    "moves": "e2e1",
+    "solution_line_uci": [
+      "e2e1"
+    ],
+    "pv_uci": [
+      "e2e1"
+    ],
+    "best_move_uci": "e2e1",
+    "best_move_san": "Re1#",
+    "side_to_move": "black",
+    "rating": 1150,
+    "difficulty_tier": "rookie",
+    "theme": "mate_in_1",
+    "themes": [
+      "mate_in_1"
+    ],
+    "mate_in": 1,
+    "hint_prompt": "Black to move \u2014 find the immediate checkmate!",
+    "explanation": "Re1# forces checkmate in 1 (Re1#).",
+    "source_type": "general_puzzle"
+  },
+  {
+    "id": "cl-v4-matein4-0138",
+    "puzzle_id": "cl-v4-matein4-0138",
+    "puzzle_key": "cl-v4-matein4-0138",
+    "title": "Pin Along the d-File \u2014 Mate in 4",
+    "fen": "3rk3/8/8/8/3Q4/8/5PPP/3R2K1 w - - 0 1",
+    "moves": "d4d8 e8f7 d1d6 f7g7 d8e7 g7g8 d6d8",
+    "solution_line_uci": [
+      "d4d8",
+      "e8f7",
+      "d1d6",
+      "f7g7",
+      "d8e7",
+      "g7g8",
+      "d6d8"
+    ],
+    "pv_uci": [
+      "d4d8",
+      "e8f7",
+      "d1d6",
+      "f7g7",
+      "d8e7",
+      "g7g8",
+      "d6d8"
+    ],
+    "best_move_uci": "d4d8",
+    "best_move_san": "Qxd8+",
+    "side_to_move": "white",
+    "rating": 1720,
+    "difficulty_tier": "advanced",
+    "theme": "mate_in_4",
+    "themes": [
+      "mate_in_4"
+    ],
+    "mate_in": 4,
+    "hint_prompt": "White to move \u2014 calculate the forced Mate in 4.",
+    "explanation": "Qxd8+ forces checkmate in 4 (Qxd8+ Kf7 Rd6 Kg7 Qe7+ Kg8 Rd8#).",
     "source_type": "general_puzzle"
   }
 ]

@@ -474,6 +474,126 @@ export const BOT_ROSTER: ChessBotProfile[] = [
   },
 ];
 
+export interface BotStrengthConfig {
+  limitStrength: boolean;
+  uciElo?: number;
+  skillLevel: number;
+  depth: number;
+  movetimeMs: number;
+  multiPv: number;
+  blunderChance: number; // probability (0..1) of picking a weaker MultiPV line
+  inaccuracyChance: number; // probability (0..1) of picking 2nd/3rd MultiPV line
+}
+
+/**
+ * Calibrate engine options for a target bot Elo so low-rated bots (250–1000 Elo)
+ * play realistically instead of like a 1400+ Stockfish instance.
+ */
+export function getBotStrengthConfig(bot: ChessBotProfile): BotStrengthConfig {
+  const elo = bot.elo;
+  if (elo <= 500) {
+    return {
+      limitStrength: true,
+      uciElo: 1320,
+      skillLevel: 0,
+      depth: 1,
+      movetimeMs: 120,
+      multiPv: 5,
+      blunderChance: 0.48,
+      inaccuracyChance: 0.35,
+    };
+  }
+  if (elo <= 750) {
+    return {
+      limitStrength: true,
+      uciElo: 1320,
+      skillLevel: 0,
+      depth: 2,
+      movetimeMs: 160,
+      multiPv: 5,
+      blunderChance: 0.34,
+      inaccuracyChance: 0.32,
+    };
+  }
+  if (elo <= 1000) {
+    return {
+      limitStrength: true,
+      uciElo: 1320,
+      skillLevel: 1,
+      depth: 3,
+      movetimeMs: 220,
+      multiPv: 4,
+      blunderChance: 0.2,
+      inaccuracyChance: 0.28,
+    };
+  }
+  if (elo < 1320) {
+    return {
+      limitStrength: true,
+      uciElo: 1320,
+      skillLevel: Math.max(2, Math.min(5, bot.skillLevel)),
+      depth: Math.min(5, bot.depth),
+      movetimeMs: 320,
+      multiPv: 3,
+      blunderChance: 0.08,
+      inaccuracyChance: 0.22,
+    };
+  }
+  if (elo <= 2000) {
+    return {
+      limitStrength: true,
+      uciElo: elo,
+      skillLevel: Math.max(4, Math.min(14, bot.skillLevel)),
+      depth: Math.min(12, bot.depth),
+      movetimeMs: Math.max(300, Math.min(900, bot.depth * 65)),
+      multiPv: 2,
+      blunderChance: 0.02,
+      inaccuracyChance: 0.12,
+    };
+  }
+  return {
+    limitStrength: elo < 2600,
+    uciElo: elo < 2600 ? elo : undefined,
+    skillLevel: bot.skillLevel,
+    depth: bot.depth,
+    movetimeMs: Math.max(450, bot.depth * 85),
+    multiPv: 1,
+    blunderChance: 0,
+    inaccuracyChance: 0,
+  };
+}
+
+/**
+ * Pick a UCI move from MultiPV candidates using calibrated blunder/inaccuracy probabilities.
+ */
+export function chooseBotMoveFromEval(
+  bot: ChessBotProfile,
+  evalResult: { best_move_uci: string | null; multipv?: Array<{ pv_uci?: string[] }> },
+  rng: () => number = Math.random
+): string | null {
+  const cfg = getBotStrengthConfig(bot);
+  const candidates = (evalResult.multipv || [])
+    .map((l) => l.pv_uci?.[0])
+    .filter((u): u is string => Boolean(u && u.length >= 4));
+
+  if (candidates.length >= 2) {
+    const roll = rng();
+    if (roll < cfg.blunderChance) {
+      // Prefer the weakest lines in MultiPV pool
+      const idx =
+        candidates.length >= 4
+          ? candidates.length - 1 - Math.floor(rng() * 2)
+          : candidates.length - 1;
+      return candidates[Math.max(1, Math.min(candidates.length - 1, idx))];
+    }
+    if (roll < cfg.blunderChance + cfg.inaccuracyChance) {
+      const idx = 1 + Math.floor(rng() * Math.min(2, candidates.length - 1));
+      return candidates[Math.min(candidates.length - 1, idx)];
+    }
+  }
+  return evalResult.best_move_uci || candidates[0] || null;
+}
+
 export function getBotChatMessage(
   bot: ChessBotProfile,
   event: BotChatEvent,

@@ -7,8 +7,151 @@ export const STORAGE_KEYS = {
   SERVER_URL: "chesslab_server_url",
   OFFLINE_MODE: "chesslab_offline_mode",
   OFFLINE_USER: "chesslab_offline_user",
+  OFFLINE_PIN: "chesslab_offline_pin",
+  CHESSCOM_USERNAME: "chesslab_chesscom_username",
+  LICHESS_USERNAME: "chesslab_lichess_username",
+  SOLVED_PUZZLES: "chesslab_solved_puzzle_ids",
+  PUZZLE_RESUME: "chesslab_puzzle_resume_state",
   LICHESS_CACHE: "chesslab_lichess_explorer_cache",
 };
+
+export function getSavedChesscomUsername(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return (localStorage.getItem(STORAGE_KEYS.CHESSCOM_USERNAME) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function setSavedChesscomUsername(username: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const clean = username.trim();
+    if (clean) localStorage.setItem(STORAGE_KEYS.CHESSCOM_USERNAME, clean);
+  } catch {
+    // ignore
+  }
+}
+
+export function getSavedLichessUsername(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return (localStorage.getItem(STORAGE_KEYS.LICHESS_USERNAME) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function setSavedLichessUsername(username: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const clean = username.trim();
+    if (clean) localStorage.setItem(STORAGE_KEYS.LICHESS_USERNAME, clean);
+  } catch {
+    // ignore
+  }
+}
+
+export function getLocalPinHash(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return localStorage.getItem(STORAGE_KEYS.OFFLINE_PIN) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function hashLocalPin(pin: string): string {
+  let h = 2166136261;
+  const salted = `chesslab_local_pin_v4::${pin}`;
+  for (let i = 0; i < salted.length; i++) {
+    h ^= salted.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `p_${(h >>> 0).toString(16)}`;
+}
+
+export function setLocalPin(pin: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const clean = pin.trim();
+    if (!clean) {
+      localStorage.removeItem(STORAGE_KEYS.OFFLINE_PIN);
+    } else {
+      localStorage.setItem(STORAGE_KEYS.OFFLINE_PIN, hashLocalPin(clean));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function verifyLocalPin(pin: string): boolean {
+  const stored = getLocalPinHash();
+  if (!stored) return true;
+  return hashLocalPin(pin.trim()) === stored;
+}
+
+export function getSolvedPuzzleIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.SOLVED_PUZZLES);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function markPuzzleIdSolved(puzzleKey: string): Set<string> {
+  const set = getSolvedPuzzleIds();
+  if (puzzleKey) {
+    set.add(puzzleKey);
+    try {
+      localStorage.setItem(STORAGE_KEYS.SOLVED_PUZZLES, JSON.stringify(Array.from(set)));
+    } catch {
+      // ignore
+    }
+  }
+  return set;
+}
+
+export interface PuzzleResumeState {
+  tier: string;
+  modeTheme: string;
+  genIdx: number;
+  genPuzzleKey?: string;
+}
+
+export function getPuzzleResumeState(): PuzzleResumeState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.PUZZLE_RESUME);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      return {
+        tier: typeof parsed.tier === "string" ? parsed.tier : "all",
+        modeTheme: typeof parsed.modeTheme === "string" ? parsed.modeTheme : "all",
+        genIdx: typeof parsed.genIdx === "number" && parsed.genIdx >= 0 ? parsed.genIdx : 0,
+        genPuzzleKey: typeof parsed.genPuzzleKey === "string" ? parsed.genPuzzleKey : undefined,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function savePuzzleResumeState(state: PuzzleResumeState): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.PUZZLE_RESUME, JSON.stringify(state));
+  } catch {
+    // ignore
+  }
+}
 
 export function isCapacitorNative(): boolean {
   if (typeof window === "undefined") return false;

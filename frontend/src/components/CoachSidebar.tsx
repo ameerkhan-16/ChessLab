@@ -1,7 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, Send, Shield, Sparkles } from "lucide-react";
+import {
+  CheckCircle2,
+  Send,
+  Settings,
+  Shield,
+  Sparkles,
+} from "lucide-react";
 import { apiRequest } from "../lib/api";
+import { askGeminiDirect, getStoredGeminiApiKey, hasLocalGeminiApiKey } from "../lib/geminiClient";
 import { formatEvalScore } from "../lib/themes";
+import { useAppStore } from "../store/useAppStore";
 import { CoachMessage, EngineEvalResult, MoveAnalysis, VariationNode } from "../types/chess";
 
 interface CoachSidebarProps {
@@ -21,11 +29,15 @@ export const CoachSidebar: React.FC<CoachSidebarProps> = ({
   moveAnalysis,
   moveHistorySan,
 }) => {
+  const openSettings = useAppStore((s) => s.openSettings);
+  const settingsOpen = useAppStore((s) => s.settingsOpen);
   const [skillLevel, setSkillLevel] = useState<"beginner" | "intermediate" | "advanced">(
     "intermediate"
   );
-  const [geminiConfigured, setGeminiConfigured] = useState<boolean | null>(null);
-  const [setupHint, setSetupHint] = useState<string | null>(null);
+  const [serverGeminiConfigured, setServerGeminiConfigured] = useState<boolean>(false);
+  const [localGeminiConfigured, setLocalGeminiConfigured] = useState<boolean>(() =>
+    hasLocalGeminiApiKey()
+  );
   const [facts, setFacts] = useState<Record<string, any> | null>(null);
   const [messages, setMessages] = useState<CoachMessage[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -34,13 +46,18 @@ export const CoachSidebar: React.FC<CoachSidebarProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    setLocalGeminiConfigured(hasLocalGeminiApiKey());
+  }, [settingsOpen]);
+
+  useEffect(() => {
     apiRequest<{ gemini_configured: boolean; setup_hint: string | null }>("/api/coach/status")
       .then((res) => {
-        setGeminiConfigured(res.gemini_configured);
-        setSetupHint(res.setup_hint);
+        setServerGeminiConfigured(Boolean(res.gemini_configured));
       })
       .catch(() => {});
   }, []);
+
+  const geminiConfigured = localGeminiConfigured || serverGeminiConfigured;
 
   useEffect(() => {
     let active = true;
@@ -66,49 +83,82 @@ export const CoachSidebar: React.FC<CoachSidebarProps> = ({
     setQuestion("");
 
     try {
-      const res = await apiRequest<{
-        conversation_id: string;
-        reply: string;
-        verified_facts: Record<string, any>;
-      }>("/api/coach/ask", {
-        method: "POST",
-        body: JSON.stringify({
+      const localKey = getStoredGeminiApiKey();
+      if (localKey) {
+        const reply = await askGeminiDirect({
+          apiKey: localKey,
           fen,
           question: q,
-          skill_level: skillLevel,
-          game_id: gameId || null,
-          conversation_id: conversationId,
-          stockfish_data: liveEval
+          skillLevel,
+          facts: facts || undefined,
+          moveHistorySan,
+          selectedMove:
+            activeNode.id !== "root"
+              ? {
+                  san: activeNode.san,
+                  classification: moveAnalysis?.classification,
+                  cp_loss: moveAnalysis?.cp_loss,
+                  best_move_san: moveAnalysis?.best_move_san || undefined,
+                }
+              : null,
+          stockfishData: liveEval
             ? {
                 depth: liveEval.depth,
                 eval_cp: liveEval.eval_cp,
                 mate: liveEval.mate,
                 best_move_uci: liveEval.best_move_uci,
-                multipv: liveEval.multipv,
               }
             : null,
-          selected_move:
-            activeNode.id !== "root"
+        });
+        setMessages((prev) => [
+          ...prev,
+          { role: "assistant", content: reply, verified_facts: facts || undefined },
+        ]);
+      } else {
+        const res = await apiRequest<{
+          conversation_id: string;
+          reply: string;
+          verified_facts: Record<string, any>;
+        }>("/api/coach/ask", {
+          method: "POST",
+          body: JSON.stringify({
+            fen,
+            question: q,
+            skill_level: skillLevel,
+            game_id: gameId || null,
+            conversation_id: conversationId,
+            stockfish_data: liveEval
               ? {
-                  san: activeNode.san,
-                  uci: activeNode.uci,
-                  classification: moveAnalysis?.classification,
-                  cp_loss: moveAnalysis?.cp_loss,
-                  best_move_san: moveAnalysis?.best_move_san,
+                  depth: liveEval.depth,
+                  eval_cp: liveEval.eval_cp,
+                  mate: liveEval.mate,
+                  best_move_uci: liveEval.best_move_uci,
+                  multipv: liveEval.multipv,
                 }
               : null,
-          move_history_san: moveHistorySan,
-        }),
-      });
-      setConversationId(res.conversation_id);
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          content: res.reply,
-          verified_facts: res.verified_facts,
-        },
-      ]);
+            selected_move:
+              activeNode.id !== "root"
+                ? {
+                    san: activeNode.san,
+                    uci: activeNode.uci,
+                    classification: moveAnalysis?.classification,
+                    cp_loss: moveAnalysis?.cp_loss,
+                    best_move_san: moveAnalysis?.best_move_san,
+                  }
+                : null,
+            move_history_san: moveHistorySan,
+          }),
+        });
+        setConversationId(res.conversation_id);
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: "assistant",
+            content: res.reply,
+            verified_facts: res.verified_facts,
+          },
+        ]);
+      }
     } catch (err: any) {
       setError(err?.message || "Coach request failed");
     } finally {
@@ -144,15 +194,19 @@ export const CoachSidebar: React.FC<CoachSidebarProps> = ({
         </select>
       </div>
 
-      {geminiConfigured === false && (
-        <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 flex gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
-          <div>
-            <div className="font-semibold">Gemini API Key Not Configured</div>
-            <div className="text-amber-300/80 mt-0.5">
-              {setupHint || "Add GEMINI_API_KEY to backend/.env and restart the backend."}
-            </div>
-          </div>
+      {!geminiConfigured && (
+        <div className="px-2.5 py-2 rounded-md bg-slate-950 border border-slate-800 text-[11px] text-slate-400 flex items-center justify-between gap-2">
+          <span className="truncate">
+            Offline analysis active. Add an optional Gemini key for AI Q&amp;A.
+          </span>
+          <button
+            type="button"
+            onClick={() => openSettings("api_key")}
+            className="inline-flex items-center gap-1 text-emerald-400 hover:text-emerald-300 font-medium shrink-0 cursor-pointer"
+          >
+            <Settings className="w-3 h-3" />
+            Settings → API Key
+          </button>
         </div>
       )}
 

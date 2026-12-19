@@ -23,7 +23,9 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { explainMoveLocally } from "../lib/offlineCoach";
+import { classifyMoveSound, playChessSound } from "../lib/soundAndVoice";
 import { StockfishEngineClient, uciPvToSan } from "../lib/stockfishWorker";
+import { normalizeSearchText } from "../lib/textUtils";
 import { formatEvalScore } from "../lib/themes";
 import { useResponsiveBoardSize } from "../lib/useResponsiveBoardSize";
 import { useAppStore } from "../store/useAppStore";
@@ -242,6 +244,7 @@ export const OpeningExplorerView: React.FC = () => {
   // Opening Practice Bot state
   const practiceChessRef = useRef<Chess>(new Chess());
   const practiceEngineRef = useRef<StockfishEngineClient | null>(null);
+  const practiceBoardRef = useRef<HTMLDivElement | null>(null);
   const [practiceFen, setPracticeFen] = useState<string>(new Chess().fen());
   const [practicePrevFen, setPracticePrevFen] = useState<string>(new Chess().fen());
   const [practiceLastUci, setPracticeLastUci] = useState<string | null>(null);
@@ -333,14 +336,15 @@ export const OpeningExplorerView: React.FC = () => {
   );
 
   const filteredFamilies = useMemo(() => {
-    const q = familyQuery.trim().toLowerCase();
+    const q = normalizeSearchText(familyQuery);
     return families.filter((f) => {
       if (sideFilter !== "all" && f.side !== sideFilter) return false;
       if (!q) return true;
       return (
-        f.name.toLowerCase().includes(q) ||
-        f.eco_min.toLowerCase().includes(q) ||
-        f.eco_max.toLowerCase().includes(q)
+        normalizeSearchText(f.name).includes(q) ||
+        normalizeSearchText(f.eco_min).includes(q) ||
+        normalizeSearchText(f.eco_max).includes(q) ||
+        normalizeSearchText(f.sample_moves).includes(q)
       );
     });
   }, [families, familyQuery, sideFilter]);
@@ -703,6 +707,15 @@ export const OpeningExplorerView: React.FC = () => {
           promotion: res.best_move_uci[4] || undefined,
         });
         if (m) {
+          playChessSound(
+            classifyMoveSound({
+              san: m.san,
+              flags: m.flags,
+              captured: m.captured,
+              isCheck: chess.inCheck(),
+              isGameOver: chess.isGameOver(),
+            })
+          );
           setPracticePrevFen(fenBeforeMove);
           setPracticeFen(chess.fen());
           setPracticeLastUci(res.best_move_uci);
@@ -742,6 +755,9 @@ export const OpeningExplorerView: React.FC = () => {
         pref === "random" ? " (Randomly Assigned)" : ""
       }`
     );
+    window.setTimeout(() => {
+      practiceBoardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 40);
     if (resolvedSide === "black") {
       await triggerOpeningBotMove(lineSans, "white");
     }
@@ -756,6 +772,15 @@ export const OpeningExplorerView: React.FC = () => {
     try {
       const m = chess.move({ from, to, promotion: promotion || "q" });
       if (!m) return false;
+      playChessSound(
+        classifyMoveSound({
+          san: m.san,
+          flags: m.flags,
+          captured: m.captured,
+          isCheck: chess.inCheck(),
+          isGameOver: chess.isGameOver(),
+        })
+      );
       setPracticePrevFen(fenBeforeMove);
       setPracticeFen(chess.fen());
       setPracticeLastUci(`${m.from}${m.to}${m.promotion || ""}`);
@@ -930,7 +955,7 @@ export const OpeningExplorerView: React.FC = () => {
             type="button"
             onClick={() => {
               setMode("practice_bot");
-              startPracticeBotGame();
+              setPracticeStatus("Select an opening and side, then tap Play");
             }}
             className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
               mode === "practice_bot" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
@@ -945,7 +970,7 @@ export const OpeningExplorerView: React.FC = () => {
       {/* MODE 1: OPENING EXPLORER */}
       {mode === "explorer" && (
         <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
-          <div className="space-y-2 flex flex-col items-center">
+          <div ref={practiceBoardRef} className="space-y-2 flex flex-col items-center scroll-mt-14">
             <div className="w-full" style={{ maxWidth: boardSize + 34 }}>
               <OfflineCoachBubble
                 fenBefore={prevExplorerFen}
@@ -1150,34 +1175,34 @@ export const OpeningExplorerView: React.FC = () => {
               </div>
             </div>
 
-            {/* Family Browser with one-click Jump to Nested Learner */}
-            <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Family Browser with pinned mobile search above scrollable results */}
+            <div className="rounded-lg bg-slate-900 border border-slate-800 overflow-hidden flex flex-col max-h-[340px]">
+              <div className="sticky top-0 z-10 bg-slate-900 border-b border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <span className="text-xs font-semibold text-white">
                   Browse All {families.length} Opening Families
                 </span>
-                <div className="flex items-center gap-2">
-                  <div className="relative w-44">
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <div className="relative flex-1 sm:w-48">
                     <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
                     <input
                       type="text"
                       value={familyQuery}
                       onChange={(e) => setFamilyQuery(e.target.value)}
-                      placeholder="Search opening..."
-                      className="w-full pl-8 pr-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-xs"
+                      placeholder="Search opening (e.g. Reti, Grunfeld)..."
+                      className="w-full h-7 pl-8 pr-2.5 rounded-lg bg-slate-950 border border-slate-800 text-xs"
                     />
                   </div>
                   <button
                     type="button"
                     onClick={() => setMode("learner")}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium cursor-pointer"
+                    className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium cursor-pointer shrink-0"
                   >
-                    Open Learner →
+                    Learner →
                   </button>
                 </div>
               </div>
 
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto pr-1">
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-1.5 overflow-y-auto p-3 flex-1 min-h-0">
                 {filteredFamilies.map((f) => (
                   <button
                     key={f.slug}
@@ -1237,13 +1262,14 @@ export const OpeningExplorerView: React.FC = () => {
       {mode === "learner" && (
         <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
           {/* Left Column: Coach + Engine Bar + EvalBar + Board + Sticky Action Bar */}
-          <div className="space-y-2 flex flex-col items-center">
+          <div ref={practiceBoardRef} className="space-y-2 flex flex-col items-center scroll-mt-14">
             <div className="w-full" style={{ maxWidth: boardSize + 34 }}>
               <OfflineCoachBubble
                 fenBefore={learnPrevFen}
                 moveUci={activeNode && activeNode.ply > 0 ? activeNode.uci : null}
                 moveSan={activeNode && activeNode.ply > 0 ? activeNode.san : null}
                 ply={activeNode?.ply || 0}
+                voiceChannel="opening"
                 customHeadline={
                   learnCoachNote?.title ||
                   (activeNode?.ply ? `${activeNode.move_number}. ${activeNode.san}` : activeFamily?.name)
@@ -1678,7 +1704,7 @@ export const OpeningExplorerView: React.FC = () => {
       {/* MODE 3: OPENING PRACTICE BOT */}
       {mode === "practice_bot" && (
         <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
-          <div className="space-y-2 flex flex-col items-center">
+          <div ref={practiceBoardRef} className="space-y-2 flex flex-col items-center scroll-mt-14">
             <div className="w-full" style={{ maxWidth: boardSize + 34 }}>
               <OfflineCoachBubble
                 fenBefore={practicePrevFen}
@@ -1731,12 +1757,12 @@ export const OpeningExplorerView: React.FC = () => {
               </select>
             </div>
 
-            <div className="space-y-1.5 text-xs">
+            <div className="space-y-2 text-xs">
               <label className="block text-slate-400">Play As</label>
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
-                  onClick={() => startPracticeBotGame("white")}
+                  onClick={() => setPracticeSidePref("white")}
                   className={`py-2 rounded-lg font-semibold cursor-pointer ${
                     practiceSidePref === "white"
                       ? "bg-emerald-600 text-white"
@@ -1747,7 +1773,7 @@ export const OpeningExplorerView: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => startPracticeBotGame("random")}
+                  onClick={() => setPracticeSidePref("random")}
                   className={`py-2 rounded-lg font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
                     practiceSidePref === "random"
                       ? "bg-emerald-600 text-white"
@@ -1759,7 +1785,7 @@ export const OpeningExplorerView: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => startPracticeBotGame("black")}
+                  onClick={() => setPracticeSidePref("black")}
                   className={`py-2 rounded-lg font-semibold cursor-pointer ${
                     practiceSidePref === "black"
                       ? "bg-emerald-600 text-white"
@@ -1769,6 +1795,15 @@ export const OpeningExplorerView: React.FC = () => {
                   Black
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() => startPracticeBotGame(practiceSidePref)}
+                className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                Play {activeFamily?.name || "Opening"} as{" "}
+                {practiceSidePref === "random" ? "Random Side" : practiceSidePref === "white" ? "White" : "Black"}
+              </button>
             </div>
 
             {practiceLineSans.length > 0 && (

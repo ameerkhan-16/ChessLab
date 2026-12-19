@@ -13,10 +13,18 @@ import {
   WifiOff,
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
-import { getServerUrl, setServerUrl } from "../lib/offlineStorage";
+import {
+  getDefaultOfflineUser,
+  getLocalPinHash,
+  getServerUrl,
+  isCapacitorNative,
+  setServerUrl,
+  verifyLocalPin,
+} from "../lib/offlineStorage";
+import { getStoredGeminiApiKey } from "../lib/geminiClient";
 import { useAppStore } from "../store/useAppStore";
 
-type AuthMode = "login" | "register" | "verify" | "forgot";
+type AuthMode = "local" | "login" | "register" | "verify" | "forgot";
 
 export const AuthView: React.FC = () => {
   const {
@@ -31,7 +39,13 @@ export const AuthView: React.FC = () => {
   const [serverInput, setServerInput] = useState(() => getServerUrl());
   const [showServerConfig, setShowServerConfig] = useState(false);
 
-  const [mode, setMode] = useState<AuthMode>(pendingVerification ? "verify" : "login");
+  const [mode, setMode] = useState<AuthMode>(() =>
+    pendingVerification ? "verify" : isCapacitorNative() ? "local" : "local"
+  );
+  const [localUsername, setLocalUsername] = useState(() => getDefaultOfflineUser().username || "Player");
+  const [localPin, setLocalPinInput] = useState("");
+  const [localGeminiKey, setLocalGeminiKey] = useState(() => getStoredGeminiApiKey());
+  const hasExistingLocalPin = Boolean(getLocalPinHash());
   const [contactType, setContactType] = useState<"email" | "phone">("email");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -64,7 +78,19 @@ export const AuthView: React.FC = () => {
     setInfoMsg(null);
     setSubmitting(true);
     try {
-      if (mode === "login") {
+      if (mode === "local") {
+        if (hasExistingLocalPin && !verifyLocalPin(localPin)) {
+          setError("Incorrect local PIN/password for this device profile.");
+          setSubmitting(false);
+          return;
+        }
+        await enterOfflineMode({
+          username: localUsername.trim() || "Player",
+          pin: hasExistingLocalPin ? undefined : localPin,
+          skipPinUpdate: hasExistingLocalPin,
+          geminiApiKey: localGeminiKey,
+        });
+      } else if (mode === "login") {
         await login(username || email || phone, password);
       } else if (mode === "register") {
         if (password !== confirmPassword) {
@@ -188,8 +214,23 @@ export const AuthView: React.FC = () => {
 
         {/* Right auth card */}
         <div className="bg-slate-900 border border-slate-800 rounded-lg p-6">
-          {(mode === "login" || mode === "register") && (
+          {(mode === "local" || mode === "login" || mode === "register") && (
             <div className="cl-tab-group mb-5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("local");
+                  setError(null);
+                  setInfoMsg(null);
+                }}
+                className={`flex-1 h-8 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                  mode === "local"
+                    ? "bg-emerald-600 text-white"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Local Profile
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -218,7 +259,7 @@ export const AuthView: React.FC = () => {
                     : "text-slate-400 hover:text-white"
                 }`}
               >
-                Create Account
+                Server Account
               </button>
             </div>
           )}
@@ -273,6 +314,76 @@ export const AuthView: React.FC = () => {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
+            {mode === "local" && (
+              <>
+                <div className="p-3 rounded-lg bg-emerald-500/8 border border-emerald-500/25 text-[11px] text-emerald-200 flex items-start gap-2 leading-relaxed">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <span>
+                    All games, puzzles, stats, and settings are stored locally on your device — no
+                    cloud account or internet required.
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    Profile Username
+                  </label>
+                  <input
+                    type="text"
+                    value={localUsername}
+                    onChange={(e) => setLocalUsername(e.target.value)}
+                    placeholder="e.g. Player"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    {hasExistingLocalPin ? "Local PIN / Password" : "Optional PIN / Password (local only)"}
+                  </label>
+                  <input
+                    type="password"
+                    value={localPin}
+                    onChange={(e) => setLocalPinInput(e.target.value)}
+                    placeholder={hasExistingLocalPin ? "Enter your saved local PIN" : "Leave blank for no PIN"}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-medium text-slate-300">
+                      Gemini API Key <span className="text-slate-500">(optional)</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocalGeminiKey("");
+                        enterOfflineMode({
+                          username: localUsername.trim() || "Player",
+                          pin: hasExistingLocalPin ? undefined : localPin,
+                          skipPinUpdate: hasExistingLocalPin,
+                        });
+                      }}
+                      className="text-[11px] text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      Skip for now
+                    </button>
+                  </div>
+                  <input
+                    type="password"
+                    value={localGeminiKey}
+                    onChange={(e) => setLocalGeminiKey(e.target.value)}
+                    placeholder="AIza... (stored only on this device)"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono focus:outline-none focus:border-emerald-500"
+                  />
+                  <div className="text-[10px] text-slate-500 mt-1">
+                    Enables AI Q&amp;A coaching. You can add, update, test, or clear it anytime in Settings → API Key.
+                  </div>
+                </div>
+              </>
+            )}
+
             {mode === "register" && (
               <>
                 <div>
@@ -526,6 +637,8 @@ export const AuthView: React.FC = () => {
             >
               {submitting
                 ? "Please wait..."
+                : mode === "local"
+                ? "Enter ChessLab (Local)"
                 : mode === "login"
                 ? "Sign In to ChessLab"
                 : mode === "register"

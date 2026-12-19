@@ -1,6 +1,25 @@
-import React, { useState } from "react";
-import { X, Keyboard, Palette, Cpu, Shield, AlertTriangle, Server, WifiOff } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  X,
+  Keyboard,
+  Palette,
+  Cpu,
+  Shield,
+  AlertTriangle,
+  Server,
+  WifiOff,
+  Volume2,
+  KeyRound,
+  Trash2,
+  CheckCircle2,
+} from "lucide-react";
 import { ENGINE_CATALOG } from "../lib/stockfishWorker";
+import {
+  getStoredGeminiApiKey,
+  setStoredGeminiApiKey,
+  testGeminiApiKey,
+} from "../lib/geminiClient";
+import { playChessSound } from "../lib/soundAndVoice";
 import {
   getServerUrl,
   isOfflineStandaloneMode,
@@ -28,11 +47,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
     setPieceThemeId,
     engineSettings,
     setEngineSettings,
+    soundEnabled,
+    setSoundEnabledPref,
+    coachVoiceEnabled,
+    setCoachVoiceEnabledPref,
+    openingVoiceEnabled,
+    setOpeningVoiceEnabledPref,
+    settingsFocusSection,
     pushToast,
     bootstrapAuth,
   } = useAppStore();
   const [offlineEnabled, setOfflineEnabled] = useState(() => isOfflineStandaloneMode());
   const [serverUrlInput, setServerUrlInput] = useState(() => getServerUrl());
+  const [geminiKeyInput, setGeminiKeyInput] = useState(() => getStoredGeminiApiKey());
+  const [geminiTestStatus, setGeminiTestStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [geminiTesting, setGeminiTesting] = useState(false);
+  const apiKeySectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setGeminiKeyInput(getStoredGeminiApiKey());
+      setGeminiTestStatus(null);
+      if (settingsFocusSection === "api_key") {
+        window.setTimeout(() => {
+          apiKeySectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 60);
+      }
+    }
+  }, [open, settingsFocusSection]);
 
   if (!open) return null;
 
@@ -333,6 +375,139 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                 <span>Toggle Engine</span>
                 <kbd className="font-mono text-emerald-300">Space</kbd>
               </div>
+            </div>
+          </div>
+
+          {/* Sound Effects & Voice (TTS) */}
+          <div className="space-y-2.5 pt-4 border-t border-slate-800">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Volume2 className="w-4 h-4 text-emerald-400" />
+              Sound Effects &amp; Voice Coaching (Offline TTS)
+            </h3>
+            <div className="space-y-2">
+              <label className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div className="text-slate-200 font-medium">Sound Effects</div>
+                  <div className="text-[11px] text-slate-400">
+                    Move, capture, castle, check, game over, and puzzle audio cues.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={soundEnabled}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setSoundEnabledPref(next);
+                    if (next) playChessSound("move");
+                  }}
+                  className="accent-emerald-500"
+                />
+              </label>
+
+              <label className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div className="text-slate-200 font-medium">Coach Bubble Voice (Analysis)</div>
+                  <div className="text-[11px] text-slate-400">
+                    Reads Analysis Coach Bubble explanations aloud as moves change.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={coachVoiceEnabled}
+                  onChange={(e) => setCoachVoiceEnabledPref(e.target.checked)}
+                  className="accent-emerald-500"
+                />
+              </label>
+
+              <label className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div className="text-slate-200 font-medium">Opening Learner Voice</div>
+                  <div className="text-[11px] text-slate-400">
+                    Reads Opening Learner explanations aloud as theory lines change.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={openingVoiceEnabled}
+                  onChange={(e) => setOpeningVoiceEnabledPref(e.target.checked)}
+                  className="accent-emerald-500"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Optional AI / Gemini API Key */}
+          <div ref={apiKeySectionRef} className="space-y-2.5 pt-4 border-t border-slate-800">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-amber-400" />
+              AI / Gemini API Key (Optional)
+            </h3>
+            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
+              <div className="text-[11px] text-slate-400">
+                Stored strictly on your device in local storage. Leave empty to use 100% offline coaching silently.
+              </div>
+              <div className="flex flex-wrap gap-2 items-center">
+                <input
+                  type="password"
+                  value={geminiKeyInput}
+                  onChange={(e) => setGeminiKeyInput(e.target.value)}
+                  placeholder="Paste Gemini API key (AIza...)"
+                  className="flex-1 min-w-[200px] h-8 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-xs font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStoredGeminiApiKey(geminiKeyInput);
+                    setGeminiTestStatus(null);
+                    pushToast(
+                      geminiKeyInput.trim() ? "Gemini API key saved locally" : "Gemini API key cleared",
+                      "success"
+                    );
+                  }}
+                  className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium cursor-pointer"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  disabled={geminiTesting || !geminiKeyInput.trim()}
+                  onClick={async () => {
+                    setGeminiTesting(true);
+                    const res = await testGeminiApiKey(geminiKeyInput);
+                    setGeminiTestStatus(res);
+                    setGeminiTesting(false);
+                  }}
+                  className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-medium cursor-pointer"
+                >
+                  {geminiTesting ? "Testing…" : "Test"}
+                </button>
+                {geminiKeyInput.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGeminiKeyInput("");
+                      setStoredGeminiApiKey("");
+                      setGeminiTestStatus(null);
+                      pushToast("Gemini API key cleared", "info");
+                    }}
+                    className="h-8 px-2.5 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-center gap-1 cursor-pointer"
+                    title="Clear API key"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Clear
+                  </button>
+                )}
+              </div>
+              {geminiTestStatus && (
+                <div
+                  className={`text-[11px] flex items-center gap-1.5 ${
+                    geminiTestStatus.ok ? "text-emerald-400" : "text-rose-400"
+                  }`}
+                >
+                  {geminiTestStatus.ok && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                  <span>{geminiTestStatus.message}</span>
+                </div>
+              )}
             </div>
           </div>
 

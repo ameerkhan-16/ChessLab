@@ -15,7 +15,15 @@ import {
   Swords,
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
-import { BOT_ROSTER, BotTier, ChessBotProfile, getBotChatMessage } from "../lib/bots";
+import {
+  BOT_ROSTER,
+  BotTier,
+  ChessBotProfile,
+  chooseBotMoveFromEval,
+  getBotChatMessage,
+  getBotStrengthConfig,
+} from "../lib/bots";
+import { classifyMoveSound, playChessSound } from "../lib/soundAndVoice";
 import { ENGINE_CATALOG, StockfishEngineClient, uciPvToSan } from "../lib/stockfishWorker";
 import { useResponsiveBoardSize } from "../lib/useResponsiveBoardSize";
 import { useAppStore } from "../store/useAppStore";
@@ -76,12 +84,14 @@ export const PlayVsEngineView: React.FC = () => {
   const [hintText, setHintText] = useState<string | null>(null);
   const [evalCp, setEvalCp] = useState<number | null>(0);
   const [mate, setMate] = useState<number | null>(null);
-  const [gameStatus, setGameStatus] = useState<string>("Ready to play");
+  const [gameStatus, setGameStatus] = useState<string>("Pick your bot and side, then tap Play");
+  const [gameStarted, setGameStarted] = useState<boolean>(false);
   const [threefoldAvailable, setThreefoldAvailable] = useState(false);
   const [eveRunning, setEveRunning] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [chatLog, setChatLog] = useState<ChatMsg[]>([]);
 
+  const boardContainerRef = useRef<HTMLDivElement | null>(null);
   const engineWhiteRef = useRef<StockfishEngineClient | null>(null);
   const engineBlackRef = useRef<StockfishEngineClient | null>(null);
   const eveStopRef = useRef(false);
@@ -195,17 +205,24 @@ export const PlayVsEngineView: React.FC = () => {
       }
 
       if (!chosenUci) {
+        const botCfg = bot ? getBotStrengthConfig(bot) : null;
+        const reqDepth = botCfg ? botCfg.depth : depth;
+        const reqMovetime = botCfg ? botCfg.movetimeMs : depth > 24 ? 0 : Math.max(250, depth * 80);
+        const reqMultiPv = botCfg ? botCfg.multiPv : 1;
+        const reqSkill = botCfg ? botCfg.skillLevel : skill;
         const res = await client.analyzePosition(chess.fen(), {
-          depth,
-          movetimeMs: depth > 24 ? 0 : Math.max(250, depth * 80),
-          multiPv: 1,
-          skillLevel: skill,
+          depth: reqDepth,
+          movetimeMs: reqMovetime,
+          multiPv: reqMultiPv,
+          skillLevel: reqSkill,
+          limitStrength: botCfg ? botCfg.limitStrength : false,
+          uciElo: botCfg ? botCfg.uciElo : undefined,
           engineId: engId,
           profile: prof,
         });
         setEvalCp(res.eval_cp);
         setMate(res.mate);
-        chosenUci = res.best_move_uci;
+        chosenUci = bot ? chooseBotMoveFromEval(bot, res) : res.best_move_uci;
 
         // Check for dramatic eval shift to trigger contextual bot chat
         if (bot && res.eval_cp !== null) {
@@ -238,6 +255,15 @@ export const PlayVsEngineView: React.FC = () => {
           setHintText(null);
 
           const ended = evaluateGameEnd(chess, bot);
+          playChessSound(
+            classifyMoveSound({
+              san: move.san,
+              flags: move.flags,
+              captured: move.captured,
+              isCheck: chess.inCheck(),
+              isGameOver: ended,
+            })
+          );
           if (!ended && bot) {
             if (chess.inCheck()) {
               appendChat(bot.name, getBotChatMessage(bot, "check", move.san));
@@ -258,6 +284,34 @@ export const PlayVsEngineView: React.FC = () => {
     return null;
   };
 
+  const clearStaleMatchPreview = (nextStatus = "Pick your side, then tap Play") => {
+    eveStopRef.current = true;
+    setEveRunning(false);
+    engineWhiteRef.current?.stopSearch();
+    engineBlackRef.current?.stopSearch();
+    setThinking(false);
+    const fresh = new Chess();
+    gameRef.current = fresh;
+    prevEvalRef.current = 0;
+    setPrevFen(fresh.fen());
+    setFen(fresh.fen());
+    setMovesSan([]);
+    setLastMoveUci(null);
+    setHintArrows([]);
+    setHintText(null);
+    setEvalCp(0);
+    setMate(null);
+    setThreefoldAvailable(false);
+    setGameStarted(false);
+    setGameStatus(nextStatus);
+  };
+
+  const scrollToBoard = () => {
+    window.setTimeout(() => {
+      boardContainerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 40);
+  };
+
   const startWithSidePreference = async (
     pref: "white" | "black" | "random",
     targetMode = mode,
@@ -267,6 +321,8 @@ export const PlayVsEngineView: React.FC = () => {
     const resolved: "white" | "black" =
       pref === "random" ? (Math.random() < 0.5 ? "white" : "black") : pref;
     setHumanColor(resolved);
+    setGameStarted(true);
+    scrollToBoard();
     await resetGame(resolved, targetMode, targetBot, pref === "random");
   };
 
@@ -328,7 +384,17 @@ export const PlayVsEngineView: React.FC = () => {
       setHintText(null);
 
       const bot = mode === "bots" ? selectedBot : undefined;
+      if (!gameStarted) setGameStarted(true);
       const ended = evaluateGameEnd(chess, bot);
+      playChessSound(
+        classifyMoveSound({
+          san: move.san,
+          flags: move.flags,
+          captured: move.captured,
+          isCheck: chess.inCheck(),
+          isGameOver: ended,
+        })
+      );
       if (!ended) {
         if (bot && (move.flags.includes("k") || move.flags.includes("q")) && Math.random() < 0.7) {
           appendChat(bot.name, getBotChatMessage(bot, "castle", move.san));
@@ -352,6 +418,7 @@ export const PlayVsEngineView: React.FC = () => {
         movetimeMs: 850,
         multiPv: 2,
         skillLevel: 20,
+        limitStrength: false,
         engineId: selectedEngineId,
       });
       setEvalCp(res.eval_cp);
@@ -486,7 +553,7 @@ export const PlayVsEngineView: React.FC = () => {
 
   return (
     <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
-      <div className="flex flex-col gap-2 items-center w-full">
+      <div ref={boardContainerRef} className="flex flex-col gap-2 items-center w-full scroll-mt-14">
         <div className="w-full" style={{ maxWidth: boardSize + 34 }}>
           <OfflineCoachBubble
             fenBefore={prevFen}
@@ -551,7 +618,7 @@ export const PlayVsEngineView: React.FC = () => {
               type="button"
               onClick={() => {
                 setMode("bots");
-                resetGame(humanColor, "bots", selectedBot);
+                clearStaleMatchPreview("Select a bot and side, then tap Play");
               }}
               className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
                 mode === "bots" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
@@ -564,7 +631,7 @@ export const PlayVsEngineView: React.FC = () => {
               type="button"
               onClick={() => {
                 setMode("custom_engine");
-                resetGame(humanColor, "custom_engine", selectedBot);
+                clearStaleMatchPreview("Configure engine and side, then tap Play");
               }}
               className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
                 mode === "custom_engine" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
@@ -577,7 +644,7 @@ export const PlayVsEngineView: React.FC = () => {
               type="button"
               onClick={() => {
                 setMode("engine_vs_engine");
-                resetGame("white", "engine_vs_engine", selectedBot);
+                clearStaleMatchPreview("Configure both engines and start match");
               }}
               className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
                 mode === "engine_vs_engine" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
@@ -619,7 +686,7 @@ export const PlayVsEngineView: React.FC = () => {
                     const first = BOT_ROSTER.find((b) => b.tier === tier);
                     if (first) {
                       setSelectedBot(first);
-                      startWithSidePreference(sidePreference, "bots", first);
+                      clearStaleMatchPreview(`Selected ${first.name} (${first.elo}) — tap Play to start`);
                     }
                   }}
                   className={`px-2 py-1.5 rounded-xl border text-[11px] font-medium cursor-pointer text-center ${
@@ -641,7 +708,7 @@ export const PlayVsEngineView: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setSelectedBot(bot);
-                    startWithSidePreference(sidePreference, "bots", bot);
+                    clearStaleMatchPreview(`Selected ${bot.name} (${bot.elo}) — tap Play to start`);
                   }}
                   className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
                     selectedBot.id === bot.id
@@ -672,7 +739,7 @@ export const PlayVsEngineView: React.FC = () => {
                 <div className="grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
-                    onClick={() => startWithSidePreference("white", "bots", selectedBot)}
+                    onClick={() => setSidePreference("white")}
                     className={`py-2 rounded-xl border font-semibold cursor-pointer ${
                       sidePreference === "white"
                         ? "border-emerald-500 bg-emerald-600 text-white"
@@ -683,7 +750,7 @@ export const PlayVsEngineView: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => startWithSidePreference("random", "bots", selectedBot)}
+                    onClick={() => setSidePreference("random")}
                     className={`py-2 rounded-xl border font-semibold flex items-center justify-center gap-1 cursor-pointer ${
                       sidePreference === "random"
                         ? "border-emerald-500 bg-emerald-600 text-white"
@@ -695,7 +762,7 @@ export const PlayVsEngineView: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => startWithSidePreference("black", "bots", selectedBot)}
+                    onClick={() => setSidePreference("black")}
                     className={`py-2 rounded-xl border font-semibold cursor-pointer ${
                       sidePreference === "black"
                         ? "border-emerald-500 bg-emerald-600 text-white"
@@ -721,6 +788,16 @@ export const PlayVsEngineView: React.FC = () => {
                 </select>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => startWithSidePreference(sidePreference, "bots", selectedBot)}
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-sm"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              Play vs {selectedBot.name} ({selectedBot.elo}) as{" "}
+              {sidePreference === "random" ? "Random Side" : sidePreference === "white" ? "White" : "Black"}
+            </button>
           </div>
         )}
 
@@ -748,7 +825,7 @@ export const PlayVsEngineView: React.FC = () => {
                 <div className="grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
-                    onClick={() => startWithSidePreference("white", "custom_engine", selectedBot)}
+                    onClick={() => setSidePreference("white")}
                     className={`py-2 rounded-xl border font-semibold cursor-pointer ${
                       sidePreference === "white"
                         ? "border-emerald-500 bg-emerald-600 text-white"
@@ -759,7 +836,7 @@ export const PlayVsEngineView: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => startWithSidePreference("random", "custom_engine", selectedBot)}
+                    onClick={() => setSidePreference("random")}
                     className={`py-2 rounded-xl border font-semibold flex items-center justify-center gap-1 cursor-pointer ${
                       sidePreference === "random"
                         ? "border-emerald-500 bg-emerald-600 text-white"
@@ -771,7 +848,7 @@ export const PlayVsEngineView: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => startWithSidePreference("black", "custom_engine", selectedBot)}
+                    onClick={() => setSidePreference("black")}
                     className={`py-2 rounded-xl border font-semibold cursor-pointer ${
                       sidePreference === "black"
                         ? "border-emerald-500 bg-emerald-600 text-white"
@@ -783,6 +860,16 @@ export const PlayVsEngineView: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => startWithSidePreference(sidePreference, "custom_engine", selectedBot)}
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              Play vs Custom Engine as{" "}
+              {sidePreference === "random" ? "Random Side" : sidePreference === "white" ? "White" : "Black"}
+            </button>
 
             <div>
               <label className="block text-slate-400 mb-1">
@@ -912,7 +999,7 @@ export const PlayVsEngineView: React.FC = () => {
           </div>
         )}
 
-        {mode !== "engine_vs_engine" && (
+        {mode !== "engine_vs_engine" && (gameStarted || movesSan.length > 0) && (
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -951,22 +1038,24 @@ export const PlayVsEngineView: React.FC = () => {
           </div>
         )}
 
-        {/* Move log */}
-        <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 max-h-44 overflow-y-auto">
-          <div className="text-[11px] font-semibold text-slate-400 mb-1.5">Moves Played</div>
-          <div className="flex flex-wrap gap-1.5 font-mono text-xs text-slate-200">
-            {movesSan.length === 0 ? (
-              <span className="text-slate-500">No moves yet.</span>
-            ) : (
-              movesSan.map((san, idx) => (
-                <span key={idx}>
-                  {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}. ` : ""}
-                  {san}
-                </span>
-              ))
-            )}
+        {/* Move log — hidden when browsing/selecting a new bot before starting */}
+        {(gameStarted || movesSan.length > 0 || mode === "engine_vs_engine") && (
+          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 max-h-44 overflow-y-auto">
+            <div className="text-[11px] font-semibold text-slate-400 mb-1.5">Moves Played</div>
+            <div className="flex flex-wrap gap-1.5 font-mono text-xs text-slate-200">
+              {movesSan.length === 0 ? (
+                <span className="text-slate-500">No moves yet.</span>
+              ) : (
+                movesSan.map((san, idx) => (
+                  <span key={idx}>
+                    {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}. ` : ""}
+                    {san}
+                  </span>
+                ))
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
