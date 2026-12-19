@@ -10,7 +10,6 @@ import {
   Eye,
   Flag,
   Lightbulb,
-  MessageSquare,
   Play,
   RotateCcw,
   Save,
@@ -19,6 +18,8 @@ import {
   Star,
   Swords,
   Undo2,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import {
@@ -37,7 +38,7 @@ import {
   saveBotDefaults,
   StarCount,
 } from "../lib/offlineStorage";
-import { classifyMoveSound, playChessSound } from "../lib/soundAndVoice";
+import { classifyMoveSound, playChessSound, speakText } from "../lib/soundAndVoice";
 import { ENGINE_CATALOG, StockfishEngineClient, uciPvToSan } from "../lib/stockfishWorker";
 import {
   buildPieceOnlyHint,
@@ -49,7 +50,6 @@ import { useAppStore } from "../store/useAppStore";
 import { EngineId } from "../types/chess";
 import { AnalysisBoard } from "./AnalysisBoard";
 import { EvalBar } from "./EvalBar";
-import { OfflineCoachBubble } from "./OfflineCoachBubble";
 import { WorkspaceSettingsSheet } from "./WorkspaceSettingsSheet";
 
 interface ChatMsg {
@@ -100,6 +100,8 @@ export const PlayVsEngineView: React.FC = () => {
     boardThemeId,
     pieceThemeId,
     engineSettings,
+    coachVoiceEnabled,
+    setCoachVoiceEnabledPref,
     user,
     fetchGames,
     selectGame,
@@ -155,7 +157,6 @@ export const PlayVsEngineView: React.FC = () => {
 
   const gameRef = useRef<Chess>(new Chess());
   const [fen, setFen] = useState(gameRef.current.fen());
-  const [prevFen, setPrevFen] = useState<string>(new Chess().fen());
   const [movesSan, setMovesSan] = useState<string[]>([]);
   const [lastMoveUci, setLastMoveUci] = useState<string | null>(null);
   const [hintArrows, setHintArrows] = useState<Arrow[]>([]);
@@ -368,12 +369,10 @@ export const PlayVsEngineView: React.FC = () => {
         const from = chosenUci.slice(0, 2);
         const to = chosenUci.slice(2, 4);
         const promotion = chosenUci.length > 4 ? chosenUci[4] : undefined;
-        const moveBeforeFen = chess.fen();
         const move = chess.move({ from, to, promotion });
         if (move) {
           const nextFen = chess.fen();
           const nextMoves = chess.history();
-          setPrevFen(moveBeforeFen);
           setFen(nextFen);
           setMovesSan(nextMoves);
           setLastMoveUci(chosenUci);
@@ -420,7 +419,6 @@ export const PlayVsEngineView: React.FC = () => {
     const fresh = new Chess();
     gameRef.current = fresh;
     prevEvalRef.current = 0;
-    setPrevFen(fresh.fen());
     setFen(fresh.fen());
     setMovesSan([]);
     setLastMoveUci(null);
@@ -512,7 +510,6 @@ export const PlayVsEngineView: React.FC = () => {
     const hist = chess.history({ verbose: true });
     const last = hist[hist.length - 1];
     setFen(chess.fen());
-    setPrevFen(last?.before || new Chess().fen());
     setMovesSan(chess.history());
     setLastMoveUci(last ? `${last.from}${last.to}${last.promotion || ""}` : null);
     setHintArrows([]);
@@ -586,13 +583,11 @@ export const PlayVsEngineView: React.FC = () => {
     const chess = gameRef.current;
     const turnColor = chess.turn() === "w" ? "white" : "black";
     if (turnColor !== humanColor || chess.isGameOver() || chess.isThreefoldRepetition()) return false;
-    const moveBeforeFen = chess.fen();
     try {
       const move = chess.move({ from, to, promotion: promotion || "q" });
       if (!move) return false;
       const nextFen = chess.fen();
       const nextMoves = chess.history();
-      setPrevFen(moveBeforeFen);
       setFen(nextFen);
       setMovesSan(nextMoves);
       setLastMoveUci(`${from}${to}${promotion || ""}`);
@@ -876,18 +871,85 @@ export const PlayVsEngineView: React.FC = () => {
           </div>
         </div>
 
-        {/* Focused Match Grid */}
-        <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
+        {/* Focused Match Grid — stretches cleanly to fill viewport without blank white voids */}
+        <div className="grid md:grid-cols-[auto_1fr] gap-3.5 items-stretch w-full max-w-full min-w-0">
           {/* Board Column */}
           <div className="flex flex-col gap-2 items-center w-full max-w-full min-w-0">
-            <div className="w-full max-w-full min-w-0" style={{ maxWidth: showEvalBar ? boardSize + 28 : boardSize }}>
-              <OfflineCoachBubble
-                fenBefore={prevFen}
-                moveUci={lastMoveUci}
-                moveSan={movesSan.length ? movesSan[movesSan.length - 1] : null}
-                ply={movesSan.length}
-                voiceChannel="coach"
-              />
+            {/* Compact Bubble-Style Bot Card directly above board (NO Coach Bubble in Bot Matches) */}
+            <div
+              className="w-full max-w-full min-w-0 min-h-[82px] flex flex-col justify-end"
+              style={{ maxWidth: showEvalBar ? boardSize + 28 : boardSize }}
+            >
+              {(() => {
+                const latestQuip =
+                  mode === "bots"
+                    ? chatLog[chatLog.length - 1]?.text || selectedBot.tagline
+                    : gameStatus;
+                const botAvatar = mode === "bots" ? selectedBot.avatar : "🤖";
+                const botName =
+                  mode === "bots"
+                    ? selectedBot.name
+                    : mode === "custom_engine"
+                    ? ENGINE_CATALOG.find((e) => e.id === selectedEngineId)?.shortName || "Engine"
+                    : "Engine vs Engine";
+                const botEloLabel =
+                  mode === "bots"
+                    ? String(selectedBot.elo)
+                    : mode === "custom_engine"
+                    ? `Lvl ${skillLevel}`
+                    : `${whiteBotSkill} vs ${blackBotSkill}`;
+                return (
+                  <div
+                    data-testid="bot-bubble-card"
+                    className="w-full flex items-start gap-2.5 px-3 py-2.5 rounded-lg bg-slate-900 border border-emerald-500/35 shadow-sm"
+                  >
+                    <div className="w-8 h-8 rounded-md bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center shrink-0 text-lg leading-none">
+                      {botAvatar}
+                    </div>
+                    <div className="flex-1 min-w-0 flex flex-col gap-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[13.5px] font-bold text-white truncate min-w-0">
+                          {botName}
+                        </span>
+                        <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 shrink-0">
+                          {botEloLabel}
+                        </span>
+                        {thinking && (
+                          <span className="text-[10px] font-mono text-amber-300 shrink-0">
+                            Thinking…
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !coachVoiceEnabled;
+                            setCoachVoiceEnabledPref(next);
+                            if (next) {
+                              speakText(`${botName}. ${latestQuip}`, "coach", undefined, { force: true });
+                            }
+                          }}
+                          title={coachVoiceEnabled ? "Mute bot voice" : "Read bot quips aloud"}
+                          aria-label={coachVoiceEnabled ? "Mute bot voice" : "Enable bot voice"}
+                          className={`ml-auto w-7 h-7 rounded-md border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                            coachVoiceEnabled
+                              ? "bg-emerald-600 border-emerald-500 text-white"
+                              : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
+                          }`}
+                        >
+                          {coachVoiceEnabled ? (
+                            <Volume2 className="w-3.5 h-3.5" />
+                          ) : (
+                            <VolumeX className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                      <p className="text-[12.5px] text-slate-200 leading-snug break-words">
+                        {latestQuip}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
@@ -914,8 +976,8 @@ export const PlayVsEngineView: React.FC = () => {
             </div>
           </div>
 
-          {/* Right Panel: Victory Rating / Assistance Controls / Move List / Chat */}
-          <div className="space-y-3 min-w-0">
+          {/* Right Panel: Victory Rating / Assistance Controls / Full-Height Move List */}
+          <div className="flex flex-col gap-3 min-w-0 h-full">
             {/* Post-Game Victory Star Rating Summary */}
             {victorySummary && (
               <div className="p-4 rounded-lg bg-slate-900 border border-amber-500/40 space-y-2.5 text-xs">
@@ -1086,48 +1148,36 @@ export const PlayVsEngineView: React.FC = () => {
               </div>
             )}
 
-            {/* Move List */}
-            <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 space-y-1.5 max-h-48 overflow-y-auto">
-              <div className="text-[11px] font-semibold text-slate-400">Moves Played ({movesSan.length})</div>
-              <div className="flex flex-wrap gap-1.5 font-mono text-xs text-slate-200">
-                {movesSan.length === 0 ? (
-                  <span className="text-slate-500">No moves yet.</span>
-                ) : (
-                  movesSan.map((san, idx) => (
-                    <span key={idx}>
-                      {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}. ` : ""}
-                      {san}
-                    </span>
-                  ))
-                )}
+            {/* Full-Height Move List filling remaining space cleanly */}
+            <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 space-y-2 flex-1 min-h-[160px] max-h-[420px] md:max-h-none overflow-y-auto flex flex-col">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400 shrink-0">
+                <span>Moves Played ({movesSan.length})</span>
+                <span className="font-mono text-slate-500">
+                  {movesSan.length === 0 ? "Start" : `Move ${Math.ceil(movesSan.length / 2)}`}
+                </span>
               </div>
+              {movesSan.length === 0 ? (
+                <div className="flex-1 flex items-center justify-center text-xs text-slate-500">
+                  Make your first move on the board to begin.
+                </div>
+              ) : (
+                <div className="grid grid-cols-[32px_1fr_1fr] gap-x-2 gap-y-1 font-mono text-xs text-slate-200 content-start">
+                  {Array.from({ length: Math.ceil(movesSan.length / 2) }, (_, rowIdx) => {
+                    const wMove = movesSan[rowIdx * 2];
+                    const bMove = movesSan[rowIdx * 2 + 1];
+                    return (
+                      <React.Fragment key={rowIdx}>
+                        <span className="text-slate-500">{rowIdx + 1}.</span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-950/60">{wMove}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-950/60">
+                          {bMove || ""}
+                        </span>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-
-            {/* Compact Bot Chat */}
-            {mode === "bots" && (
-              <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 space-y-2 min-w-0">
-                <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-0.5 text-xs min-w-0">
-                  <span className="font-semibold text-white inline-flex items-center gap-1.5 shrink-0">
-                    <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
-                    {selectedBot.name} <span className="font-mono text-slate-400">({selectedBot.elo})</span>
-                  </span>
-                  <span className="text-[11px] text-slate-400 break-words min-w-0 leading-snug">
-                    {selectedBot.tagline}
-                  </span>
-                </div>
-                <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1">
-                  {chatLog.map((c, idx) => (
-                    <div
-                      key={idx}
-                      className="px-2.5 py-1.5 rounded-md bg-slate-950 border border-slate-800 text-xs flex justify-between gap-2 min-w-0"
-                    >
-                      <span className="text-slate-200 break-words min-w-0">{c.text}</span>
-                      <span className="text-[10px] font-mono text-slate-500 shrink-0">{c.time}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         </div>
 

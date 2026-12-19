@@ -5,11 +5,13 @@ import { handleOfflineApiRequest } from "../lib/offlineBackend";
 import {
   getBotDefaults,
   getBotStarsMap,
+  getCompletedDrillIds,
   getPendingPuzzleIds,
   getPuzzleJourneyStats,
   getPuzzleResumeState,
   getPuzzleStarsMap,
   getPuzzleStreak,
+  markDrillCompleted,
   markPuzzlePending,
   recordBotVictory,
   recordPuzzleStars,
@@ -184,5 +186,21 @@ describe("ChessLab v4.4 features", () => {
       genPuzzleKey: "pending-b",
     });
     expect(getPuzzleResumeState()?.statusFilter).toBe("pending");
+  });
+
+  it("bundles 100+ unique balanced drills and persists completed drill IDs", async () => {
+    const drills = await handleOfflineApiRequest<any[]>("/api/training/drills");
+    expect(drills.length).toBeGreaterThanOrEqual(100);
+    const byCat = drills.reduce((acc: Record<string, number>, d) => {
+      acc[d.category] = (acc[d.category] || 0) + 1;
+      return acc;
+    }, {});
+    expect(byCat.endgame).toBeGreaterThanOrEqual(30);
+    expect(byCat.tactical).toBeGreaterThanOrEqual(30);
+    expect(byCat.positional).toBeGreaterThanOrEqual(30);
+    expect(new Set(drills.map((d) => d.id)).size).toBe(drills.length);
+
+    markDrillCompleted(drills[0].id);
+    expect(getCompletedDrillIds().has(drills[0].id)).toBe(true);
   });
 });

@@ -726,7 +726,7 @@ export function App() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 max-w-[1600px] w-full overflow-x-hidden mx-auto p-2 sm:p-3.5 min-w-0">
+      <main className="flex-1 max-w-[1600px] w-full overflow-x-hidden mx-auto p-2 sm:p-2.5 min-w-0 flex flex-col">
         {activeTab === "analysis" && reviewStep === "summary" && (
           <div className="max-w-3xl mx-auto space-y-3 w-full min-w-0">
             <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 flex items-center justify-between gap-2 text-xs cl-safe-top">
@@ -839,7 +839,7 @@ export function App() {
                 </div>
               </div>
             )}
-          <div className="grid xl:grid-cols-[auto_370px_340px] md:grid-cols-[auto_minmax(280px,1fr)] gap-3.5 items-start w-full max-w-full min-w-0">
+          <div className="grid xl:grid-cols-[auto_370px_340px] md:grid-cols-[auto_minmax(280px,1fr)] gap-3 items-stretch w-full max-w-full min-w-0">
             {/* Board Column */}
             <div className="flex flex-col gap-2 w-full max-w-full min-w-0">
               {/* Compact Game Header + Direct Search & Filter (hidden in Analysis/Review Focus Mode) */}

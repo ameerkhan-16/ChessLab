@@ -1006,7 +1006,7 @@ export const TrainingView: React.FC = () => {
     };
 
     return (
-      <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
+      <div className="grid md:grid-cols-[auto_1fr] gap-3.5 items-stretch w-full max-w-full min-w-0">
         <div className="flex flex-col items-center gap-2 w-full max-w-full min-w-0">
           {/* Strictly fixed-height Coach Bubble directly above the board — zero vertical jump (Δy = 0px) */}
           <div style={{ maxWidth: boardSize }} className="w-full max-w-full min-w-0">
@@ -1113,7 +1113,7 @@ export const TrainingView: React.FC = () => {
           )}
         </div>
 
-        <div className="space-y-3 min-w-0">
+        <div className="flex flex-col gap-3 min-w-0 h-full">
           {p && (() => {
             const bestEarned =
               (p.puzzle_key ? puzzleStarsMap[p.puzzle_key] : 0) || p.best_stars || 0;
@@ -1134,55 +1134,103 @@ export const TrainingView: React.FC = () => {
               usedHint: opts.usedHint,
               usedShowMove: opts.usedShowMove,
             });
+            const totalCat = puzzleMeta?.total || opts.list.length || 1;
+            const jPct = Math.min(100, (journeyStats.solvedCount / Math.max(1, totalCat)) * 100);
             return (
-              <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-white text-sm flex items-center gap-1.5 min-w-0">
-                    {isPersistedSolved && (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    )}
-                    <span className="truncate">{p.title}</span>
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5 font-mono">
-                    <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300">
-                      {p.rating}
+              <>
+                <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-white text-sm flex items-center gap-1.5 min-w-0">
+                      {isPersistedSolved && (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      )}
+                      <span className="truncate">{p.title}</span>
                     </span>
-                    {mateLabel && (
-                      <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300">
-                        {mateLabel}
+                    <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                      <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300">
+                        {p.rating}
                       </span>
-                    )}
-                    {themeLabel && (
-                      <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300 capitalize">
-                        {themeLabel}
-                      </span>
-                    )}
+                      {mateLabel && (
+                        <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300">
+                          {mateLabel}
+                        </span>
+                      )}
+                      {themeLabel && (
+                        <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300 capitalize">
+                          {themeLabel}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-slate-400">
+                    <span className="capitalize">
+                      {p.side_to_move} to move • Step {opts.solved ? totalPlayerMoves : currentStepMove} of{" "}
+                      {totalPlayerMoves}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {!opts.solved && (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                          Potential: <MiniStars count={activePotentialStars} />
+                        </span>
+                      )}
+                      {bestEarned > 0 ? (
+                        <span className="inline-flex items-center gap-1 text-amber-300 font-medium">
+                          Best: <MiniStars count={bestEarned} size="sm" />
+                        </span>
+                      ) : isPersistedSolved ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Solved
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-400">
-                  <span className="capitalize">
-                    {p.side_to_move} to move • Step {opts.solved ? totalPlayerMoves : currentStepMove} of{" "}
-                    {totalPlayerMoves}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {!opts.solved && (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-                        Potential: <MiniStars count={activePotentialStars} />
+
+                {/* Compact Journey Snapshot filling side column cleanly */}
+                <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 text-xs space-y-2.5 flex-1 flex flex-col justify-between">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-white flex items-center gap-1.5">
+                        <Trophy className="w-4 h-4 text-amber-400" />
+                        Journey Progress
                       </span>
-                    )}
-                    {bestEarned > 0 ? (
-                      <span className="inline-flex items-center gap-1 text-amber-300 font-medium">
-                        Best: <MiniStars count={bestEarned} size="sm" />
+                      <span className="font-mono text-amber-300 inline-flex items-center gap-1">
+                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                        {journeyStats.totalStars}
                       </span>
-                    ) : isPersistedSolved ? (
-                      <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Solved
-                      </span>
-                    ) : null}
+                    </div>
+                    <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                      <div className="h-full bg-emerald-500 transition-all" style={{ width: `${jPct}%` }} />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1 text-center font-mono">
+                      <div className="p-2 rounded bg-slate-950 border border-slate-800">
+                        <div className="text-[10px] text-slate-400">3★ Clean</div>
+                        <div className="text-sm font-semibold text-amber-300">{journeyStats.threeStars}</div>
+                      </div>
+                      <div className="p-2 rounded bg-slate-950 border border-slate-800">
+                        <div className="text-[10px] text-slate-400">2★ Hint</div>
+                        <div className="text-sm font-semibold text-sky-300">{journeyStats.twoStars}</div>
+                      </div>
+                      <div className="p-2 rounded bg-slate-950 border border-slate-800">
+                        <div className="text-[10px] text-slate-400">1★ Shown</div>
+                        <div className="text-sm font-semibold text-slate-300">{journeyStats.oneStar}</div>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-1">
+                      <span>Solved: <strong className="text-white font-mono">{journeyStats.solvedCount}/{totalCat}</strong></span>
+                      <span>Pending: <strong className="text-amber-300 font-mono">{pendingIds.size}</strong></span>
+                      <span>Streak: <strong className="text-emerald-400 font-mono">{puzzleStreak}</strong></span>
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded bg-slate-950 border border-slate-800 text-[11px] text-slate-400 leading-relaxed">
+                    <strong className="text-slate-200">Star Rules:</strong> Solve with zero help for{" "}
+                    <span className="text-amber-300">★★★</span>, piece-only <strong>Hint</strong> for{" "}
+                    <span className="text-sky-300">★★☆</span>, or <strong>Show Move</strong> for{" "}
+                    <span className="text-slate-300">★☆☆</span>.
                   </div>
                 </div>
-              </div>
+              </>
             );
           })()}
         </div>

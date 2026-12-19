@@ -18,6 +18,7 @@ export const STORAGE_KEYS = {
   PUZZLE_RESUME: "chesslab_puzzle_resume_state",
   BOT_STARS: "chesslab_bot_stars",
   BOT_DEFAULTS: "chesslab_bot_defaults",
+  COMPLETED_DRILLS: "chesslab_completed_drill_ids",
   LICHESS_CACHE: "chesslab_lichess_explorer_cache",
 };
 
@@ -39,6 +40,7 @@ export const MIRRORED_PERSISTENCE_KEYS: string[] = [
   STORAGE_KEYS.PUZZLE_RESUME,
   STORAGE_KEYS.BOT_STARS,
   STORAGE_KEYS.BOT_DEFAULTS,
+  STORAGE_KEYS.COMPLETED_DRILLS,
   "chesslab_theme",
   "chesslab_app_theme",
   "chesslab_board_theme",
@@ -338,6 +340,26 @@ export function saveBotDefaults(patch: Partial<BotDefaults>): BotDefaults {
   return next;
 }
 
+export function getCompletedDrillIds(): Set<string> {
+  try {
+    const raw = safeLsGet(STORAGE_KEYS.COMPLETED_DRILLS);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function markDrillCompleted(drillId: string): Set<string> {
+  const set = getCompletedDrillIds();
+  if (drillId) {
+    set.add(drillId);
+    safeLsSet(STORAGE_KEYS.COMPLETED_DRILLS, JSON.stringify(Array.from(set)));
+  }
+  return set;
+}
+
 export interface PuzzleResumeState {
   tier: string;
   modeTheme: string;
@@ -615,9 +637,17 @@ export async function hydratePersistenceFromIdb(): Promise<void> {
             const a: string[] = JSON.parse(lsVal) || [];
             const b: string[] = JSON.parse(idbVal) || [];
             const solved = getSolvedPuzzleIds();
-            const merged = JSON.stringify(
-              Array.from(new Set([...a, ...b])).filter((k) => !solved.has(k))
-            );
+            const raw = JSON.stringify(Array.from(new Set([...a, ...b])).filter((k) => !solved.has(k)));
+            localStorage.setItem(key, raw);
+            mirrorKeyToIdb(key, raw);
+          } catch {
+            // ignore
+          }
+        } else if (key === STORAGE_KEYS.COMPLETED_DRILLS) {
+          try {
+            const a: string[] = JSON.parse(lsVal) || [];
+            const b: string[] = JSON.parse(idbVal) || [];
+            const merged = JSON.stringify(Array.from(new Set([...a, ...b])));
             localStorage.setItem(key, merged);
             mirrorKeyToIdb(key, merged);
           } catch {

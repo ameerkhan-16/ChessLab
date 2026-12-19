@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { classifyLiveMove } from "../lib/liveClassifier";
+import { getCompletedDrillIds, markDrillCompleted } from "../lib/offlineStorage";
 import { StockfishEngineClient } from "../lib/stockfishWorker";
 import { formatEvalScore } from "../lib/themes";
 import { useResponsiveBoardSize } from "../lib/useResponsiveBoardSize";
@@ -59,7 +60,10 @@ export const DrillArena: React.FC = () => {
   const [category, setCategory] = useState<"all" | "endgame" | "tactical" | "positional">("all");
   const [subFilter, setSubFilter] = useState<string>("all");
   const [activeDrillId, setActiveDrillId] = useState<string>("");
-  const [completedIds, setCompletedIds] = useState<Set<string>>(new Set());
+  const [completedIds, setCompletedIds] = useState<Set<string>>(() => getCompletedDrillIds());
+  const recordDrillDone = (id: string) => {
+    setCompletedIds(markDrillCompleted(id));
+  };
 
   const chessRef = useRef<Chess>(new Chess());
   const engineRef = useRef<StockfishEngineClient | null>(null);
@@ -172,7 +176,7 @@ export const DrillArena: React.FC = () => {
       const winner = chessAfter.turn() === "w" ? "black" : "white";
       if (winner === drill.side_to_move) {
         setDrillCompleted(true);
-        setCompletedIds((prev) => new Set(prev).add(drill.id));
+        recordDrillDone(drill.id);
         setCoachNote({
           headline: `Checkmate! ${drill.title} Complete`,
           body: drill.coach_success,
@@ -184,7 +188,7 @@ export const DrillArena: React.FC = () => {
     if (chessAfter.isDraw() || chessAfter.isStalemate() || chessAfter.isInsufficientMaterial()) {
       if (drill.goal_type === "hold_draw") {
         setDrillCompleted(true);
-        setCompletedIds((prev) => new Set(prev).add(drill.id));
+        recordDrillDone(drill.id);
         setCoachNote({
           headline: `Draw Held! ${drill.title} Complete`,
           body: drill.coach_success,
@@ -205,7 +209,7 @@ export const DrillArena: React.FC = () => {
         (["brilliant", "great", "best", "excellent"].includes(cls.classification) && plyCount >= 2))
     ) {
       setDrillCompleted(true);
-      setCompletedIds((prev) => new Set(prev).add(drill.id));
+      recordDrillDone(drill.id);
       setCoachNote({
         headline: `Plan Executed! (${moveSan})`,
         body: `${drill.coach_success} Stockfish eval: ${formatEvalScore(evalAfterCp, mateAfter)}.`,
@@ -220,7 +224,7 @@ export const DrillArena: React.FC = () => {
       humanPerspectiveCp >= drill.target_eval_cp
     ) {
       setDrillCompleted(true);
-      setCompletedIds((prev) => new Set(prev).add(drill.id));
+      recordDrillDone(drill.id);
       setCoachNote({
         headline: `Fortress Holding! (${moveSan})`,
         body: `${drill.coach_success} Current eval: ${formatEvalScore(evalAfterCp, mateAfter)}.`,
@@ -310,7 +314,7 @@ export const DrillArena: React.FC = () => {
                 } else if (chess.isDraw()) {
                   if (activeDrill.goal_type === "hold_draw") {
                     setDrillCompleted(true);
-                    setCompletedIds((prev) => new Set(prev).add(activeDrill.id));
+                    recordDrillDone(activeDrill.id);
                     setCoachNote({
                       headline: `Draw Held! ${activeDrill.title} Complete`,
                       body: activeDrill.coach_success,
@@ -326,7 +330,7 @@ export const DrillArena: React.FC = () => {
         // Fallback if WASM engine unavailable in test environment
         if (fenBeforeMove === activeDrill.fen && uci === activeDrill.recommended_move_uci) {
           setDrillCompleted(true);
-          setCompletedIds((prev) => new Set(prev).add(activeDrill.id));
+          recordDrillDone(activeDrill.id);
           setCoachNote({
             headline: `Strong Start! (${mv.san})`,
             body: activeDrill.coach_success,
@@ -482,7 +486,7 @@ export const DrillArena: React.FC = () => {
       </div>
 
       {/* Right: Categorized Drills Library */}
-      <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-4 min-w-0">
+      <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3 min-w-0 flex flex-col h-full">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
@@ -549,7 +553,7 @@ export const DrillArena: React.FC = () => {
         </div>
 
         {/* Drill Cards */}
-        <div className="grid sm:grid-cols-2 gap-2 max-h-80 overflow-y-auto pr-1">
+        <div className="grid sm:grid-cols-2 gap-2 flex-1 min-h-[280px] max-h-[540px] overflow-y-auto pr-1 content-start">
           {filteredDrills.map((d) => {
             const isSelected = activeDrill?.id === d.id;
             const isDone = completedIds.has(d.id);

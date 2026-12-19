@@ -1338,7 +1338,7 @@ export const OpeningExplorerView: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
+          <div className="grid md:grid-cols-[auto_1fr] gap-3.5 items-stretch w-full max-w-full min-w-0">
           {/* Left Column: Coach + Engine Bar + EvalBar + Board + Sticky Action Bar */}
           <div className="space-y-2 flex flex-col items-center w-full max-w-full min-w-0">
             <div className="w-full max-w-full min-w-0" style={{ maxWidth: boardSize + 28 }}>
@@ -1466,7 +1466,7 @@ export const OpeningExplorerView: React.FC = () => {
           </div>
 
           {/* Right Column: ONLY Selected Opening's Main Line, Named Variations & Move Tree */}
-          <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3 min-w-0 min-h-0 md:max-h-[calc(100dvh-130px)] flex flex-col">
+          <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 space-y-2.5 min-w-0 min-h-0 h-full md:max-h-[calc(100dvh-118px)] flex flex-col">
             <div className="space-y-2 shrink-0">
               {/* Switch between Named Variations Hierarchy and Full Move Tree */}
               <div className="flex flex-wrap items-center justify-between gap-2">
