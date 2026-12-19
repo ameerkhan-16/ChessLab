@@ -375,11 +375,15 @@ def list_general_puzzles(
     theme: Optional[str] = None,
     tier: Optional[str] = None,
     mate_in: Optional[str] = None,
+    side: Optional[str] = None,
     min_rating: Optional[int] = None,
     max_rating: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
     out = []
+    side_norm = (side or "").strip().lower()
     for p in GENERAL_PUZZLES:
+        if side_norm in ("white", "black") and p.get("side_to_move") != side_norm:
+            continue
         if theme and theme != "all":
             if p["theme"] != theme and theme not in (p.get("themes") or []):
                 continue
@@ -422,9 +426,12 @@ def get_puzzle_catalog_meta() -> Dict[str, Any]:
     by_tier: Dict[str, int] = {k: 0 for k in TIER_BOUNDS}
     by_theme: Dict[str, int] = {}
     by_mate: Dict[str, int] = {"1": 0, "2": 0, "3": 0, "4": 0, "5_plus": 0}
+    by_side: Dict[str, int] = {"white": 0, "black": 0}
     for p in GENERAL_PUZZLES:
         t = p.get("difficulty_tier", "intermediate")
         by_tier[t] = by_tier.get(t, 0) + 1
+        s = p.get("side_to_move", "white")
+        by_side[s] = by_side.get(s, 0) + 1
         for th in p.get("themes") or [p["theme"]]:
             by_theme[th] = by_theme.get(th, 0) + 1
         m = p.get("mate_in")
@@ -437,6 +444,7 @@ def get_puzzle_catalog_meta() -> Dict[str, Any]:
         "by_tier": by_tier,
         "by_theme": by_theme,
         "by_mate": by_mate,
+        "by_side": by_side,
     }
 
 

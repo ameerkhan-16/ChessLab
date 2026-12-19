@@ -27,6 +27,7 @@ interface AnalysisBoardProps {
   onToggleEngine?: () => void;
   onHint?: () => void;
   arrows?: Arrow[];
+  highlightSquares?: string[];
   lastMoveUci?: string | null;
   moveAnalysis?: MoveAnalysis | null;
   interactive?: boolean;
@@ -59,6 +60,7 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
   onToggleEngine,
   onHint,
   arrows = [],
+  highlightSquares = [],
   lastMoveUci,
   moveAnalysis,
   interactive = true,
@@ -126,6 +128,15 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
       styles[from] = { backgroundColor: theme.highlight };
       styles[to] = { backgroundColor: theme.highlight };
     }
+    if (highlightSquares && highlightSquares.length > 0) {
+      for (const sq of highlightSquares) {
+        if (!sq || sq.length < 2) continue;
+        styles[sq.slice(0, 2)] = {
+          backgroundColor: "rgba(245, 158, 11, 0.42)",
+          boxShadow: "inset 0 0 0 3px rgba(245, 158, 11, 0.95)",
+        };
+      }
+    }
     if (selectedSquare) {
       styles[selectedSquare] = { backgroundColor: "rgba(56, 189, 248, 0.45)" };
       try {
@@ -163,7 +174,7 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
       // ignore
     }
     return styles;
-  }, [fen, lastMoveUci, selectedSquare, theme.highlight]);
+  }, [fen, lastMoveUci, highlightSquares, selectedSquare, theme.highlight]);
 
   const tryMove = (from: string, to: string): boolean => {
     if (!interactive) return false;
@@ -201,12 +212,14 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
   }, [arrows]);
 
   return (
-    <div className="flex flex-col items-center gap-2 w-full max-w-full min-w-0">
+    <div className="flex flex-col items-center gap-2 w-full max-w-full min-w-0 px-2 sm:px-0">
       <div
-        className="relative rounded-md overflow-hidden border border-white/10 touch-none select-none w-full max-w-full aspect-square"
+        className={`relative rounded-md overflow-hidden border border-white/10 select-none w-full max-w-full aspect-square ${
+          interactive ? "touch-none" : "touch-pan-y"
+        }`}
         style={{
           maxWidth: boardWidth,
-          touchAction: "none",
+          touchAction: interactive ? "none" : "pan-y",
           filter: pieceTheme.filter !== "none" ? pieceTheme.filter : undefined,
         }}
       >

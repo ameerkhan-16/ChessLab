@@ -1,11 +1,14 @@
 import { create } from "zustand";
 import { apiRequest, setAuthToken } from "../lib/api";
 import {
+  flushMirroredPersistenceToIdb,
   getDefaultOfflineUser,
+  hydratePersistenceFromIdb,
   isOfflineStandaloneMode,
   saveOfflineUser,
   setLocalPin,
   setOfflineStandaloneMode,
+  writePersistedValue,
 } from "../lib/offlineStorage";
 import { setStoredGeminiApiKey } from "../lib/geminiClient";
 import {
@@ -106,9 +109,11 @@ interface AppState {
   settingsOpen: boolean;
   settingsFocusSection: string | null;
   profileModalOpen: boolean;
+  analysisFocusMode: boolean;
   openSettings: (section?: string | null) => void;
   closeSettings: () => void;
   setProfileModalOpen: (open: boolean) => void;
+  setAnalysisFocusMode: (open: boolean) => void;
 
   toasts: ToastItem[];
   pushToast: (message: string, type?: "info" | "success" | "error") => void;
@@ -134,7 +139,13 @@ interface AppState {
   setActiveNodeId: (id: string) => void;
 
   bootstrapAuth: () => Promise<void>;
-  enterOfflineMode: (profile?: { username?: string; pin?: string; geminiApiKey?: string; skipPinUpdate?: boolean }) => Promise<void>;
+  enterOfflineMode: (profile?: {
+    username?: string;
+    pin?: string;
+    geminiApiKey?: string;
+    skipPinUpdate?: boolean;
+    silentToast?: boolean;
+  }) => Promise<void>;
   login: (emailOrUsername: string, password: string) => Promise<void>;
   register: (payload: RegisterPayload) => Promise<RegisterResult>;
   verifyAccount: (contactOrUsername: string, code: string) => Promise<void>;
@@ -219,9 +230,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   settingsOpen: false,
   settingsFocusSection: null,
   profileModalOpen: false,
+  analysisFocusMode: false,
   openSettings: (section = null) => set({ settingsOpen: true, settingsFocusSection: section }),
   closeSettings: () => set({ settingsOpen: false, settingsFocusSection: null }),
   setProfileModalOpen: (open) => set({ profileModalOpen: open }),
+  setAnalysisFocusMode: (open) => set({ analysisFocusMode: open }),
 
   toasts: [],
   pushToast: (message, type = "info") => {
@@ -243,8 +256,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         : theme === "light"
         ? "daylight"
         : "midnight";
-    localStorage.setItem("chesslab_theme", theme);
-    localStorage.setItem("chesslab_app_theme", nextAppThemeId);
+    writePersistedValue("chesslab_theme", theme);
+    writePersistedValue("chesslab_app_theme", nextAppThemeId);
     applyDomTheme(theme, nextAppThemeId);
     set({ theme, appThemeId: nextAppThemeId });
     if (get().user) {
@@ -256,8 +269,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   setAppThemeId: (appThemeId) => {
     const info = getAppTheme(appThemeId);
-    localStorage.setItem("chesslab_app_theme", appThemeId);
-    localStorage.setItem("chesslab_theme", info.mode);
+    writePersistedValue("chesslab_app_theme", appThemeId);
+    writePersistedValue("chesslab_theme", info.mode);
     applyDomTheme(info.mode, appThemeId);
     set({ appThemeId, theme: info.mode });
     if (get().user) {
@@ -268,7 +281,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
   setBoardThemeId: (boardThemeId) => {
-    localStorage.setItem("chesslab_board_theme", boardThemeId);
+    writePersistedValue("chesslab_board_theme", boardThemeId);
     set({ boardThemeId });
     if (get().user) {
       apiRequest("/api/auth/preferences", {
@@ -278,7 +291,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
   setPieceThemeId: (pieceThemeId) => {
-    localStorage.setItem("chesslab_piece_theme", pieceThemeId);
+    writePersistedValue("chesslab_piece_theme", pieceThemeId);
     set({ pieceThemeId });
     if (get().user) {
       apiRequest("/api/auth/preferences", {
@@ -291,9 +304,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   setEngineSettings: (patch) =>
     set((s) => {
       const next = { ...s.engineSettings, ...patch };
-      if (patch.engineId) localStorage.setItem("chesslab_engine_id", patch.engineId);
-      if (patch.profile) localStorage.setItem("chesslab_engine_profile", patch.profile);
-      if (patch.depth !== undefined) localStorage.setItem("chesslab_engine_depth", String(patch.depth));
+      if (patch.engineId) writePersistedValue("chesslab_engine_id", patch.engineId);
+      if (patch.profile) writePersistedValue("chesslab_engine_profile", patch.profile);
+      if (patch.depth !== undefined) writePersistedValue("chesslab_engine_depth", String(patch.depth));
       return { engineSettings: next };
     }),
   setSoundEnabledPref: (enabled) => {
@@ -330,13 +343,37 @@ export const useAppStore = create<AppState>((set, get) => ({
   setActiveReview: (activeReview) => set({ activeReview }),
 
   bootstrapAuth: async () => {
-    applyDomTheme(get().theme, get().appThemeId);
+    // Restore any missing persisted preferences/progress from IndexedDB before reading state
+    await hydratePersistenceFromIdb();
+
+    const localAppTheme = localStorage.getItem("chesslab_app_theme") as AppThemeId | null;
+    const localTheme = localStorage.getItem("chesslab_theme") as "dark" | "light" | null;
+    const restoredAppTheme = localAppTheme || get().appThemeId || "daylight";
+    const restoredTheme = localTheme || getAppTheme(restoredAppTheme).mode;
+    applyDomTheme(restoredTheme, restoredAppTheme);
+    set({
+      theme: restoredTheme,
+      appThemeId: restoredAppTheme,
+      boardThemeId: localStorage.getItem("chesslab_board_theme") || get().boardThemeId,
+      pieceThemeId: localStorage.getItem("chesslab_piece_theme") || get().pieceThemeId,
+      soundEnabled: isSoundEnabled(),
+      soundVolume: getSoundVolume(),
+      coachVoiceEnabled: isCoachVoiceEnabled(),
+      openingVoiceEnabled: isOpeningVoiceEnabled(),
+      voiceVolume: getVoiceVolume(),
+      hapticsEnabled: isHapticsEnabled(),
+      engineSettings: {
+        ...get().engineSettings,
+        engineId: (localStorage.getItem("chesslab_engine_id") as any) || get().engineSettings.engineId,
+        profile: (localStorage.getItem("chesslab_engine_profile") as any) || get().engineSettings.profile,
+        depth: Number(localStorage.getItem("chesslab_engine_depth")) || get().engineSettings.depth,
+      },
+    });
+
     if (isOfflineStandaloneMode()) {
       setAuthToken("offline-local-token");
       try {
         const user = await apiRequest<User>("/api/auth/me");
-        const localAppTheme = localStorage.getItem("chesslab_app_theme") as AppThemeId | null;
-        const localTheme = localStorage.getItem("chesslab_theme") as "dark" | "light" | null;
         const prefAppTheme =
           localAppTheme || (user.preferences?.app_theme as AppThemeId) || "daylight";
         const prefTheme = localTheme || user.preferences?.theme || getAppTheme(prefAppTheme).mode;
@@ -348,6 +385,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           appThemeId: prefAppTheme,
         });
         await Promise.all([get().fetchCollections(), get().fetchGames()]);
+        void flushMirroredPersistenceToIdb();
         return;
       } catch {
         set({ authChecked: true });
@@ -400,10 +438,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     const user = await apiRequest<User>("/api/auth/me");
     set({ user, authChecked: true, pendingVerification: null });
     await Promise.all([get().fetchCollections(), get().fetchGames()]);
-    get().pushToast(
-      `Welcome, ${user.username}! (Local Offline Mode)`,
-      "success"
-    );
+    await flushMirroredPersistenceToIdb();
+    if (!profile?.silentToast) {
+      get().pushToast(
+        `Welcome, ${user.username}! (Local Offline Mode)`,
+        "success"
+      );
+    }
   },
 
   login: async (emailOrUsername, password) => {

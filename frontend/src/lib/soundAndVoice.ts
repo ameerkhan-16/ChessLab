@@ -13,6 +13,8 @@ export type ChessSoundKind =
   | "puzzle_correct"
   | "puzzle_wrong";
 
+import { writePersistedValue } from "./offlineStorage";
+
 export const AUDIO_STORAGE_KEYS = {
   SOUND_ENABLED: "chesslab_sound_enabled",
   SOUND_VOLUME: "chesslab_sound_volume",
@@ -52,11 +54,7 @@ export function isSoundEnabled(): boolean {
 }
 
 export function setSoundEnabled(enabled: boolean): void {
-  try {
-    localStorage.setItem(AUDIO_STORAGE_KEYS.SOUND_ENABLED, enabled ? "1" : "0");
-  } catch {
-    // ignore
-  }
+  writePersistedValue(AUDIO_STORAGE_KEYS.SOUND_ENABLED, enabled ? "1" : "0");
 }
 
 export function getSoundVolume(): number {
@@ -65,11 +63,7 @@ export function getSoundVolume(): number {
 
 export function setSoundVolume(vol: number): void {
   const clamped = Math.max(0, Math.min(1, vol));
-  try {
-    localStorage.setItem(AUDIO_STORAGE_KEYS.SOUND_VOLUME, String(clamped));
-  } catch {
-    // ignore
-  }
+  writePersistedValue(AUDIO_STORAGE_KEYS.SOUND_VOLUME, String(clamped));
 }
 
 export function isCoachVoiceEnabled(): boolean {
@@ -77,12 +71,8 @@ export function isCoachVoiceEnabled(): boolean {
 }
 
 export function setCoachVoiceEnabled(enabled: boolean): void {
-  try {
-    localStorage.setItem(AUDIO_STORAGE_KEYS.COACH_VOICE_ENABLED, enabled ? "1" : "0");
-    if (!enabled) stopSpeaking();
-  } catch {
-    // ignore
-  }
+  writePersistedValue(AUDIO_STORAGE_KEYS.COACH_VOICE_ENABLED, enabled ? "1" : "0");
+  if (!enabled) stopSpeaking();
 }
 
 export function isOpeningVoiceEnabled(): boolean {
@@ -90,12 +80,8 @@ export function isOpeningVoiceEnabled(): boolean {
 }
 
 export function setOpeningVoiceEnabled(enabled: boolean): void {
-  try {
-    localStorage.setItem(AUDIO_STORAGE_KEYS.OPENING_VOICE_ENABLED, enabled ? "1" : "0");
-    if (!enabled) stopSpeaking();
-  } catch {
-    // ignore
-  }
+  writePersistedValue(AUDIO_STORAGE_KEYS.OPENING_VOICE_ENABLED, enabled ? "1" : "0");
+  if (!enabled) stopSpeaking();
 }
 
 export function getVoiceVolume(): number {
@@ -104,11 +90,7 @@ export function getVoiceVolume(): number {
 
 export function setVoiceVolume(vol: number): void {
   const clamped = Math.max(0, Math.min(1, vol));
-  try {
-    localStorage.setItem(AUDIO_STORAGE_KEYS.VOICE_VOLUME, String(clamped));
-  } catch {
-    // ignore
-  }
+  writePersistedValue(AUDIO_STORAGE_KEYS.VOICE_VOLUME, String(clamped));
 }
 
 export function isHapticsEnabled(): boolean {
@@ -116,11 +98,7 @@ export function isHapticsEnabled(): boolean {
 }
 
 export function setHapticsEnabled(enabled: boolean): void {
-  try {
-    localStorage.setItem(AUDIO_STORAGE_KEYS.HAPTICS_ENABLED, enabled ? "1" : "0");
-  } catch {
-    // ignore
-  }
+  writePersistedValue(AUDIO_STORAGE_KEYS.HAPTICS_ENABLED, enabled ? "1" : "0");
 }
 
 export function triggerHaptic(pattern: number | number[] = 12): void {

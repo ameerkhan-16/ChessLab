@@ -32,6 +32,7 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
     fetchCollections,
     selectGame,
     setActiveTab,
+    setAnalysisFocusMode,
     pushToast,
   } = useAppStore();
 
@@ -420,6 +421,7 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
                     type="button"
                     onClick={async () => {
                       await selectGame(g.id);
+                      setAnalysisFocusMode(true);
                       setActiveTab("analysis");
                     }}
                     title="Open in Analysis Board"

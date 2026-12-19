@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Arrow } from "react-chessboard";
 import {
+  ArrowLeft,
   BookOpen,
   Bot,
   ChevronDown,
@@ -139,18 +140,6 @@ interface FamilyTreeResponse {
   total_variations: number;
   max_depth: number;
 }
-
-const POPULAR_FAMILY_PILLS = [
-  { slug: "sicilian-defense", label: "Sicilian" },
-  { slug: "caro-kann-defense", label: "Caro-Kann" },
-  { slug: "french-defense", label: "French" },
-  { slug: "italian-game", label: "Italian" },
-  { slug: "ruy-lopez", label: "Ruy Lopez" },
-  { slug: "queen-s-gambit-declined", label: "QGD" },
-  { slug: "king-s-indian-defense", label: "King's Indian" },
-  { slug: "london-system", label: "London" },
-  { slug: "slav-defense", label: "Slav" },
-];
 
 function findNodeAndPath(
   root: OpeningTreeNodeData | null,
@@ -919,53 +908,53 @@ export const OpeningExplorerView: React.FC = () => {
 
   return (
     <div className="space-y-3">
-      {/* Compact Header Mode Switch */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900 border border-slate-800 px-3.5 py-2.5">
-        <div className="flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-emerald-400" />
-          <div>
-            <h2 className="text-sm font-semibold text-white">
-              Openings (<span className="font-mono">{families.length}</span> Families •{" "}
-              <span className="font-mono">3,865+</span> Lines)
-            </h2>
+      {/* Compact Header Mode Switch — hidden in Isolated Opening Learner Focus Mode */}
+      {mode !== "learner" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900 border border-slate-800 px-3.5 py-2.5">
+          <div className="flex items-center gap-2">
+            <BookOpen className="w-4 h-4 text-emerald-400" />
+            <div>
+              <h2 className="text-sm font-semibold text-white">
+                Openings (<span className="font-mono">{families.length}</span> Families •{" "}
+                <span className="font-mono">3,865+</span> Lines)
+              </h2>
+            </div>
+          </div>
+          <div className="cl-tab-group">
+            <button
+              type="button"
+              onClick={() => setMode("explorer")}
+              className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                mode === "explorer" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Compass className="w-3.5 h-3.5" />
+              Explorer
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("learner")}
+              className="h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer text-slate-400 hover:text-white"
+            >
+              <GraduationCap className="w-3.5 h-3.5" />
+              Opening Learner
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("practice_bot");
+                setPracticeStatus("Select an opening and side, then tap Play");
+              }}
+              className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                mode === "practice_bot" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Bot className="w-3.5 h-3.5" />
+              Opening Bot
+            </button>
           </div>
         </div>
-        <div className="cl-tab-group">
-          <button
-            type="button"
-            onClick={() => setMode("explorer")}
-            className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
-              mode === "explorer" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
-            }`}
-          >
-            <Compass className="w-3.5 h-3.5" />
-            Explorer
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("learner")}
-            className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
-              mode === "learner" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
-            }`}
-          >
-            <GraduationCap className="w-3.5 h-3.5" />
-            Opening Learner
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("practice_bot");
-              setPracticeStatus("Select an opening and side, then tap Play");
-            }}
-            className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
-              mode === "practice_bot" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
-            }`}
-          >
-            <Bot className="w-3.5 h-3.5" />
-            Opening Bot
-          </button>
-        </div>
-      </div>
+      )}
 
       {/* MODE 1: OPENING EXPLORER */}
       {mode === "explorer" && (
@@ -1182,8 +1171,22 @@ export const OpeningExplorerView: React.FC = () => {
                 <span className="text-xs font-semibold text-white">
                   Browse All {families.length} Opening Families
                 </span>
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                  <div className="relative flex-1 sm:w-48">
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  <div className="cl-tab-group text-[11px]">
+                    {(["all", "white", "black"] as const).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setSideFilter(s)}
+                        className={`px-1.5 py-0.5 rounded capitalize cursor-pointer ${
+                          sideFilter === s ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="relative flex-1 sm:w-44">
                     <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
                     <input
                       type="text"
@@ -1259,9 +1262,53 @@ export const OpeningExplorerView: React.FC = () => {
         </div>
       )}
 
-      {/* MODE 2: OPENING LEARNER WITH EVAL BAR, DEPTH, DIRECT SWITCHER & NAMED VARIATIONS */}
+      {/* MODE 2: ISOLATED OPENING LEARNER FOCUS MODE (locked strictly to selected opening family) */}
       {mode === "learner" && (
-        <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
+        <div className="space-y-3 w-full max-w-full min-w-0">
+          {/* Isolated Focus Header with Back to Openings */}
+          <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => setMode("explorer")}
+                className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back to Openings
+              </button>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <GraduationCap className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="font-semibold text-white text-sm truncate">
+                    {activeFamily?.name || "Opening Learner"}
+                  </span>
+                  {activeFamily && (
+                    <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-emerald-400 shrink-0">
+                      {activeFamily.eco_min}–{activeFamily.eco_max}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-400 font-mono">
+                  {familyTree
+                    ? `${familyTree.total_variations} variations • Ply ${activeNode?.ply || 0} • ${activeFamily?.side === "black" ? "Black" : "White"} repertoire`
+                    : "Loading variations…"}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("practice_bot");
+                startPracticeBotGame(activeFamily?.side || "white");
+              }}
+              className="h-8 px-2.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <Bot className="w-3.5 h-3.5" />
+              Spar This Opening
+            </button>
+          </div>
+
+          <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
           {/* Left Column: Coach + Engine Bar + EvalBar + Board + Sticky Action Bar */}
           <div className="space-y-2 flex flex-col items-center w-full max-w-full min-w-0">
             <div className="w-full max-w-full min-w-0" style={{ maxWidth: boardSize + 28 }}>
@@ -1386,80 +1433,11 @@ export const OpeningExplorerView: React.FC = () => {
             </div>
           </div>
 
-          {/* Right Column: Direct Opening Switcher + Named Variations Hierarchy + Nested Tree */}
+          {/* Right Column: ONLY Selected Opening's Main Line, Named Variations & Move Tree */}
           <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3 min-w-0 min-h-0 md:max-h-[calc(100dvh-130px)] flex flex-col">
-            {/* Direct Opening Switcher inside Learner */}
             <div className="space-y-2 shrink-0">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-white flex items-center gap-1.5">
-                  <GraduationCap className="w-4 h-4 text-emerald-400" />
-                  {activeFamily?.name || "Opening Learner"}
-                </h3>
-                <span className="text-[11px] font-mono text-slate-400">
-                  {familyTree ? `${familyTree.total_variations} lines • Ply ${activeNode?.ply || 0}` : "Loading…"}
-                </span>
-              </div>
-
-              {/* Quick Opening Family Pills */}
-              <div className="flex flex-wrap gap-1">
-                {POPULAR_FAMILY_PILLS.map((pop) => (
-                  <button
-                    key={pop.slug}
-                    type="button"
-                    onClick={() => setSelectedFamilySlug(pop.slug)}
-                    className={`px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer ${
-                      selectedFamilySlug === pop.slug
-                        ? "bg-emerald-600 text-white border-emerald-500"
-                        : "bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700"
-                    }`}
-                  >
-                    {pop.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Search & Select any of 149 Openings Directly */}
-              <div className="grid sm:grid-cols-[1fr_1fr_auto] gap-1.5 text-xs">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
-                  <input
-                    type="text"
-                    value={familyQuery}
-                    onChange={(e) => setFamilyQuery(e.target.value)}
-                    placeholder={`Filter ${families.length} openings...`}
-                    className="w-full h-7 pl-8 pr-2 rounded-md bg-slate-950 border border-slate-800 text-xs"
-                  />
-                </div>
-                <select
-                  value={selectedFamilySlug}
-                  onChange={(e) => setSelectedFamilySlug(e.target.value)}
-                  aria-label="Switch opening family"
-                  className="h-7 px-2 rounded-md bg-slate-950 border border-slate-800 text-xs"
-                >
-                  {filteredFamilies.map((f) => (
-                    <option key={f.slug} value={f.slug}>
-                      {f.name} ({f.eco_min}) [{f.variation_count}]
-                    </option>
-                  ))}
-                </select>
-                <div className="cl-tab-group text-[11px]">
-                  {(["all", "white", "black"] as const).map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setSideFilter(s)}
-                      className={`px-1.5 py-0.5 rounded capitalize cursor-pointer ${
-                        sideFilter === s ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
-                      }`}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
               {/* Switch between Named Variations Hierarchy and Full Move Tree */}
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="cl-tab-group text-[11px]">
                   <button
                     type="button"
@@ -1698,6 +1676,7 @@ export const OpeningExplorerView: React.FC = () => {
                 </div>
               </div>
             </div>
+          </div>
           </div>
         </div>
       )}

@@ -1,65 +1,112 @@
 import { Collection, GameDetail, GameReview, SavedVariation, TrainingPuzzle, User } from "../types/chess";
 
 const DB_NAME = "chesslab_offline_db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const STORAGE_KEYS = {
   SERVER_URL: "chesslab_server_url",
   OFFLINE_MODE: "chesslab_offline_mode",
   OFFLINE_USER: "chesslab_offline_user",
   OFFLINE_PIN: "chesslab_offline_pin",
+  GEMINI_API_KEY: "chesslab_gemini_api_key",
   CHESSCOM_USERNAME: "chesslab_chesscom_username",
   LICHESS_USERNAME: "chesslab_lichess_username",
   SOLVED_PUZZLES: "chesslab_solved_puzzle_ids",
+  PUZZLE_STARS: "chesslab_puzzle_stars",
+  PUZZLE_STREAK: "chesslab_puzzle_streak",
   PUZZLE_RESUME: "chesslab_puzzle_resume_state",
+  BOT_STARS: "chesslab_bot_stars",
+  BOT_DEFAULTS: "chesslab_bot_defaults",
   LICHESS_CACHE: "chesslab_lichess_explorer_cache",
 };
 
-export function getSavedChesscomUsername(): string {
-  if (typeof window === "undefined") return "";
+/**
+ * Keys mirrored between localStorage (fast, synchronous) and IndexedDB `app_state`
+ * (durable across Android WebView force-closes & cache pressure).
+ */
+export const MIRRORED_PERSISTENCE_KEYS: string[] = [
+  STORAGE_KEYS.OFFLINE_MODE,
+  STORAGE_KEYS.OFFLINE_USER,
+  STORAGE_KEYS.OFFLINE_PIN,
+  STORAGE_KEYS.GEMINI_API_KEY,
+  STORAGE_KEYS.CHESSCOM_USERNAME,
+  STORAGE_KEYS.LICHESS_USERNAME,
+  STORAGE_KEYS.SOLVED_PUZZLES,
+  STORAGE_KEYS.PUZZLE_STARS,
+  STORAGE_KEYS.PUZZLE_STREAK,
+  STORAGE_KEYS.PUZZLE_RESUME,
+  STORAGE_KEYS.BOT_STARS,
+  STORAGE_KEYS.BOT_DEFAULTS,
+  "chesslab_theme",
+  "chesslab_app_theme",
+  "chesslab_board_theme",
+  "chesslab_piece_theme",
+  "chesslab_engine_id",
+  "chesslab_engine_profile",
+  "chesslab_engine_depth",
+  "chesslab_sound_enabled",
+  "chesslab_sound_volume",
+  "chesslab_coach_voice_enabled",
+  "chesslab_opening_voice_enabled",
+  "chesslab_voice_volume",
+  "chesslab_haptics_enabled",
+];
+
+function safeLsGet(key: string): string | null {
+  if (typeof window === "undefined") return null;
   try {
-    return (localStorage.getItem(STORAGE_KEYS.CHESSCOM_USERNAME) || "").trim();
+    return localStorage.getItem(key);
   } catch {
-    return "";
+    return null;
   }
+}
+
+function safeLsSet(key: string, value: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // ignore quota errors
+  }
+  // Fire-and-forget durable mirror to IndexedDB
+  mirrorKeyToIdb(key, value);
+}
+
+function safeLsRemove(key: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+  removeKeyFromIdb(key);
+}
+
+export function writePersistedValue(key: string, value: string | null): void {
+  if (value === null) safeLsRemove(key);
+  else safeLsSet(key, value);
+}
+
+export function getSavedChesscomUsername(): string {
+  return (safeLsGet(STORAGE_KEYS.CHESSCOM_USERNAME) || "").trim();
 }
 
 export function setSavedChesscomUsername(username: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    const clean = username.trim();
-    if (clean) localStorage.setItem(STORAGE_KEYS.CHESSCOM_USERNAME, clean);
-  } catch {
-    // ignore
-  }
+  const clean = username.trim();
+  if (clean) safeLsSet(STORAGE_KEYS.CHESSCOM_USERNAME, clean);
 }
 
 export function getSavedLichessUsername(): string {
-  if (typeof window === "undefined") return "";
-  try {
-    return (localStorage.getItem(STORAGE_KEYS.LICHESS_USERNAME) || "").trim();
-  } catch {
-    return "";
-  }
+  return (safeLsGet(STORAGE_KEYS.LICHESS_USERNAME) || "").trim();
 }
 
 export function setSavedLichessUsername(username: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    const clean = username.trim();
-    if (clean) localStorage.setItem(STORAGE_KEYS.LICHESS_USERNAME, clean);
-  } catch {
-    // ignore
-  }
+  const clean = username.trim();
+  if (clean) safeLsSet(STORAGE_KEYS.LICHESS_USERNAME, clean);
 }
 
 export function getLocalPinHash(): string {
-  if (typeof window === "undefined") return "";
-  try {
-    return localStorage.getItem(STORAGE_KEYS.OFFLINE_PIN) || "";
-  } catch {
-    return "";
-  }
+  return safeLsGet(STORAGE_KEYS.OFFLINE_PIN) || "";
 }
 
 export function hashLocalPin(pin: string): string {
@@ -73,16 +120,11 @@ export function hashLocalPin(pin: string): string {
 }
 
 export function setLocalPin(pin: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    const clean = pin.trim();
-    if (!clean) {
-      localStorage.removeItem(STORAGE_KEYS.OFFLINE_PIN);
-    } else {
-      localStorage.setItem(STORAGE_KEYS.OFFLINE_PIN, hashLocalPin(clean));
-    }
-  } catch {
-    // ignore
+  const clean = pin.trim();
+  if (!clean) {
+    safeLsRemove(STORAGE_KEYS.OFFLINE_PIN);
+  } else {
+    safeLsSet(STORAGE_KEYS.OFFLINE_PIN, hashLocalPin(clean));
   }
 }
 
@@ -93,9 +135,8 @@ export function verifyLocalPin(pin: string): boolean {
 }
 
 export function getSolvedPuzzleIds(): Set<string> {
-  if (typeof window === "undefined") return new Set();
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.SOLVED_PUZZLES);
+    const raw = safeLsGet(STORAGE_KEYS.SOLVED_PUZZLES);
     if (!raw) return new Set();
     const arr = JSON.parse(raw);
     return new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === "string") : []);
@@ -108,32 +149,181 @@ export function markPuzzleIdSolved(puzzleKey: string): Set<string> {
   const set = getSolvedPuzzleIds();
   if (puzzleKey) {
     set.add(puzzleKey);
-    try {
-      localStorage.setItem(STORAGE_KEYS.SOLVED_PUZZLES, JSON.stringify(Array.from(set)));
-    } catch {
-      // ignore
-    }
+    safeLsSet(STORAGE_KEYS.SOLVED_PUZZLES, JSON.stringify(Array.from(set)));
   }
   return set;
+}
+
+export type StarCount = 1 | 2 | 3;
+
+export function getPuzzleStarsMap(): Record<string, StarCount> {
+  try {
+    const raw = safeLsGet(STORAGE_KEYS.PUZZLE_STARS);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: Record<string, StarCount> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      const n = Number(v);
+      if (n >= 1 && n <= 3) out[k] = Math.round(n) as StarCount;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Record stars earned for a puzzle (1..3), always retaining the highest count ever earned.
+ * Also marks the puzzle solved in the solved set.
+ */
+export function recordPuzzleStars(puzzleKey: string, stars: StarCount): Record<string, StarCount> {
+  const map = getPuzzleStarsMap();
+  if (!puzzleKey) return map;
+  const clamped = Math.max(1, Math.min(3, Math.round(stars))) as StarCount;
+  const existing = map[puzzleKey] || 0;
+  if (clamped > existing) {
+    map[puzzleKey] = clamped;
+  }
+  safeLsSet(STORAGE_KEYS.PUZZLE_STARS, JSON.stringify(map));
+  markPuzzleIdSolved(puzzleKey);
+  return map;
+}
+
+export function getPuzzleStreak(): number {
+  const raw = safeLsGet(STORAGE_KEYS.PUZZLE_STREAK);
+  const n = Number(raw || 0);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+export function setPuzzleStreak(streak: number): void {
+  const next = Math.max(0, Math.floor(streak));
+  safeLsSet(STORAGE_KEYS.PUZZLE_STREAK, String(next));
+}
+
+export function getPuzzleJourneyStats(puzzleStarsMap?: Record<string, StarCount>, solvedIds?: Set<string>) {
+  const starsMap = puzzleStarsMap || getPuzzleStarsMap();
+  const solved = solvedIds || getSolvedPuzzleIds();
+  let totalStars = 0;
+  let threeStars = 0;
+  let twoStars = 0;
+  let oneStar = 0;
+  const counted = new Set<string>(Object.keys(starsMap));
+  for (const val of Object.values(starsMap)) {
+    totalStars += val;
+    if (val === 3) threeStars++;
+    else if (val === 2) twoStars++;
+    else oneStar++;
+  }
+  // Legacy solved puzzles without star records count as solved (no inflated stars)
+  const solvedCount = new Set<string>([...counted, ...Array.from(solved)]).size;
+  return {
+    solvedCount,
+    totalStars,
+    threeStars,
+    twoStars,
+    oneStar,
+  };
+}
+
+export interface BotVictoryRecord {
+  stars: StarCount;
+  wins: number;
+  bestAt: string;
+}
+
+export function getBotStarsMap(): Record<string, BotVictoryRecord> {
+  try {
+    const raw = safeLsGet(STORAGE_KEYS.BOT_STARS);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: Record<string, BotVictoryRecord> = {};
+    for (const [botId, rec] of Object.entries(parsed)) {
+      if (rec && typeof rec === "object") {
+        const r = rec as any;
+        const stars = Math.max(1, Math.min(3, Math.round(Number(r.stars || 0)))) as StarCount;
+        const wins = Math.max(1, Math.round(Number(r.wins || 1)));
+        if (stars >= 1) {
+          out[botId] = {
+            stars,
+            wins,
+            bestAt: typeof r.bestAt === "string" ? r.bestAt : new Date().toISOString(),
+          };
+        }
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Record a victory against a bot, always keeping the highest star count earned.
+ */
+export function recordBotVictory(botId: string, stars: StarCount): Record<string, BotVictoryRecord> {
+  const map = getBotStarsMap();
+  if (!botId) return map;
+  const clamped = Math.max(1, Math.min(3, Math.round(stars))) as StarCount;
+  const prev = map[botId];
+  map[botId] = {
+    stars: prev && prev.stars > clamped ? prev.stars : clamped,
+    wins: (prev?.wins || 0) + 1,
+    bestAt: !prev || clamped > prev.stars ? new Date().toISOString() : prev.bestAt,
+  };
+  safeLsSet(STORAGE_KEYS.BOT_STARS, JSON.stringify(map));
+  return map;
+}
+
+export interface BotDefaults {
+  showEvalBar: boolean;
+  allowTakebacks: boolean;
+  sidePreference: "white" | "black" | "random";
+}
+
+export function getBotDefaults(): BotDefaults {
+  try {
+    const raw = safeLsGet(STORAGE_KEYS.BOT_DEFAULTS);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        showEvalBar: Boolean(p?.showEvalBar ?? false),
+        allowTakebacks: Boolean(p?.allowTakebacks ?? false),
+        sidePreference:
+          p?.sidePreference === "black" || p?.sidePreference === "random" ? p.sidePreference : "white",
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { showEvalBar: false, allowTakebacks: false, sidePreference: "white" };
+}
+
+export function saveBotDefaults(patch: Partial<BotDefaults>): BotDefaults {
+  const next = { ...getBotDefaults(), ...patch };
+  safeLsSet(STORAGE_KEYS.BOT_DEFAULTS, JSON.stringify(next));
+  return next;
 }
 
 export interface PuzzleResumeState {
   tier: string;
   modeTheme: string;
+  side?: "all" | "white" | "black";
   genIdx: number;
   genPuzzleKey?: string;
 }
 
 export function getPuzzleResumeState(): PuzzleResumeState | null {
-  if (typeof window === "undefined") return null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.PUZZLE_RESUME);
+    const raw = safeLsGet(STORAGE_KEYS.PUZZLE_RESUME);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object") {
       return {
         tier: typeof parsed.tier === "string" ? parsed.tier : "all",
         modeTheme: typeof parsed.modeTheme === "string" ? parsed.modeTheme : "all",
+        side: parsed.side === "white" || parsed.side === "black" ? parsed.side : "all",
         genIdx: typeof parsed.genIdx === "number" && parsed.genIdx >= 0 ? parsed.genIdx : 0,
         genPuzzleKey: typeof parsed.genPuzzleKey === "string" ? parsed.genPuzzleKey : undefined,
       };
@@ -145,12 +335,7 @@ export function getPuzzleResumeState(): PuzzleResumeState | null {
 }
 
 export function savePuzzleResumeState(state: PuzzleResumeState): void {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(STORAGE_KEYS.PUZZLE_RESUME, JSON.stringify(state));
-  } catch {
-    // ignore
-  }
+  safeLsSet(STORAGE_KEYS.PUZZLE_RESUME, JSON.stringify(state));
 }
 
 export function isCapacitorNative(): boolean {
@@ -165,7 +350,7 @@ export function isCapacitorNative(): boolean {
 
 export function getServerUrl(): string {
   if (typeof window === "undefined") return import.meta.env.VITE_API_BASE || "";
-  const saved = (localStorage.getItem(STORAGE_KEYS.SERVER_URL) || "").trim();
+  const saved = (safeLsGet(STORAGE_KEYS.SERVER_URL) || "").trim();
   const base = saved || (import.meta.env.VITE_API_BASE || "").trim();
   return base.replace(/\/+$/, "");
 }
@@ -173,15 +358,15 @@ export function getServerUrl(): string {
 export function setServerUrl(url: string) {
   const clean = url.trim().replace(/\/+$/, "");
   if (!clean) {
-    localStorage.removeItem(STORAGE_KEYS.SERVER_URL);
+    safeLsRemove(STORAGE_KEYS.SERVER_URL);
   } else {
-    localStorage.setItem(STORAGE_KEYS.SERVER_URL, clean);
+    safeLsSet(STORAGE_KEYS.SERVER_URL, clean);
   }
 }
 
 export function isOfflineStandaloneMode(): boolean {
   if (typeof window === "undefined") return false;
-  const flag = localStorage.getItem(STORAGE_KEYS.OFFLINE_MODE);
+  const flag = safeLsGet(STORAGE_KEYS.OFFLINE_MODE);
   if (flag === "1") return true;
   if (flag === "0") return false;
   // On Capacitor Android/iOS with no explicit remote server URL, default to 100% standalone offline mode.
@@ -189,12 +374,12 @@ export function isOfflineStandaloneMode(): boolean {
 }
 
 export function setOfflineStandaloneMode(enabled: boolean) {
-  localStorage.setItem(STORAGE_KEYS.OFFLINE_MODE, enabled ? "1" : "0");
+  safeLsSet(STORAGE_KEYS.OFFLINE_MODE, enabled ? "1" : "0");
 }
 
 export function getDefaultOfflineUser(): User {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.OFFLINE_USER);
+    const raw = safeLsGet(STORAGE_KEYS.OFFLINE_USER);
     if (raw) return JSON.parse(raw) as User;
   } catch {
     // ignore parse error
@@ -221,26 +406,19 @@ export function getDefaultOfflineUser(): User {
       engine_threads: 1,
     },
   };
-  try {
-    localStorage.setItem(STORAGE_KEYS.OFFLINE_USER, JSON.stringify(fresh));
-  } catch {
-    // ignore
-  }
+  safeLsSet(STORAGE_KEYS.OFFLINE_USER, JSON.stringify(fresh));
   return fresh;
 }
 
 export function saveOfflineUser(user: User) {
-  try {
-    localStorage.setItem(STORAGE_KEYS.OFFLINE_USER, JSON.stringify(user));
-  } catch {
-    // ignore
-  }
+  safeLsSet(STORAGE_KEYS.OFFLINE_USER, JSON.stringify(user));
 }
 
 export interface PuzzleProgressRecord {
   puzzle_key: string;
   attempts: number;
   solved_count: number;
+  best_stars?: number;
   last_result: "solved" | "failed" | null;
   repetitions: number;
   interval_days: number;
@@ -254,7 +432,14 @@ type StoreName =
   | "reviews"
   | "variations"
   | "user_puzzles"
-  | "puzzle_progress";
+  | "puzzle_progress"
+  | "app_state";
+
+interface AppStateEntry {
+  key: string;
+  value: string;
+  updated_at: number;
+}
 
 const memFallback: Record<StoreName, Map<string, any>> = {
   games: new Map(),
@@ -263,6 +448,7 @@ const memFallback: Record<StoreName, Map<string, any>> = {
   variations: new Map(),
   user_puzzles: new Map(),
   puzzle_progress: new Map(),
+  app_state: new Map(),
 };
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -282,12 +468,166 @@ function openDb(): Promise<IDBDatabase> {
         if (!db.objectStoreNames.contains("variations")) db.createObjectStore("variations", { keyPath: "id" });
         if (!db.objectStoreNames.contains("user_puzzles")) db.createObjectStore("user_puzzles", { keyPath: "id" });
         if (!db.objectStoreNames.contains("puzzle_progress")) db.createObjectStore("puzzle_progress", { keyPath: "puzzle_key" });
+        if (!db.objectStoreNames.contains("app_state")) db.createObjectStore("app_state", { keyPath: "key" });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error || new Error("Failed to open IndexedDB"));
     });
   }
   return dbPromise;
+}
+
+function mirrorKeyToIdb(key: string, value: string): void {
+  if (!MIRRORED_PERSISTENCE_KEYS.includes(key)) return;
+  const entry: AppStateEntry = { key, value, updated_at: Date.now() };
+  memFallback.app_state.set(key, entry);
+  if (typeof indexedDB === "undefined") return;
+  openDb()
+    .then((db) => {
+      const tx = db.transaction("app_state", "readwrite");
+      tx.objectStore("app_state").put(entry);
+    })
+    .catch(() => {
+      // ignore if IDB blocked
+    });
+}
+
+function removeKeyFromIdb(key: string): void {
+  if (!MIRRORED_PERSISTENCE_KEYS.includes(key)) return;
+  memFallback.app_state.delete(key);
+  if (typeof indexedDB === "undefined") return;
+  openDb()
+    .then((db) => {
+      const tx = db.transaction("app_state", "readwrite");
+      tx.objectStore("app_state").delete(key);
+    })
+    .catch(() => {
+      // ignore
+    });
+}
+
+/**
+ * Flush all current mirrored localStorage keys into IndexedDB immediately.
+ */
+export async function flushMirroredPersistenceToIdb(): Promise<void> {
+  if (typeof window === "undefined") return;
+  const entries: AppStateEntry[] = [];
+  const now = Date.now();
+  for (const key of MIRRORED_PERSISTENCE_KEYS) {
+    const val = safeLsGet(key);
+    if (val !== null) {
+      entries.push({ key, value: val, updated_at: now });
+    }
+  }
+  if (!entries.length) return;
+  await idbPutBatch("app_state", entries, (e) => e.key);
+}
+
+/**
+ * Restore any missing mirrored localStorage entries from IndexedDB on app boot,
+ * and merge puzzle stars / solved IDs / bot stars conservatively (never losing progress).
+ */
+export async function hydratePersistenceFromIdb(): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    // Request persistent storage quota on Android WebView / browsers where supported
+    (navigator as any)?.storage?.persist?.().catch?.(() => {});
+  } catch {
+    // ignore
+  }
+  try {
+    const entries = await idbGetAll<AppStateEntry>("app_state");
+    const idbByKey = new Map(entries.map((e) => [e.key, e.value]));
+
+    for (const key of MIRRORED_PERSISTENCE_KEYS) {
+      const lsVal = safeLsGet(key);
+      const idbVal = idbByKey.get(key);
+      if (lsVal === null && typeof idbVal === "string") {
+        try {
+          localStorage.setItem(key, idbVal);
+        } catch {
+          // ignore
+        }
+      } else if (lsVal !== null && typeof idbVal === "string") {
+        // Union/max merge for additive progress keys so neither storage loses earned stars
+        if (key === STORAGE_KEYS.SOLVED_PUZZLES) {
+          try {
+            const a: string[] = JSON.parse(lsVal);
+            const b: string[] = JSON.parse(idbVal);
+            const merged = JSON.stringify(Array.from(new Set([...(a || []), ...(b || [])])));
+            localStorage.setItem(key, merged);
+            mirrorKeyToIdb(key, merged);
+          } catch {
+            // ignore
+          }
+        } else if (key === STORAGE_KEYS.PUZZLE_STARS) {
+          try {
+            const a: Record<string, number> = JSON.parse(lsVal) || {};
+            const b: Record<string, number> = JSON.parse(idbVal) || {};
+            const merged: Record<string, number> = { ...b };
+            for (const [pk, sv] of Object.entries(a)) {
+              merged[pk] = Math.max(Number(merged[pk] || 0), Number(sv || 0));
+            }
+            const raw = JSON.stringify(merged);
+            localStorage.setItem(key, raw);
+            mirrorKeyToIdb(key, raw);
+          } catch {
+            // ignore
+          }
+        } else if (key === STORAGE_KEYS.BOT_STARS) {
+          try {
+            const a: Record<string, BotVictoryRecord> = JSON.parse(lsVal) || {};
+            const b: Record<string, BotVictoryRecord> = JSON.parse(idbVal) || {};
+            const merged: Record<string, BotVictoryRecord> = { ...b };
+            for (const [bid, rec] of Object.entries(a)) {
+              const prev = merged[bid];
+              if (!prev) merged[bid] = rec;
+              else {
+                merged[bid] = {
+                  stars: (Math.max(prev.stars, rec.stars) as StarCount),
+                  wins: Math.max(prev.wins, rec.wins),
+                  bestAt: rec.stars >= prev.stars ? rec.bestAt : prev.bestAt,
+                };
+              }
+            }
+            const raw = JSON.stringify(merged);
+            localStorage.setItem(key, raw);
+            mirrorKeyToIdb(key, raw);
+          } catch {
+            // ignore
+          }
+        }
+      } else if (lsVal !== null && idbVal === undefined) {
+        mirrorKeyToIdb(key, lsVal);
+      }
+    }
+
+    // Also pull any solved/star progress stored directly in IDB puzzle_progress store
+    const progList = await idbGetAll<PuzzleProgressRecord>("puzzle_progress");
+    if (progList.length > 0) {
+      const solved = getSolvedPuzzleIds();
+      const stars = getPuzzleStarsMap();
+      let solvedDirty = false;
+      let starsDirty = false;
+      for (const pr of progList) {
+        if (pr.solved_count > 0 && pr.puzzle_key && !solved.has(pr.puzzle_key)) {
+          solved.add(pr.puzzle_key);
+          solvedDirty = true;
+        }
+        if (pr.best_stars && pr.best_stars >= 1 && pr.puzzle_key) {
+          const st = Math.max(1, Math.min(3, Math.round(pr.best_stars))) as StarCount;
+          if (!stars[pr.puzzle_key] || st > stars[pr.puzzle_key]) {
+            stars[pr.puzzle_key] = st;
+            starsDirty = true;
+          }
+        }
+      }
+      if (solvedDirty) safeLsSet(STORAGE_KEYS.SOLVED_PUZZLES, JSON.stringify(Array.from(solved)));
+      if (starsDirty) safeLsSet(STORAGE_KEYS.PUZZLE_STARS, JSON.stringify(stars));
+    }
+  } catch {
+    // ignore
+  }
 }
 
 async function idbGetAll<T>(store: StoreName): Promise<T[]> {
@@ -329,7 +669,7 @@ async function idbPut<T>(store: StoreName, item: T, keyHint?: string): Promise<v
     });
   } catch {
     const rec = item as any;
-    const k = keyHint || rec.id || rec.game_id || rec.puzzle_key;
+    const k = keyHint || rec.id || rec.game_id || rec.puzzle_key || rec.key;
     if (k) memFallback[store].set(k, item);
   }
 }
@@ -350,7 +690,7 @@ async function idbPutBatch<T>(store: StoreName, items: T[], keyHint?: (item: T) 
   } catch {
     for (const item of items) {
       const rec = item as any;
-      const k = keyHint ? keyHint(item) : rec.id || rec.game_id || rec.puzzle_key;
+      const k = keyHint ? keyHint(item) : rec.id || rec.game_id || rec.puzzle_key || rec.key;
       if (k) memFallback[store].set(k, item);
     }
   }

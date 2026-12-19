@@ -41,3 +41,71 @@ export function formatEtaLabel(remainingMs: number | null | undefined): string {
   const remMins = mins % 60;
   return remMins > 0 ? `~${hrs}h ${remMins}m left` : `~${hrs}h left`;
 }
+
+const PIECE_LABELS: Record<string, string> = {
+  p: "Pawn",
+  n: "Knight",
+  b: "Bishop",
+  r: "Rook",
+  q: "Queen",
+  k: "King",
+};
+
+/**
+ * Build a spoiler-free, piece-only hint nudge using only the origin square and piece type.
+ * Never reveals the destination square or SAN.
+ * Example: "Look at your Knight on f3"
+ */
+export function buildPieceOnlyHint(
+  fen: string,
+  fromSquare: string
+): string {
+  const sq = (fromSquare || "").slice(0, 2).toLowerCase();
+  if (!sq || sq.length !== 2) return "Look closely at your active pieces.";
+  const fileIdx = "abcdefgh".indexOf(sq[0]);
+  const rankNum = Number(sq[1]);
+  if (fileIdx < 0 || !Number.isInteger(rankNum) || rankNum < 1 || rankNum > 8) {
+    return `Look closely at the square ${sq}.`;
+  }
+  const boardPart = (fen || "").split(" ")[0] || "";
+  const ranks = boardPart.split("/");
+  const rowStr = ranks[8 - rankNum] || "";
+  let col = 0;
+  let pieceChar = "";
+  for (const ch of rowStr) {
+    if (/\d/.test(ch)) {
+      col += Number(ch);
+    } else {
+      if (col === fileIdx) {
+        pieceChar = ch;
+        break;
+      }
+      col += 1;
+    }
+  }
+  const label = PIECE_LABELS[pieceChar.toLowerCase()];
+  if (!label) return `Take a closer look at the piece on ${sq}.`;
+  return `Look at your ${label} on ${sq}`;
+}
+
+export function calcPuzzleStars(opts: { usedHint: boolean; usedShowMove: boolean }): 1 | 2 | 3 {
+  if (opts.usedShowMove) return 1;
+  if (opts.usedHint) return 2;
+  return 3;
+}
+
+export function calcBotVictoryStars(opts: {
+  usedTakeback: boolean;
+  usedHint: boolean;
+  usedShowMove: boolean;
+  usedEvalBar: boolean;
+}): 1 | 2 | 3 {
+  if (opts.usedShowMove) return 1;
+  if (opts.usedTakeback || opts.usedHint || opts.usedEvalBar) return 2;
+  return 3;
+}
+
+export function formatStarsText(stars: number): string {
+  const clamped = Math.max(0, Math.min(3, Math.round(stars)));
+  return `${"★".repeat(clamped)}${"☆".repeat(3 - clamped)}`;
+}

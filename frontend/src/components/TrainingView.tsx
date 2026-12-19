@@ -5,6 +5,7 @@ import {
   Brain,
   Calendar,
   CheckCircle2,
+  Eye,
   Flame,
   Grid2x2Check,
   Lightbulb,
@@ -12,20 +13,32 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Star,
   Target,
   Trophy,
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { explainMoveLocally } from "../lib/offlineCoach";
 import {
+  getPuzzleJourneyStats,
   getPuzzleResumeState,
+  getPuzzleStarsMap,
+  getPuzzleStreak,
   getSolvedPuzzleIds,
   markPuzzleIdSolved,
+  recordPuzzleStars,
   savePuzzleResumeState,
+  setPuzzleStreak as persistPuzzleStreak,
+  StarCount,
 } from "../lib/offlineStorage";
 import { classifyMoveSound, playChessSound } from "../lib/soundAndVoice";
 import { StockfishEngineClient } from "../lib/stockfishWorker";
-import { getLocalDateString } from "../lib/textUtils";
+import {
+  buildPieceOnlyHint,
+  calcPuzzleStars,
+  formatStarsText,
+  getLocalDateString,
+} from "../lib/textUtils";
 import { useResponsiveBoardSize } from "../lib/useResponsiveBoardSize";
 import { useAppStore } from "../store/useAppStore";
 import { TrainingPuzzle } from "../types/chess";
@@ -69,6 +82,34 @@ const MODE_THEME_OPTIONS = [
   { id: "theme:endgame", label: "Endgame" },
   { id: "theme:sacrifice", label: "Sacrifice" },
 ] as const;
+
+const PUZZLE_PAGE_SIZE = 60;
+
+const MiniStars: React.FC<{ count: number; size?: "xs" | "sm" }> = ({ count, size = "xs" }) => {
+  const cls = size === "sm" ? "w-3.5 h-3.5" : "w-2.5 h-2.5";
+  return (
+    <span className="inline-flex items-center gap-0.5 shrink-0" aria-label={`${count} of 3 stars`}>
+      {[1, 2, 3].map((i) => (
+        <Star
+          key={i}
+          className={`${cls} ${
+            i <= count ? "text-amber-400 fill-amber-400" : "text-slate-600"
+          }`}
+        />
+      ))}
+    </span>
+  );
+};
+
+function getSanForUci(fen: string, uci: string): string {
+  try {
+    const c = new Chess(fen);
+    const mv = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || undefined });
+    return mv?.san || uci;
+  } catch {
+    return uci;
+  }
+}
 
 function getPuzzleLine(puzzle: any): string[] {
   if (!puzzle) return [];
@@ -121,6 +162,9 @@ export const TrainingView: React.FC = () => {
   const [activeIdx, setActiveIdx] = useState(0);
   const [feedback, setFeedback] = useState<{ solved: boolean; text: string } | null>(null);
   const [hintArrows, setHintArrows] = useState<Arrow[]>([]);
+  const [personalHighlightSqs, setPersonalHighlightSqs] = useState<string[]>([]);
+  const [personalUsedHint, setPersonalUsedHint] = useState(false);
+  const [personalUsedShowMove, setPersonalUsedShowMove] = useState(false);
   const [aiExplain, setAiExplain] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [practiceVsSf, setPracticeVsSf] = useState(false);
@@ -138,32 +182,28 @@ export const TrainingView: React.FC = () => {
   const [dailyBusy, setDailyBusy] = useState(false);
   const [dailyFeedback, setDailyFeedback] = useState<{ solved: boolean; headline?: string; text: string } | null>(null);
   const [dailyArrows, setDailyArrows] = useState<Arrow[]>([]);
+  const [dailyHighlightSqs, setDailyHighlightSqs] = useState<string[]>([]);
+  const [dailyUsedHint, setDailyUsedHint] = useState(false);
+  const [dailyUsedShowMove, setDailyUsedShowMove] = useState(false);
 
-  // Simplified Tactical Puzzles (2 clean controls: Difficulty + Mode/Theme) — resumed locally
+  // Tactical Puzzles (Difficulty + Theme + White/Black filter) — resumed locally
   const initialResume = useMemo(() => getPuzzleResumeState(), []);
   const [solvedIds, setSolvedIds] = useState<Set<string>>(() => getSolvedPuzzleIds());
-  const [puzzleStreak, setPuzzleStreak] = useState<number>(() => {
-    try {
-      return Math.max(0, Number(localStorage.getItem("chesslab_puzzle_streak") || 0));
-    } catch {
-      return 0;
-    }
-  });
+  const [puzzleStarsMap, setPuzzleStarsMap] = useState<Record<string, StarCount>>(() => getPuzzleStarsMap());
+  const [puzzleStreak, setPuzzleStreakState] = useState<number>(() => getPuzzleStreak());
   const bumpStreak = (won: boolean) => {
-    setPuzzleStreak((prev) => {
+    setPuzzleStreakState((prev) => {
       const next = won ? prev + 1 : 0;
-      try {
-        localStorage.setItem("chesslab_puzzle_streak", String(next));
-      } catch {
-        // ignore
-      }
+      persistPuzzleStreak(next);
       return next;
     });
   };
   const [generalPuzzles, setGeneralPuzzles] = useState<any[]>([]);
   const [genIdx, setGenIdx] = useState(initialResume?.genIdx ?? 0);
+  const [genPage, setGenPage] = useState(() => Math.floor((initialResume?.genIdx ?? 0) / PUZZLE_PAGE_SIZE));
   const [genTier, setGenTier] = useState<string>(initialResume?.tier ?? "all");
   const [genModeTheme, setGenModeTheme] = useState<string>(initialResume?.modeTheme ?? "all");
+  const [genSide, setGenSide] = useState<"all" | "white" | "black">(initialResume?.side ?? "all");
   const restoredResumeRef = useRef<boolean>(false);
   const [genFen, setGenFen] = useState<string | null>(null);
   const [genSolved, setGenSolved] = useState(false);
@@ -172,6 +212,14 @@ export const TrainingView: React.FC = () => {
   const [genBusy, setGenBusy] = useState(false);
   const [genFeedback, setGenFeedback] = useState<{ solved: boolean; headline?: string; text: string } | null>(null);
   const [genArrows, setGenArrows] = useState<Arrow[]>([]);
+  const [genHighlightSqs, setGenHighlightSqs] = useState<string[]>([]);
+  const [genUsedHint, setGenUsedHint] = useState(false);
+  const [genUsedShowMove, setGenUsedShowMove] = useState(false);
+
+  const journeyStats = useMemo(
+    () => getPuzzleJourneyStats(puzzleStarsMap, solvedIds),
+    [puzzleStarsMap, solvedIds]
+  );
 
   // Guess the Move
   const [gtmSource, setGtmSource] = useState<"curated" | "personal">("curated");
@@ -195,6 +243,7 @@ export const TrainingView: React.FC = () => {
   const [patSolved, setPatSolved] = useState(false);
   const [patFeedback, setPatFeedback] = useState<{ solved: boolean; headline?: string; text: string } | null>(null);
   const [patArrows, setPatArrows] = useState<Arrow[]>([]);
+  const [patHighlightSqs, setPatHighlightSqs] = useState<string[]>([]);
 
   // Live Broadcasts
   const [broadcasts, setBroadcasts] = useState<any[]>([]);
@@ -221,6 +270,9 @@ export const TrainingView: React.FC = () => {
     setActiveIdx(0);
     setFeedback(null);
     setHintArrows([]);
+    setPersonalHighlightSqs([]);
+    setPersonalUsedHint(false);
+    setPersonalUsedShowMove(false);
     setAiExplain(null);
     setPracticeVsSf(false);
     setPracticeFen(null);
@@ -262,6 +314,7 @@ export const TrainingView: React.FC = () => {
   useEffect(() => {
     const qs = new URLSearchParams();
     if (genTier !== "all") qs.set("tier", genTier);
+    if (genSide !== "all") qs.set("side", genSide);
     if (genModeTheme.startsWith("mate:")) {
       qs.set("mate_in", genModeTheme.slice(5));
     } else if (genModeTheme.startsWith("theme:")) {
@@ -270,16 +323,23 @@ export const TrainingView: React.FC = () => {
     apiRequest<any[]>(`/api/training/general-puzzles?${qs.toString()}`)
       .then((list) => {
         setGeneralPuzzles(list);
-        // Merge any server/IndexedDB solved records into local solved set
+        // Merge any server/IndexedDB solved records & stars into local state
         const nextSolved = new Set(getSolvedPuzzleIds());
-        let mergedChanged = false;
+        const nextStars = { ...getPuzzleStarsMap() };
+        let solvedChanged = false;
+        let starsChanged = false;
         for (const item of list) {
           if (item.puzzle_key && item.solved_count > 0 && !nextSolved.has(item.puzzle_key)) {
             nextSolved.add(item.puzzle_key);
-            mergedChanged = true;
+            solvedChanged = true;
+          }
+          if (item.puzzle_key && item.best_stars >= 1 && item.best_stars > (nextStars[item.puzzle_key] || 0)) {
+            nextStars[item.puzzle_key] = Math.min(3, Math.round(item.best_stars)) as StarCount;
+            starsChanged = true;
           }
         }
-        if (mergedChanged) setSolvedIds(nextSolved);
+        if (solvedChanged) setSolvedIds(nextSolved);
+        if (starsChanged) setPuzzleStarsMap(nextStars);
 
         // Resume last active puzzle position on initial load
         let startIdx = 0;
@@ -295,25 +355,31 @@ export const TrainingView: React.FC = () => {
           }
         }
         setGenIdx(startIdx);
+        setGenPage(Math.floor(startIdx / PUZZLE_PAGE_SIZE));
         setGenFen(list[startIdx]?.fen || null);
         setGenSolved(false);
         setGenStepIdx(0);
         setGenLastUci(null);
         setGenFeedback(null);
         setGenArrows([]);
+        setGenHighlightSqs([]);
+        setGenUsedHint(false);
+        setGenUsedShowMove(false);
       })
       .catch(() => {});
-  }, [genModeTheme, genTier]);
+  }, [genModeTheme, genTier, genSide]);
 
   useEffect(() => {
     if (!generalPuzzles.length) return;
+    setGenPage(Math.floor(genIdx / PUZZLE_PAGE_SIZE));
     savePuzzleResumeState({
       tier: genTier,
       modeTheme: genModeTheme,
+      side: genSide,
       genIdx,
       genPuzzleKey: generalPuzzles[genIdx]?.puzzle_key,
     });
-  }, [genTier, genModeTheme, genIdx, generalPuzzles]);
+  }, [genTier, genModeTheme, genSide, genIdx, generalPuzzles]);
 
   useEffect(() => {
     if (!gtmGameId && games.length > 0) {
@@ -430,9 +496,14 @@ export const TrainingView: React.FC = () => {
         setPersonalSolvedFen(fenAfter);
         setPersonalSolved(true);
         setHintArrows([]);
+        setPersonalHighlightSqs([]);
       }
 
       const elapsed = Date.now() - startTimeRef.current;
+      const earnedStars = calcPuzzleStars({
+        usedHint: personalUsedHint,
+        usedShowMove: personalUsedShowMove,
+      });
       apiRequest<any>(`/api/training/puzzles/${currentPuzzle.id}/attempt`, {
         method: "POST",
         body: JSON.stringify({ move_uci: uci, time_spent_ms: elapsed }),
@@ -442,9 +513,10 @@ export const TrainingView: React.FC = () => {
             setPersonalSolvedFen(fenAfter);
             setPersonalSolved(true);
             setHintArrows([]);
+            setPersonalHighlightSqs([]);
             setFeedback({
               solved: true,
-              text: `Correct! ${res.best_move_san} was the winning move (+${res.puzzle.interval_days}d SM-2).`,
+              text: `${formatStarsText(earnedStars)} Correct! ${res.best_move_san} was the winning move (+${res.puzzle.interval_days}d SM-2).`,
             });
           } else {
             setFeedback({
@@ -497,12 +569,15 @@ export const TrainingView: React.FC = () => {
     from: string,
     to: string,
     promotion: string | undefined,
+    usedHint: boolean,
+    usedShowMove: boolean,
     setFenFn: (f: string | null) => void,
     setSolvedFn: (v: boolean) => void,
     setBusyFn: (v: boolean) => void,
     setStepFn: (n: number) => void,
     setLastUciFn: (u: string | null) => void,
     setArrowsFn: (a: Arrow[]) => void,
+    setHighlightSqsFn: (s: string[]) => void,
     setFb: (v: { solved: boolean; headline?: string; text: string }) => void
   ): boolean => {
     if (!puzzle || isSolved || isBusy) return false;
@@ -540,6 +615,7 @@ export const TrainingView: React.FC = () => {
       setFenFn(nextFenAfterMove);
       setLastUciFn(uci);
       setArrowsFn([]);
+      setHighlightSqsFn([]);
 
       if (stepIdx + 1 < line.length && !chess.isCheckmate()) {
         playChessSound(
@@ -589,20 +665,36 @@ export const TrainingView: React.FC = () => {
       setSolvedFn(true);
       bumpStreak(true);
       const nextStreak = puzzleStreak + 1;
+      const earnedStars = calcPuzzleStars({ usedHint, usedShowMove });
       const updatedSet = puzzle.puzzle_key ? markPuzzleIdSolved(puzzle.puzzle_key) : solvedIds;
-      if (puzzle.puzzle_key) setSolvedIds(updatedSet);
+      if (puzzle.puzzle_key) {
+        setSolvedIds(updatedSet);
+        const updatedStars = recordPuzzleStars(puzzle.puzzle_key, earnedStars);
+        setPuzzleStarsMap(updatedStars);
+      }
       const patternLabel = puzzle.mate_in
         ? `Mate in ${puzzle.mate_in}`
         : (puzzle.theme || "Tactical Win").replace(/_/g, " ");
+      const starReason =
+        earnedStars === 3
+          ? "Clean solve — zero help!"
+          : earnedStars === 2
+          ? "Solved with piece-only Hint."
+          : "Solved after Show Move.";
       setFb({
         solved: true,
-        headline: `Solved! ${puzzle.title || patternLabel}`,
-        text: `${puzzle.explanation || `Clean finish with ${m.san}!`} Streak: ${nextStreak} • Solved: ${updatedSet.size}`,
+        headline: `Solved! ${formatStarsText(earnedStars)} ${puzzle.title || patternLabel}`,
+        text: `${starReason} ${puzzle.explanation || `Clean finish with ${m.san}!`} Streak: ${nextStreak} • Solved: ${updatedSet.size}`,
       });
 
       apiRequest<any>(`/api/training/general-puzzles/${puzzle.puzzle_key}/attempt`, {
         method: "POST",
-        body: JSON.stringify({ move_uci: uci, step_idx: stepIdx, completed_line: true }),
+        body: JSON.stringify({
+          move_uci: uci,
+          step_idx: stepIdx,
+          completed_line: true,
+          stars: earnedStars,
+        }),
       }).catch(() => {});
       return true;
     } catch {
@@ -778,11 +870,18 @@ export const TrainingView: React.FC = () => {
     setFb: (v: { solved: boolean; headline?: string; text: string } | null) => void;
     arrows: Arrow[];
     setArrows: (a: Arrow[]) => void;
+    highlightSqs: string[];
+    setHighlightSqs: (s: string[]) => void;
+    usedHint: boolean;
+    setUsedHint: (v: boolean) => void;
+    usedShowMove: boolean;
+    setUsedShowMove: (v: boolean) => void;
   }) => {
     const p = opts.puzzle;
     const line = getPuzzleLine(p);
     const totalPlayerMoves = Math.max(1, Math.ceil(line.length / 2));
     const currentStepMove = Math.min(totalPlayerMoves, Math.floor(opts.stepIdx / 2) + 1);
+    const currentFen = opts.fen || p?.fen || new Chess().fen();
 
     const coachHeadline = opts.fb?.headline
       ? opts.fb.headline
@@ -795,7 +894,14 @@ export const TrainingView: React.FC = () => {
       ? `${p.hint_prompt || `${p.side_to_move} to move — find the best tactical sequence.`} ${
           totalPlayerMoves > 1 ? `(${totalPlayerMoves}-move sequence)` : ""
         }`
-      : "Try selecting a different difficulty or theme.";
+      : "Try selecting a different difficulty, theme, or side to move.";
+
+    const resetAssistState = () => {
+      opts.setArrows([]);
+      opts.setHighlightSqs([]);
+      opts.setUsedHint(false);
+      opts.setUsedShowMove(false);
+    };
 
     const goNext = () => {
       if (!opts.list.length) return;
@@ -806,7 +912,7 @@ export const TrainingView: React.FC = () => {
       opts.setStepIdx(0);
       opts.setLastUci(null);
       opts.setFb(null);
-      opts.setArrows([]);
+      resetAssistState();
     };
 
     const goPrev = () => {
@@ -818,23 +924,47 @@ export const TrainingView: React.FC = () => {
       opts.setStepIdx(0);
       opts.setLastUci(null);
       opts.setFb(null);
-      opts.setArrows([]);
+      resetAssistState();
     };
 
-    const doHint = () => {
+    // Piece-only hint: highlights ONLY the origin square, NEVER reveals destination, SAN, or arrow!
+    const doPieceHint = () => {
       if (!p) return;
       const nextUci = line[opts.stepIdx] || p.best_move_uci;
+      if (!nextUci || nextUci.length < 2) return;
+      const fromSq = nextUci.slice(0, 2);
+      opts.setArrows([]);
+      opts.setHighlightSqs([fromSq]);
+      opts.setUsedHint(true);
+      const nudge = buildPieceOnlyHint(currentFen, fromSq);
+      opts.setFb({
+        solved: false,
+        headline: "Piece Hint (2★ max)",
+        text: `${nudge}. Find its strongest forcing move!`,
+      });
+    };
+
+    // Full solution step reveal: shows exact arrow + SAN (caps rating at 1★)
+    const doShowMove = () => {
+      if (!p) return;
+      const nextUci = line[opts.stepIdx] || p.best_move_uci;
+      if (!nextUci || nextUci.length < 4) return;
+      const fromSq = nextUci.slice(0, 2);
+      const toSq = nextUci.slice(2, 4);
+      const san = getSanForUci(currentFen, nextUci);
+      opts.setHighlightSqs([]);
       opts.setArrows([
         {
-          startSquare: nextUci.slice(0, 2),
-          endSquare: nextUci.slice(2, 4),
+          startSquare: fromSq,
+          endSquare: toSq,
           color: "#f59e0b",
         },
       ]);
+      opts.setUsedShowMove(true);
       opts.setFb({
         solved: false,
-        headline: "Coach Hint",
-        text: `Look closely at the piece on ${nextUci.slice(0, 2)} moving toward ${nextUci.slice(2, 4)} to execute the ${p.theme.replace(/_/g, " ")} idea.`,
+        headline: `Solution Step: ${san} (1★ max)`,
+        text: `Play ${san} (${fromSq} → ${toSq}) on the board to advance.`,
       });
     };
 
@@ -845,7 +975,7 @@ export const TrainingView: React.FC = () => {
       opts.setStepIdx(0);
       opts.setLastUci(null);
       opts.setFb(null);
-      opts.setArrows([]);
+      resetAssistState();
     };
 
     return (
@@ -853,7 +983,7 @@ export const TrainingView: React.FC = () => {
         <div className="flex flex-col items-center gap-2 w-full max-w-full min-w-0">
           <div style={{ maxWidth: boardSize }} className="w-full max-w-full min-w-0">
             <AnalysisBoard
-              fen={opts.fen || p?.fen || new Chess().fen()}
+              fen={currentFen}
               orientation={p?.side_to_move || "white"}
               boardThemeId={boardThemeId}
               pieceThemeId={pieceThemeId}
@@ -868,25 +998,29 @@ export const TrainingView: React.FC = () => {
                   f,
                   t,
                   pr,
+                  opts.usedHint,
+                  opts.usedShowMove,
                   opts.setFen,
                   opts.setSolved,
                   opts.setBusy,
                   opts.setStepIdx,
                   opts.setLastUci,
                   opts.setArrows,
+                  opts.setHighlightSqs,
                   opts.setFb
                 )
               }
               onFlip={() => {}}
               onNavigate={() => {}}
               arrows={opts.arrows}
+              highlightSquares={opts.highlightSqs}
               lastMoveUci={opts.lastUci}
               showPlayback={false}
               boardWidth={boardSize}
             />
           </div>
 
-          {/* Primary Controls Always Visible Directly Under Board */}
+          {/* Primary Controls Directly Under Board */}
           {p && (
             <div
               className="w-full flex flex-wrap items-center gap-1.5"
@@ -894,12 +1028,23 @@ export const TrainingView: React.FC = () => {
             >
               <button
                 type="button"
-                onClick={doHint}
+                onClick={doPieceHint}
                 disabled={opts.solved || opts.busy}
+                title="Highlight only the piece to move (no destination spoiler — up to 2★)"
                 className="h-8 px-2.5 rounded-md bg-amber-500/12 border border-amber-500/25 hover:bg-amber-500/20 disabled:opacity-40 text-amber-300 text-xs font-medium flex items-center gap-1 cursor-pointer"
               >
                 <Lightbulb className="w-3.5 h-3.5" />
                 Hint
+              </button>
+              <button
+                type="button"
+                onClick={doShowMove}
+                disabled={opts.solved || opts.busy}
+                title="Reveal the exact best move arrow & SAN (1★)"
+                className="h-8 px-2.5 rounded-md bg-sky-500/12 border border-sky-500/25 hover:bg-sky-500/20 disabled:opacity-40 text-sky-300 text-xs font-medium flex items-center gap-1 cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Show Move
               </button>
               <button
                 type="button"
@@ -923,7 +1068,7 @@ export const TrainingView: React.FC = () => {
                     onClick={goNext}
                     className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white cursor-pointer"
                   >
-                    Next Puzzle →
+                    Next →
                   </button>
                 </div>
               )}
@@ -933,8 +1078,11 @@ export const TrainingView: React.FC = () => {
 
         <div className="space-y-3 min-w-0">
           {p && (() => {
+            const bestEarned =
+              (p.puzzle_key ? puzzleStarsMap[p.puzzle_key] : 0) || p.best_stars || 0;
             const isPersistedSolved = Boolean(
               opts.solved ||
+                bestEarned > 0 ||
                 (p.solved_count && p.solved_count > 0) ||
                 (p.puzzle_key && solvedIds.has(p.puzzle_key)) ||
                 p.user_solved
@@ -945,14 +1093,18 @@ export const TrainingView: React.FC = () => {
               mateLabel && rawThemeLabel.toLowerCase().startsWith("mate in")
                 ? null
                 : rawThemeLabel || null;
+            const activePotentialStars = calcPuzzleStars({
+              usedHint: opts.usedHint,
+              usedShowMove: opts.usedShowMove,
+            });
             return (
-              <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs space-y-1">
+              <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-white text-sm flex items-center gap-1.5">
+                  <span className="font-semibold text-white text-sm flex items-center gap-1.5 min-w-0">
                     {isPersistedSolved && (
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                     )}
-                    {p.title}
+                    <span className="truncate">{p.title}</span>
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5 font-mono">
                     <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300">
@@ -970,17 +1122,28 @@ export const TrainingView: React.FC = () => {
                     )}
                   </div>
                 </div>
-                <div className="flex items-center justify-between text-slate-400">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-400">
                   <span className="capitalize">
                     {p.side_to_move} to move • Step {opts.solved ? totalPlayerMoves : currentStepMove} of{" "}
                     {totalPlayerMoves}
                   </span>
-                  {isPersistedSolved && (
-                    <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Solved{p.solved_count > 1 ? ` (${p.solved_count}×)` : ""}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {!opts.solved && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                        Potential: <MiniStars count={activePotentialStars} />
+                      </span>
+                    )}
+                    {bestEarned > 0 ? (
+                      <span className="inline-flex items-center gap-1 text-amber-300 font-medium">
+                        Best: <MiniStars count={bestEarned} size="sm" />
+                      </span>
+                    ) : isPersistedSolved ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Solved
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
               </div>
             );
@@ -988,7 +1151,7 @@ export const TrainingView: React.FC = () => {
 
           {/* Editorial Offline Coach Bubble — ALWAYS Visible */}
           <OfflineCoachBubble
-            fenBefore={opts.fen || p?.fen || new Chess().fen()}
+            fenBefore={currentFen}
             moveUci={opts.solved ? p?.best_move_uci : undefined}
             customHeadline={coachHeadline}
             customMessage={coachMessage}
@@ -1030,7 +1193,7 @@ export const TrainingView: React.FC = () => {
       {/* 1. DAILY PUZZLE */}
       {mode === "daily" && (
         <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 text-sm font-semibold text-white">
               <Calendar className="w-4 h-4 text-emerald-400" />
               Daily Puzzle • {getLocalDateString()}
@@ -1062,112 +1225,226 @@ export const TrainingView: React.FC = () => {
             setFb: setDailyFeedback,
             arrows: dailyArrows,
             setArrows: setDailyArrows,
+            highlightSqs: dailyHighlightSqs,
+            setHighlightSqs: setDailyHighlightSqs,
+            usedHint: dailyUsedHint,
+            setUsedHint: setDailyUsedHint,
+            usedShowMove: dailyUsedShowMove,
+            setUsedShowMove: setDailyUsedShowMove,
           })}
         </div>
       )}
 
-      {/* 2. SIMPLIFIED TACTICAL PUZZLES (DIFFICULTY + MODE/THEME DROPDOWN) */}
-      {mode === "general" && (
-        <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <select
-                value={genTier}
-                onChange={(e) => setGenTier(e.target.value)}
-                aria-label="Puzzle Difficulty"
-                className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 font-medium"
-              >
-                {DIFFICULTY_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={genModeTheme}
-                onChange={(e) => setGenModeTheme(e.target.value)}
-                aria-label="Puzzle Mode or Theme"
-                className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 font-medium"
-              >
-                {MODE_THEME_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <span className="text-xs font-mono text-slate-400">
-              {generalPuzzles.length ? `Puzzle ${genIdx + 1} / ${generalPuzzles.length}` : "0 puzzles"}
-              {puzzleStreak > 0 ? ` • 🔥 ${puzzleStreak}` : ""}
-            </span>
-          </div>
+      {/* 2. TACTICAL PUZZLES (DIFFICULTY + THEME + WHITE/BLACK FILTER + STAR JOURNEY) */}
+      {mode === "general" && (() => {
+        const totalPages = Math.max(1, Math.ceil(generalPuzzles.length / PUZZLE_PAGE_SIZE));
+        const safePage = Math.max(0, Math.min(genPage, totalPages - 1));
+        const pageStart = safePage * PUZZLE_PAGE_SIZE;
+        const pageItems = generalPuzzles.slice(pageStart, pageStart + PUZZLE_PAGE_SIZE);
+        const totalCatalog = puzzleMeta?.total || generalPuzzles.length || 1;
+        const journeyPct = Math.min(100, (journeyStats.solvedCount / Math.max(1, totalCatalog)) * 100);
+        const filteredSolvedCount = generalPuzzles.filter(
+          (p) => solvedIds.has(p.puzzle_key) || (puzzleStarsMap[p.puzzle_key] || 0) > 0 || p.solved_count > 0
+        ).length;
 
-          {renderPuzzleWorkspace({
-            puzzle: currentGeneral,
-            list: generalPuzzles,
-            idx: genIdx,
-            setIdx: setGenIdx,
-            fen: genFen,
-            setFen: setGenFen,
-            solved: genSolved,
-            setSolved: setGenSolved,
-            busy: genBusy,
-            setBusy: setGenBusy,
-            stepIdx: genStepIdx,
-            setStepIdx: setGenStepIdx,
-            lastUci: genLastUci,
-            setLastUci: setGenLastUci,
-            fb: genFeedback,
-            setFb: setGenFeedback,
-            arrows: genArrows,
-            setArrows: setGenArrows,
-          })}
-
-          {generalPuzzles.length > 0 && (
-            <div className="pt-2.5 border-t border-slate-800 space-y-2">
-              <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span className="font-medium text-slate-300">Puzzle Index</span>
-                <span className="font-mono">
-                  {generalPuzzles.filter((p) => solvedIds.has(p.puzzle_key) || p.solved_count > 0).length} /{" "}
-                  {generalPuzzles.length} solved
-                </span>
+        return (
+          <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3">
+            {/* Chess.com-style Puzzle Journey Tracker */}
+            <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 font-semibold text-white">
+                  <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>Puzzle Journey</span>
+                  <span className="font-mono text-amber-300 inline-flex items-center gap-1">
+                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                    {journeyStats.totalStars}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-300">
+                  <span>Solved {journeyStats.solvedCount}/{totalCatalog}</span>
+                  {puzzleStreak > 0 && <span className="text-amber-300">🔥 {puzzleStreak}</span>}
+                  <span className="text-amber-300">3★:{journeyStats.threeStars}</span>
+                  <span className="text-sky-300">2★:{journeyStats.twoStars}</span>
+                  <span className="text-slate-400">1★:{journeyStats.oneStar}</span>
+                </div>
               </div>
-              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-1">
-                {generalPuzzles.map((p, i) => {
-                  const isSolvedItem = Boolean(solvedIds.has(p.puzzle_key) || p.solved_count > 0);
-                  const isActiveItem = i === genIdx;
-                  return (
+              <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 transition-all duration-300"
+                  style={{ width: `${journeyPct}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Filters: Difficulty + Theme + All | White to Move | Black to Move */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  value={genTier}
+                  onChange={(e) => setGenTier(e.target.value)}
+                  aria-label="Puzzle Difficulty"
+                  className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 font-medium"
+                >
+                  {DIFFICULTY_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={genModeTheme}
+                  onChange={(e) => setGenModeTheme(e.target.value)}
+                  aria-label="Puzzle Mode or Theme"
+                  className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 font-medium"
+                >
+                  {MODE_THEME_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="cl-tab-group text-[11px]" role="group" aria-label="Side to move filter">
+                  {(
+                    [
+                      { id: "all", label: "All" },
+                      { id: "white", label: "White to Move" },
+                      { id: "black", label: "Black to Move" },
+                    ] as const
+                  ).map((opt) => (
                     <button
-                      key={p.puzzle_key || i}
+                      key={opt.id}
                       type="button"
-                      onClick={() => {
-                        setGenIdx(i);
-                        setGenFen(p.fen || null);
-                        setGenSolved(false);
-                        setGenStepIdx(0);
-                        setGenLastUci(null);
-                        setGenFeedback(null);
-                        setGenArrows([]);
-                      }}
-                      title={`${p.title} (${p.rating})${isSolvedItem ? " • Solved" : ""}`}
-                      className={`h-7 px-2 rounded-md border text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer ${
-                        isActiveItem
-                          ? "bg-emerald-600 border-emerald-500 text-white"
-                          : isSolvedItem
-                          ? "bg-emerald-500/12 border-emerald-500/35 text-emerald-300"
-                          : "bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700"
+                      onClick={() => setGenSide(opt.id)}
+                      className={`h-6 px-2 rounded font-medium cursor-pointer whitespace-nowrap ${
+                        genSide === opt.id
+                          ? "bg-emerald-600 text-white"
+                          : "text-slate-400 hover:text-white"
                       }`}
                     >
-                      {isSolvedItem && <CheckCircle2 className="w-3 h-3 shrink-0" />}
-                      #{i + 1}
+                      {opt.label}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
+              <span className="text-xs font-mono text-slate-400">
+                {generalPuzzles.length ? `Puzzle ${genIdx + 1} / ${generalPuzzles.length}` : "0 puzzles"}
+                {puzzleStreak > 0 ? ` • 🔥 ${puzzleStreak}` : ""}
+              </span>
             </div>
-          )}
-        </div>
-      )}
+
+            {renderPuzzleWorkspace({
+              puzzle: currentGeneral,
+              list: generalPuzzles,
+              idx: genIdx,
+              setIdx: setGenIdx,
+              fen: genFen,
+              setFen: setGenFen,
+              solved: genSolved,
+              setSolved: setGenSolved,
+              busy: genBusy,
+              setBusy: setGenBusy,
+              stepIdx: genStepIdx,
+              setStepIdx: setGenStepIdx,
+              lastUci: genLastUci,
+              setLastUci: setGenLastUci,
+              fb: genFeedback,
+              setFb: setGenFeedback,
+              arrows: genArrows,
+              setArrows: setGenArrows,
+              highlightSqs: genHighlightSqs,
+              setHighlightSqs: setGenHighlightSqs,
+              usedHint: genUsedHint,
+              setUsedHint: setGenUsedHint,
+              usedShowMove: genUsedShowMove,
+              setUsedShowMove: setGenUsedShowMove,
+            })}
+
+            {generalPuzzles.length > 0 && (
+              <div className="pt-2.5 border-t border-slate-800 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                  <span className="font-medium text-slate-300">
+                    Puzzle Cards ({pageStart + 1}–{Math.min(pageStart + PUZZLE_PAGE_SIZE, generalPuzzles.length)} of {generalPuzzles.length})
+                  </span>
+                  <div className="flex items-center gap-2 font-mono">
+                    <span>
+                      {filteredSolvedCount} / {generalPuzzles.length} solved
+                    </span>
+                    {totalPages > 1 && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setGenPage((p) => Math.max(0, p - 1))}
+                          disabled={safePage === 0}
+                          className="h-6 px-2 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                        >
+                          ←
+                        </button>
+                        <span>
+                          {safePage + 1}/{totalPages}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setGenPage((p) => Math.min(totalPages - 1, p + 1))}
+                          disabled={safePage >= totalPages - 1}
+                          className="h-6 px-2 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                        >
+                          →
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-10 gap-1.5 max-h-52 overflow-y-auto pr-1">
+                  {pageItems.map((p, offset) => {
+                    const i = pageStart + offset;
+                    const earnedStars =
+                      (p.puzzle_key ? puzzleStarsMap[p.puzzle_key] : 0) || p.best_stars || 0;
+                    const isSolvedItem = Boolean(
+                      earnedStars > 0 || solvedIds.has(p.puzzle_key) || p.solved_count > 0
+                    );
+                    const isActiveItem = i === genIdx;
+                    return (
+                      <button
+                        key={p.puzzle_key || i}
+                        type="button"
+                        onClick={() => {
+                          setGenIdx(i);
+                          setGenFen(p.fen || null);
+                          setGenSolved(false);
+                          setGenStepIdx(0);
+                          setGenLastUci(null);
+                          setGenFeedback(null);
+                          setGenArrows([]);
+                          setGenHighlightSqs([]);
+                          setGenUsedHint(false);
+                          setGenUsedShowMove(false);
+                        }}
+                        title={`${p.title} (${p.rating})${earnedStars ? ` • ${earnedStars}★` : isSolvedItem ? " • Solved" : ""}`}
+                        className={`px-1.5 py-1.5 rounded-md border text-[10.5px] font-mono flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                          isActiveItem
+                            ? "bg-emerald-600 border-emerald-500 text-white"
+                            : isSolvedItem
+                            ? "bg-emerald-500/12 border-emerald-500/35 text-emerald-300"
+                            : "bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700"
+                        }`}
+                      >
+                        <span className="leading-none flex items-center gap-0.5">
+                          #{i + 1}
+                          {isSolvedItem && earnedStars === 0 && (
+                            <CheckCircle2 className="w-2.5 h-2.5 shrink-0" />
+                          )}
+                        </span>
+                        <span className="leading-none text-[9px] opacity-80">{p.rating}</span>
+                        {earnedStars > 0 && <MiniStars count={earnedStars} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* 3. CHECKMATE PATTERNS & MOTIFS */}
       {mode === "patterns" && (
@@ -1184,6 +1461,7 @@ export const TrainingView: React.FC = () => {
                 onFlip={() => {}}
                 onNavigate={() => {}}
                 arrows={patArrows}
+                highlightSquares={patHighlightSqs}
                 lastMoveUci={patLastUci}
                 showPlayback={false}
                 boardWidth={boardSize}
@@ -1196,6 +1474,27 @@ export const TrainingView: React.FC = () => {
                   onClick={() => {
                     const line = currentPattern.solution_line_uci || [currentPattern.solution_uci];
                     const nextUci = line[patStepIdx] || currentPattern.solution_uci;
+                    const fromSq = nextUci.slice(0, 2);
+                    setPatArrows([]);
+                    setPatHighlightSqs([fromSq]);
+                    setPatFeedback({
+                      solved: false,
+                      headline: "Piece Hint",
+                      text: `${buildPieceOnlyHint(patFen || currentPattern.fen, fromSq)}.`,
+                    });
+                  }}
+                  className="h-8 px-2.5 rounded-md bg-amber-500/15 text-amber-300 text-xs font-medium flex items-center gap-1 cursor-pointer"
+                >
+                  <Lightbulb className="w-3.5 h-3.5" />
+                  Hint
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const line = currentPattern.solution_line_uci || [currentPattern.solution_uci];
+                    const nextUci = line[patStepIdx] || currentPattern.solution_uci;
+                    const san = getSanForUci(patFen || currentPattern.fen, nextUci);
+                    setPatHighlightSqs([]);
                     setPatArrows([
                       {
                         startSquare: nextUci.slice(0, 2),
@@ -1203,11 +1502,16 @@ export const TrainingView: React.FC = () => {
                         color: "#f59e0b",
                       },
                     ]);
+                    setPatFeedback({
+                      solved: false,
+                      headline: `Solution Step: ${san}`,
+                      text: `Play ${san} (${nextUci.slice(0, 2)} → ${nextUci.slice(2, 4)}).`,
+                    });
                   }}
-                  className="h-8 px-2.5 rounded-md bg-amber-500/15 text-amber-300 text-xs font-medium flex items-center gap-1 cursor-pointer"
+                  className="h-8 px-2.5 rounded-md bg-sky-500/15 text-sky-300 text-xs font-medium flex items-center gap-1 cursor-pointer"
                 >
-                  <Lightbulb className="w-3.5 h-3.5" />
-                  Hint
+                  <Eye className="w-3.5 h-3.5" />
+                  Show Move
                 </button>
                 <button
                   type="button"
@@ -1218,6 +1522,7 @@ export const TrainingView: React.FC = () => {
                     setPatLastUci(null);
                     setPatFeedback(null);
                     setPatArrows([]);
+                    setPatHighlightSqs([]);
                   }}
                   className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1 cursor-pointer"
                 >
@@ -1235,6 +1540,7 @@ export const TrainingView: React.FC = () => {
                     setPatLastUci(null);
                     setPatFeedback(null);
                     setPatArrows([]);
+                    setPatHighlightSqs([]);
                   }}
                   className="h-8 px-3 rounded-md bg-emerald-600 text-white text-xs font-semibold ml-auto cursor-pointer"
                 >
@@ -1360,6 +1666,7 @@ export const TrainingView: React.FC = () => {
                   onFlip={() => {}}
                   onNavigate={() => {}}
                   arrows={hintArrows}
+                  highlightSquares={personalHighlightSqs}
                   showPlayback={false}
                   boardWidth={boardSize}
                 />
@@ -1369,22 +1676,37 @@ export const TrainingView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      setHintArrows([
-                        {
-                          startSquare: currentPuzzle.best_move_uci.slice(0, 2),
-                          endSquare: currentPuzzle.best_move_uci.slice(2, 4),
-                          color: "#f59e0b",
-                        },
-                      ]);
+                      const fromSq = currentPuzzle.best_move_uci.slice(0, 2);
+                      setHintArrows([]);
+                      setPersonalHighlightSqs([fromSq]);
+                      setPersonalUsedHint(true);
                       setFeedback({
                         solved: false,
-                        text: `Hint: instead of ${currentPuzzle.played_move_san || "the game move"}, look at moving from ${currentPuzzle.best_move_uci.slice(0, 2)} to ${currentPuzzle.best_move_uci.slice(2, 4)} (${currentPuzzle.best_move_san}).`,
+                        text: `Hint (2★ max): ${buildPieceOnlyHint(boardFen, fromSq)}. Find the stronger move instead of ${currentPuzzle.played_move_san || "the game move"}!`,
                       });
                     }}
                     className="h-8 px-2.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-medium flex items-center gap-1 cursor-pointer"
                   >
                     <Lightbulb className="w-3.5 h-3.5" />
                     Hint
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const fromSq = currentPuzzle.best_move_uci.slice(0, 2);
+                      const toSq = currentPuzzle.best_move_uci.slice(2, 4);
+                      setPersonalHighlightSqs([]);
+                      setHintArrows([{ startSquare: fromSq, endSquare: toSq, color: "#f59e0b" }]);
+                      setPersonalUsedShowMove(true);
+                      setFeedback({
+                        solved: false,
+                        text: `Solution (1★ max): Play ${currentPuzzle.best_move_san} (${fromSq} → ${toSq}) instead of ${currentPuzzle.played_move_san || "the game move"}.`,
+                      });
+                    }}
+                    className="h-8 px-2.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-xs font-medium flex items-center gap-1 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    Show Move
                   </button>
                   <button
                     type="button"
@@ -1414,6 +1736,9 @@ export const TrainingView: React.FC = () => {
                       setActiveIdx((i) => (i + 1) % puzzles.length);
                       setFeedback(null);
                       setHintArrows([]);
+                      setPersonalHighlightSqs([]);
+                      setPersonalUsedHint(false);
+                      setPersonalUsedShowMove(false);
                       setAiExplain(null);
                       setPracticeVsSf(false);
                       setPracticeFen(null);

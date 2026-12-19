@@ -114,6 +114,7 @@ describe("v4 features & fixes", () => {
     expect(getPuzzleResumeState()).toEqual({
       tier: "intermediate",
       modeTheme: "mate:2",
+      side: "all",
       genIdx: 7,
       genPuzzleKey: "abc",
     });

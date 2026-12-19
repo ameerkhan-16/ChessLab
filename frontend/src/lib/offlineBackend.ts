@@ -778,6 +778,7 @@ function filterGeneralPuzzlesLocal(items: any[], params: URLSearchParams) {
   const tier = params.get("tier");
   const theme = params.get("theme");
   const mateIn = params.get("mate_in");
+  const side = (params.get("side") || params.get("side_to_move") || "").trim().toLowerCase();
   const minRating = params.get("min_rating") ? Number(params.get("min_rating")) : null;
   const maxRating = params.get("max_rating") ? Number(params.get("max_rating")) : null;
 
@@ -792,6 +793,7 @@ function filterGeneralPuzzlesLocal(items: any[], params: URLSearchParams) {
   };
 
   return items.filter((it) => {
+    if ((side === "white" || side === "black") && it.side_to_move !== side) return false;
     if (tier && tier !== "all" && tierBounds[tier]) {
       const [lo, hi] = tierBounds[tier];
       if (it.rating < lo || it.rating > hi) return false;
@@ -1346,6 +1348,7 @@ export async function handleOfflineApiRequest<T = any>(
         ...tb.daily_puzzle,
         user_solved: Boolean(prog && prog.solved_count > 0),
         user_attempts: prog?.attempts || 0,
+        best_stars: prog?.best_stars || 0,
       } as T;
     }
 
@@ -1359,6 +1362,7 @@ export async function handleOfflineApiRequest<T = any>(
           ...it,
           attempts: pr?.attempts || 0,
           solved_count: pr?.solved_count || 0,
+          best_stars: pr?.best_stars || 0,
           last_result: pr?.last_result || null,
         };
       }) as T;
@@ -1403,6 +1407,10 @@ export async function handleOfflineApiRequest<T = any>(
         if (solved) {
           cur.solved_count += 1;
           cur.repetitions += 1;
+          const incomingStars = Number(body?.stars || 0);
+          if (incomingStars >= 1 && incomingStars <= 3) {
+            cur.best_stars = Math.max(cur.best_stars || 0, Math.round(incomingStars));
+          }
           cur.interval_days = cur.repetitions === 1 ? 1 : cur.repetitions === 2 ? 6 : Math.round(cur.interval_days * cur.ease_factor);
           cur.next_review_at = new Date(Date.now() + Math.max(1, cur.interval_days) * 86400000).toISOString();
         } else {

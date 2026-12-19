@@ -46,14 +46,20 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
       username: clean,
       pin: newPin.trim() ? newPin.trim() : undefined,
       skipPinUpdate: !newPin.trim(),
+      silentToast: true,
     });
     pushToast(`Profile saved for ${clean}`, "success");
     onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-lg overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-lg">
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
           <h2 className="text-sm font-semibold text-white flex items-center gap-2">
             <UserCircle2 className="w-4 h-4 text-emerald-400" />

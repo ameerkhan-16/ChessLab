@@ -3,6 +3,8 @@
  * Key is stored strictly in local device storage and never hardcoded or committed.
  */
 
+import { writePersistedValue } from "./offlineStorage";
+
 export const GEMINI_STORAGE_KEY = "chesslab_gemini_api_key";
 
 export function getStoredGeminiApiKey(): string {
@@ -16,16 +18,8 @@ export function getStoredGeminiApiKey(): string {
 
 export function setStoredGeminiApiKey(key: string): void {
   if (typeof window === "undefined") return;
-  try {
-    const clean = key.trim();
-    if (!clean) {
-      localStorage.removeItem(GEMINI_STORAGE_KEY);
-    } else {
-      localStorage.setItem(GEMINI_STORAGE_KEY, clean);
-    }
-  } catch {
-    // ignore
-  }
+  const clean = key.trim();
+  writePersistedValue(GEMINI_STORAGE_KEY, clean ? clean : null);
 }
 
 export function hasLocalGeminiApiKey(): boolean {

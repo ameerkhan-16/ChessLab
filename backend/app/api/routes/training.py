@@ -321,6 +321,7 @@ async def get_general_puzzles(
     theme: Optional[str] = Query(default=None),
     tier: Optional[str] = Query(default=None),
     mate_in: Optional[str] = Query(default=None),
+    side: Optional[str] = Query(default=None),
     min_rating: Optional[int] = Query(default=None),
     max_rating: Optional[int] = Query(default=None),
     current_user: User = Depends(get_current_user),
@@ -330,6 +331,7 @@ async def get_general_puzzles(
         theme=theme,
         tier=tier,
         mate_in=mate_in,
+        side=side,
         min_rating=min_rating,
         max_rating=max_rating,
     )

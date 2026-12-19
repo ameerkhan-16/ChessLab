@@ -1,18 +1,23 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Arrow } from "react-chessboard";
 import {
   AlertTriangle,
+  ArrowLeft,
   Bot,
   Cpu,
   Crown,
+  Eye,
+  Flag,
   Lightbulb,
   MessageSquare,
   Play,
   RotateCcw,
   Save,
   Shuffle,
+  Star,
   Swords,
+  Undo2,
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import {
@@ -23,8 +28,21 @@ import {
   getBotChatMessage,
   getBotStrengthConfig,
 } from "../lib/bots";
+import {
+  BotVictoryRecord,
+  getBotDefaults,
+  getBotStarsMap,
+  recordBotVictory,
+  saveBotDefaults,
+  StarCount,
+} from "../lib/offlineStorage";
 import { classifyMoveSound, playChessSound } from "../lib/soundAndVoice";
 import { ENGINE_CATALOG, StockfishEngineClient, uciPvToSan } from "../lib/stockfishWorker";
+import {
+  buildPieceOnlyHint,
+  calcBotVictoryStars,
+  formatStarsText,
+} from "../lib/textUtils";
 import { useResponsiveBoardSize } from "../lib/useResponsiveBoardSize";
 import { useAppStore } from "../store/useAppStore";
 import { EngineId } from "../types/chess";
@@ -38,11 +56,41 @@ interface ChatMsg {
   time: string;
 }
 
+interface VictorySummary {
+  botId: string;
+  botName: string;
+  botElo: number;
+  starsEarned: StarCount;
+  bestStars: StarCount;
+  reason: string;
+  assistsUsed: string[];
+}
+
 const TIER_LABELS: Record<BotTier, string> = {
   beginner: "Beginner (400–950)",
   intermediate: "Intermediate (1150–1600)",
   advanced: "Advanced (1800–2200)",
-  master: "Master & Famous Styles (2350+)",
+  master: "Master & Famous (2350+)",
+};
+
+const BotStarsRow: React.FC<{ count: number; size?: "xs" | "sm" | "md" }> = ({
+  count,
+  size = "xs",
+}) => {
+  const cls =
+    size === "md" ? "w-5 h-5" : size === "sm" ? "w-3.5 h-3.5" : "w-3 h-3";
+  return (
+    <span className="inline-flex items-center gap-0.5 shrink-0" aria-label={`${count} of 3 stars`}>
+      {[1, 2, 3].map((i) => (
+        <Star
+          key={i}
+          className={`${cls} ${
+            i <= count ? "text-amber-400 fill-amber-400" : "text-slate-600"
+          }`}
+        />
+      ))}
+    </span>
+  );
 };
 
 export const PlayVsEngineView: React.FC = () => {
@@ -57,18 +105,39 @@ export const PlayVsEngineView: React.FC = () => {
     pushToast,
   } = useAppStore();
 
+  const initialBotDefaults = useMemo(() => getBotDefaults(), []);
+
   const [mode, setMode] = useState<"bots" | "custom_engine" | "engine_vs_engine">("bots");
+  const [inFocusMatch, setInFocusMatch] = useState(false);
+  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+
   const [selectedTier, setSelectedTier] = useState<BotTier>("intermediate");
   const [selectedBot, setSelectedBot] = useState<ChessBotProfile>(
     BOT_ROSTER.find((b) => b.id === "bot-viktor") || BOT_ROSTER[0]
   );
 
+  const [botStarsMap, setBotStarsMap] = useState<Record<string, BotVictoryRecord>>(() =>
+    getBotStarsMap()
+  );
+
   const [selectedEngineId, setSelectedEngineId] = useState<EngineId>(engineSettings.engineId);
-  const [sidePreference, setSidePreference] = useState<"white" | "black" | "random">("white");
+  const [sidePreference, setSidePreference] = useState<"white" | "black" | "random">(
+    initialBotDefaults.sidePreference
+  );
   const [humanColor, setHumanColor] = useState<"white" | "black">("white");
-  const [skillLevel, setSkillLevel] = useState(10); // 0..20
+  const [skillLevel, setSkillLevel] = useState(10);
   const [engineDepth, setEngineDepth] = useState(12);
   const [unlockHighDepth, setUnlockHighDepth] = useState(false);
+
+  // Per-game assistance toggles (Eval Bar OFF by default!)
+  const [showEvalBar, setShowEvalBar] = useState<boolean>(initialBotDefaults.showEvalBar);
+  const [allowTakebacks, setAllowTakebacks] = useState<boolean>(initialBotDefaults.allowTakebacks);
+
+  // Per-match tracked assist flags
+  const [usedEvalBar, setUsedEvalBar] = useState<boolean>(false);
+  const [usedTakeback, setUsedTakeback] = useState<boolean>(false);
+  const [usedHint, setUsedHint] = useState<boolean>(false);
+  const [usedShowMove, setUsedShowMove] = useState<boolean>(false);
 
   const [whiteEngineId, setWhiteEngineId] = useState<EngineId>("stockfish-19-lite");
   const [blackEngineId, setBlackEngineId] = useState<EngineId>("fairy-stockfish");
@@ -81,21 +150,33 @@ export const PlayVsEngineView: React.FC = () => {
   const [movesSan, setMovesSan] = useState<string[]>([]);
   const [lastMoveUci, setLastMoveUci] = useState<string | null>(null);
   const [hintArrows, setHintArrows] = useState<Arrow[]>([]);
+  const [hintHighlightSqs, setHintHighlightSqs] = useState<string[]>([]);
   const [hintText, setHintText] = useState<string | null>(null);
   const [evalCp, setEvalCp] = useState<number | null>(0);
   const [mate, setMate] = useState<number | null>(null);
   const [gameStatus, setGameStatus] = useState<string>("Pick your bot and side, then tap Play");
-  const [gameStarted, setGameStarted] = useState<boolean>(false);
+  const [gameOver, setGameOver] = useState<boolean>(false);
+  const [victorySummary, setVictorySummary] = useState<VictorySummary | null>(null);
   const [threefoldAvailable, setThreefoldAvailable] = useState(false);
   const [eveRunning, setEveRunning] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [chatLog, setChatLog] = useState<ChatMsg[]>([]);
 
-  const boardContainerRef = useRef<HTMLDivElement | null>(null);
   const engineWhiteRef = useRef<StockfishEngineClient | null>(null);
   const engineBlackRef = useRef<StockfishEngineClient | null>(null);
   const eveStopRef = useRef(false);
   const prevEvalRef = useRef<number>(0);
+
+  // Refs to read latest assist flags cleanly inside async engine callback
+  const assistFlagsRef = useRef({
+    usedEvalBar: false,
+    usedTakeback: false,
+    usedHint: false,
+    usedShowMove: false,
+  });
+  useEffect(() => {
+    assistFlagsRef.current = { usedEvalBar, usedTakeback, usedHint, usedShowMove };
+  }, [usedEvalBar, usedTakeback, usedHint, usedShowMove]);
 
   useEffect(() => {
     engineWhiteRef.current = new StockfishEngineClient(false, selectedEngineId);
@@ -113,7 +194,7 @@ export const PlayVsEngineView: React.FC = () => {
   };
 
   useEffect(() => {
-    if (mode === "bots") {
+    if (mode === "bots" && !inFocusMatch) {
       setChatLog([
         {
           sender: selectedBot.name,
@@ -122,7 +203,39 @@ export const PlayVsEngineView: React.FC = () => {
         },
       ]);
     }
-  }, [selectedBot.id, mode]);
+  }, [selectedBot.id, mode, inFocusMatch]);
+
+  const recordWinSummary = (bot: ChessBotProfile) => {
+    const flags = assistFlagsRef.current;
+    const starsEarned = calcBotVictoryStars(flags);
+    const updatedMap = recordBotVictory(bot.id, starsEarned);
+    setBotStarsMap(updatedMap);
+    const bestStars = updatedMap[bot.id]?.stars || starsEarned;
+
+    const assistsUsed: string[] = [];
+    if (flags.usedShowMove) assistsUsed.push("Show Best Move");
+    if (flags.usedHint) assistsUsed.push("Piece Hint");
+    if (flags.usedTakeback) assistsUsed.push("Takeback");
+    if (flags.usedEvalBar) assistsUsed.push("Eval Bar");
+
+    const reason =
+      starsEarned === 3
+        ? "Clean win! No takebacks, hints, shown moves, or eval bar used."
+        : starsEarned === 2
+        ? `Light help used (${assistsUsed.join(", ")}). Win without assists for 3 stars!`
+        : `Assisted win (used ${assistsUsed.join(", ")}).`;
+
+    setVictorySummary({
+      botId: bot.id,
+      botName: bot.name,
+      botElo: bot.elo,
+      starsEarned,
+      bestStars,
+      reason,
+      assistsUsed,
+    });
+    pushToast(`Victory vs ${bot.name}! ${formatStarsText(starsEarned)}`, "success");
+  };
 
   const evaluateGameEnd = (chess: Chess, bot?: ChessBotProfile) => {
     const rep = chess.isThreefoldRepetition();
@@ -131,31 +244,39 @@ export const PlayVsEngineView: React.FC = () => {
     if (chess.isCheckmate()) {
       const winner = chess.turn() === "w" ? "Black" : "White";
       setGameStatus(`Checkmate! ${winner} wins.`);
+      setGameOver(true);
       if (bot) {
         const humanWon =
           (winner === "White" && humanColor === "white") ||
           (winner === "Black" && humanColor === "black");
         appendChat(bot.name, getBotChatMessage(bot, humanWon ? "player_win" : "bot_win"));
+        if (humanWon) {
+          recordWinSummary(bot);
+        }
       }
       return true;
     }
     if (rep) {
       setGameStatus("Draw by Threefold Repetition!");
+      setGameOver(true);
       if (bot) appendChat(bot.name, getBotChatMessage(bot, "draw"));
       return true;
     }
     if (chess.isStalemate()) {
       setGameStatus("Draw by Stalemate!");
+      setGameOver(true);
       if (bot) appendChat(bot.name, getBotChatMessage(bot, "draw"));
       return true;
     }
     if (chess.isInsufficientMaterial()) {
       setGameStatus("Draw by Insufficient Material!");
+      setGameOver(true);
       if (bot) appendChat(bot.name, getBotChatMessage(bot, "draw"));
       return true;
     }
     if (chess.isDraw()) {
       setGameStatus("Draw (50-move rule / repetition)!");
+      setGameOver(true);
       if (bot) appendChat(bot.name, getBotChatMessage(bot, "draw"));
       return true;
     }
@@ -184,7 +305,6 @@ export const PlayVsEngineView: React.FC = () => {
 
     setThinking(true);
     try {
-      // Check bot opening book first
       let chosenUci: string | null = null;
       const history = chess.history();
       if (bot?.openingBook && history.length < bot.openingBook.length) {
@@ -195,9 +315,7 @@ export const PlayVsEngineView: React.FC = () => {
           try {
             const probe = new Chess(chess.fen());
             const bm = probe.move(bookSan);
-            if (bm) {
-              chosenUci = `${bm.from}${bm.to}${bm.promotion || ""}`;
-            }
+            if (bm) chosenUci = `${bm.from}${bm.to}${bm.promotion || ""}`;
           } catch {
             chosenUci = null;
           }
@@ -224,7 +342,6 @@ export const PlayVsEngineView: React.FC = () => {
         setMate(res.mate);
         chosenUci = bot ? chooseBotMoveFromEval(bot, res) : res.best_move_uci;
 
-        // Check for dramatic eval shift to trigger contextual bot chat
         if (bot && res.eval_cp !== null) {
           const humanSign = humanColor === "white" ? 1 : -1;
           const prevHuman = prevEvalRef.current * humanSign;
@@ -252,6 +369,7 @@ export const PlayVsEngineView: React.FC = () => {
           setMovesSan(nextMoves);
           setLastMoveUci(chosenUci);
           setHintArrows([]);
+          setHintHighlightSqs([]);
           setHintText(null);
 
           const ended = evaluateGameEnd(chess, bot);
@@ -284,7 +402,7 @@ export const PlayVsEngineView: React.FC = () => {
     return null;
   };
 
-  const clearStaleMatchPreview = (nextStatus = "Pick your side, then tap Play") => {
+  const resetMatchState = (nextStatus: string, evalInitialOn: boolean) => {
     eveStopRef.current = true;
     setEveRunning(false);
     engineWhiteRef.current?.stopSearch();
@@ -298,18 +416,24 @@ export const PlayVsEngineView: React.FC = () => {
     setMovesSan([]);
     setLastMoveUci(null);
     setHintArrows([]);
+    setHintHighlightSqs([]);
     setHintText(null);
     setEvalCp(0);
     setMate(null);
     setThreefoldAvailable(false);
-    setGameStarted(false);
+    setGameOver(false);
+    setVictorySummary(null);
     setGameStatus(nextStatus);
-  };
-
-  const scrollToBoard = () => {
-    window.setTimeout(() => {
-      boardContainerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 40);
+    setUsedEvalBar(evalInitialOn);
+    setUsedTakeback(false);
+    setUsedHint(false);
+    setUsedShowMove(false);
+    assistFlagsRef.current = {
+      usedEvalBar: evalInitialOn,
+      usedTakeback: false,
+      usedHint: false,
+      usedShowMove: false,
+    };
   };
 
   const startWithSidePreference = async (
@@ -318,38 +442,18 @@ export const PlayVsEngineView: React.FC = () => {
     targetBot = selectedBot
   ) => {
     setSidePreference(pref);
+    saveBotDefaults({ sidePreference: pref });
     const resolved: "white" | "black" =
       pref === "random" ? (Math.random() < 0.5 ? "white" : "black") : pref;
     setHumanColor(resolved);
-    setGameStarted(true);
-    scrollToBoard();
-    await resetGame(resolved, targetMode, targetBot, pref === "random");
-  };
-
-  const resetGame = async (
-    startColor = humanColor,
-    targetMode = mode,
-    targetBot = selectedBot,
-    wasRandom = false
-  ) => {
-    eveStopRef.current = true;
-    setEveRunning(false);
-    const fresh = new Chess();
-    gameRef.current = fresh;
-    prevEvalRef.current = 0;
-    setPrevFen(fresh.fen());
-    setFen(fresh.fen());
-    setMovesSan([]);
-    setLastMoveUci(null);
-    setHintArrows([]);
-    setHintText(null);
-    setEvalCp(0);
-    setMate(null);
-    setThreefoldAvailable(false);
-    setGameStatus(
-      wasRandom
-        ? `Random assigned you ${startColor.toUpperCase()} — White to move`
-        : "White to move"
+    setMode(targetMode);
+    setInFocusMatch(true);
+    setConfirmLeaveOpen(false);
+    resetMatchState(
+      pref === "random"
+        ? `Random assigned you ${resolved.toUpperCase()} — White to move`
+        : "White to move",
+      showEvalBar
     );
     if (targetMode === "bots") {
       setChatLog([
@@ -360,13 +464,116 @@ export const PlayVsEngineView: React.FC = () => {
         },
       ]);
     }
-    if ((targetMode === "bots" || targetMode === "custom_engine") && startColor === "black") {
+    if ((targetMode === "bots" || targetMode === "custom_engine") && resolved === "black") {
       await triggerEngineMove({ bot: targetMode === "bots" ? targetBot : undefined });
     }
   };
 
+  const handleToggleEvalBar = () => {
+    setShowEvalBar((prev) => {
+      const next = !prev;
+      saveBotDefaults({ showEvalBar: next });
+      if (next) {
+        setUsedEvalBar(true);
+        assistFlagsRef.current.usedEvalBar = true;
+      }
+      return next;
+    });
+  };
+
+  const handleToggleAllowTakebacks = () => {
+    setAllowTakebacks((prev) => {
+      const next = !prev;
+      saveBotDefaults({ allowTakebacks: next });
+      return next;
+    });
+  };
+
+  const handleTakeback = () => {
+    if (!allowTakebacks || thinking || movesSan.length === 0) return;
+    const chess = gameRef.current;
+    // Undo bot's reply too if it's currently human's turn so the player gets their move back
+    const turnColor = chess.turn() === "w" ? "white" : "black";
+    if (turnColor === humanColor && chess.history().length >= 2) {
+      chess.undo();
+      chess.undo();
+    } else {
+      chess.undo();
+    }
+    const hist = chess.history({ verbose: true });
+    const last = hist[hist.length - 1];
+    setFen(chess.fen());
+    setPrevFen(last?.before || new Chess().fen());
+    setMovesSan(chess.history());
+    setLastMoveUci(last ? `${last.from}${last.to}${last.promotion || ""}` : null);
+    setHintArrows([]);
+    setHintHighlightSqs([]);
+    setHintText(null);
+    setGameOver(false);
+    setVictorySummary(null);
+    setUsedTakeback(true);
+    assistFlagsRef.current.usedTakeback = true;
+    setGameStatus(`Takeback used — ${chess.turn() === "w" ? "White" : "Black"} to move`);
+  };
+
+  const handlePieceHint = async () => {
+    if (!engineWhiteRef.current || thinking || gameOver) return;
+    setThinking(true);
+    try {
+      const res = await engineWhiteRef.current.analyzePosition(gameRef.current.fen(), {
+        depth: Math.max(10, Math.min(18, engineDepth)),
+        movetimeMs: 650,
+        multiPv: 1,
+        skillLevel: 20,
+        limitStrength: false,
+        engineId: selectedEngineId,
+      });
+      setEvalCp(res.eval_cp);
+      setMate(res.mate);
+      if (res.best_move_uci) {
+        const fromSq = res.best_move_uci.slice(0, 2);
+        setHintArrows([]);
+        setHintHighlightSqs([fromSq]);
+        setHintText(`Hint (2★ max): ${buildPieceOnlyHint(gameRef.current.fen(), fromSq)}.`);
+        setUsedHint(true);
+        assistFlagsRef.current.usedHint = true;
+      }
+    } finally {
+      setThinking(false);
+    }
+  };
+
+  const handleShowBestMove = async () => {
+    if (!engineWhiteRef.current || thinking || gameOver) return;
+    setThinking(true);
+    try {
+      const res = await engineWhiteRef.current.analyzePosition(gameRef.current.fen(), {
+        depth: Math.max(12, Math.min(20, engineDepth)),
+        movetimeMs: 850,
+        multiPv: 2,
+        skillLevel: 20,
+        limitStrength: false,
+        engineId: selectedEngineId,
+      });
+      setEvalCp(res.eval_cp);
+      setMate(res.mate);
+      if (res.best_move_uci) {
+        const from = res.best_move_uci.slice(0, 2);
+        const to = res.best_move_uci.slice(2, 4);
+        setHintHighlightSqs([]);
+        setHintArrows([{ startSquare: from, endSquare: to, color: "#f59e0b" }]);
+        const sans = uciPvToSan(gameRef.current.fen(), res.pv_uci, 4);
+        setHintText(`Best Move (1★ max): ${sans.join(" ")}`);
+        setUsedShowMove(true);
+        assistFlagsRef.current.usedShowMove = true;
+      }
+    } finally {
+      setThinking(false);
+    }
+  };
+
   const onHumanMove = (from: string, to: string, promotion?: string): boolean => {
-    if (mode === "engine_vs_engine" || thinking) return false;
+    if (mode === "engine_vs_engine" || thinking || gameOver) return false;
     const chess = gameRef.current;
     const turnColor = chess.turn() === "w" ? "white" : "black";
     if (turnColor !== humanColor || chess.isGameOver() || chess.isThreefoldRepetition()) return false;
@@ -381,10 +588,10 @@ export const PlayVsEngineView: React.FC = () => {
       setMovesSan(nextMoves);
       setLastMoveUci(`${from}${to}${promotion || ""}`);
       setHintArrows([]);
+      setHintHighlightSqs([]);
       setHintText(null);
 
       const bot = mode === "bots" ? selectedBot : undefined;
-      if (!gameStarted) setGameStarted(true);
       const ended = evaluateGameEnd(chess, bot);
       playChessSound(
         classifyMoveSound({
@@ -409,33 +616,40 @@ export const PlayVsEngineView: React.FC = () => {
     }
   };
 
-  const requestHint = async () => {
-    if (!engineWhiteRef.current || thinking) return;
-    setThinking(true);
-    try {
-      const res = await engineWhiteRef.current.analyzePosition(gameRef.current.fen(), {
-        depth: Math.max(12, Math.min(20, engineDepth)),
-        movetimeMs: 850,
-        multiPv: 2,
-        skillLevel: 20,
-        limitStrength: false,
-        engineId: selectedEngineId,
-      });
-      setEvalCp(res.eval_cp);
-      setMate(res.mate);
-      if (res.best_move_uci) {
-        const from = res.best_move_uci.slice(0, 2);
-        const to = res.best_move_uci.slice(2, 4);
-        setHintArrows([{ startSquare: from, endSquare: to, color: "#f59e0b" }]);
-        const sans = uciPvToSan(gameRef.current.fen(), res.pv_uci, 4);
-        setHintText(`Suggested: ${sans.join(" ")}`);
-      }
-    } finally {
-      setThinking(false);
+  const handleBackClick = () => {
+    if (mode !== "engine_vs_engine" && !gameOver && movesSan.length > 0) {
+      setConfirmLeaveOpen(true);
+    } else {
+      leaveMatchToLobby();
+    }
+  };
+
+  const leaveMatchToLobby = () => {
+    eveStopRef.current = true;
+    setEveRunning(false);
+    engineWhiteRef.current?.stopSearch();
+    engineBlackRef.current?.stopSearch();
+    setConfirmLeaveOpen(false);
+    setInFocusMatch(false);
+    resetMatchState("Pick your bot and side, then tap Play", false);
+  };
+
+  const handleResign = () => {
+    eveStopRef.current = true;
+    setEveRunning(false);
+    engineWhiteRef.current?.stopSearch();
+    engineBlackRef.current?.stopSearch();
+    setGameOver(true);
+    setGameStatus(`You resigned. ${mode === "bots" ? selectedBot.name : "Engine"} wins.`);
+    if (mode === "bots") {
+      appendChat(selectedBot.name, getBotChatMessage(selectedBot, "bot_win"));
     }
   };
 
   const startEngineVsEngine = async () => {
+    if (!inFocusMatch) {
+      setInFocusMatch(true);
+    }
     if (eveRunning) {
       eveStopRef.current = true;
       setEveRunning(false);
@@ -449,6 +663,7 @@ export const PlayVsEngineView: React.FC = () => {
       setFen(fresh.fen());
       setMovesSan([]);
       setThreefoldAvailable(false);
+      setGameOver(false);
     }
     for (let ply = 0; ply < 180; ply++) {
       if (eveStopRef.current) break;
@@ -543,521 +758,779 @@ export const PlayVsEngineView: React.FC = () => {
     await fetchGames();
     if (res.games?.[0]) {
       await selectGame(res.games[0].id);
+      setInFocusMatch(false);
       setActiveTab("analysis");
     }
     pushToast("Saved to Library for Analysis (excluded from online stats by default).", "success");
   };
 
   const botsInTier = BOT_ROSTER.filter((b) => b.tier === selectedTier);
-  const boardSize = useResponsiveBoardSize(500, 290);
+  const totalBotStars = useMemo(
+    () => Object.values(botStarsMap).reduce((sum, r) => sum + (r.stars || 0), 0),
+    [botStarsMap]
+  );
+  const maxBotStars = BOT_ROSTER.length * 3;
+  const boardSize = useResponsiveBoardSize(520, 290);
+  const potentialMatchStars = calcBotVictoryStars({
+    usedTakeback,
+    usedHint,
+    usedShowMove,
+    usedEvalBar,
+  });
 
-  return (
-    <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
-      <div ref={boardContainerRef} className="flex flex-col gap-2 items-center w-full max-w-full min-w-0 scroll-mt-14">
-        <div className="w-full max-w-full min-w-0" style={{ maxWidth: boardSize + 28 }}>
-          <OfflineCoachBubble
-            fenBefore={prevFen}
-            moveUci={lastMoveUci}
-            moveSan={movesSan.length ? movesSan[movesSan.length - 1] : null}
-            ply={movesSan.length}
-            voiceChannel="coach"
-          />
-        </div>
-        <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
-          <EvalBar evalCp={evalCp} mate={mate} orientation={humanColor} heightPx={boardSize} />
-          <div style={{ maxWidth: boardSize }} className="flex-1 max-w-full min-w-0">
-            <AnalysisBoard
-              fen={fen}
-              orientation={humanColor}
-              boardThemeId={boardThemeId}
-              pieceThemeId={pieceThemeId}
-              onMoveAttempt={onHumanMove}
-              onFlip={() => setHumanColor((c) => (c === "white" ? "black" : "white"))}
-              onNavigate={() => {}}
-              arrows={hintArrows}
-              lastMoveUci={lastMoveUci}
-              interactive={mode !== "engine_vs_engine"}
-              showPlayback={false}
-              boardWidth={boardSize}
-            />
+  // ============================================================================
+  // DEDICATED FOCUS MODE (MATCH SCREEN) — hides bot roster & setup completely
+  // ============================================================================
+  if (inFocusMatch) {
+    return (
+      <div className="space-y-3 w-full max-w-full min-w-0">
+        {/* Compact Focus Match Header */}
+        <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={handleBackClick}
+              className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back
+            </button>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                {mode === "bots" ? (
+                  <>
+                    <span className="text-base leading-none">{selectedBot.avatar}</span>
+                    <span className="font-semibold text-white break-words">{selectedBot.name}</span>
+                    <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300">
+                      {selectedBot.elo}
+                    </span>
+                    {botStarsMap[selectedBot.id] && (
+                      <BotStarsRow count={botStarsMap[selectedBot.id].stars} size="xs" />
+                    )}
+                  </>
+                ) : mode === "custom_engine" ? (
+                  <span className="font-semibold text-white">
+                    {ENGINE_CATALOG.find((e) => e.id === selectedEngineId)?.shortName || "Engine"} • Lvl {skillLevel}
+                  </span>
+                ) : (
+                  <span className="font-semibold text-white">Engine vs Engine</span>
+                )}
+              </div>
+              <div className="text-[11px] text-slate-400 break-words leading-snug">
+                {gameStatus}
+                {thinking ? " • Thinking…" : ""}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {mode === "bots" && !gameOver && (
+              <span
+                className="px-2 py-1 rounded bg-slate-950 border border-slate-800 inline-flex items-center gap-1 text-[11px] text-slate-300"
+                title="Current max star rating if you win this game"
+              >
+                <BotStarsRow count={potentialMatchStars} size="xs" />
+              </span>
+            )}
+            {threefoldAvailable && !gameOver && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGameOver(true);
+                  setGameStatus("Draw claimed by Threefold Repetition!");
+                }}
+                className="h-8 px-2.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/35 font-medium cursor-pointer"
+              >
+                Claim Draw
+              </button>
+            )}
+            {mode !== "engine_vs_engine" && !gameOver && (
+              <button
+                type="button"
+                onClick={handleResign}
+                title="Resign game"
+                className="h-8 px-2.5 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-medium inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Flag className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Resign</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Bot Chat Box in Bot Mode */}
-        {mode === "bots" && (
-          <div className="w-full rounded-lg bg-slate-900 border border-slate-800 p-2.5 space-y-1.5" style={{ maxWidth: boardSize + 34 }}>
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-white flex items-center gap-1.5">
-                <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
-                {selectedBot.name} <span className="font-mono text-slate-400">({selectedBot.elo})</span>
-              </span>
-              <span className="text-[11px] text-slate-400">{selectedBot.tagline}</span>
+        {/* Focused Match Grid */}
+        <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
+          {/* Board Column */}
+          <div className="flex flex-col gap-2 items-center w-full max-w-full min-w-0">
+            <div className="w-full max-w-full min-w-0" style={{ maxWidth: showEvalBar ? boardSize + 28 : boardSize }}>
+              <OfflineCoachBubble
+                fenBefore={prevFen}
+                moveUci={lastMoveUci}
+                moveSan={movesSan.length ? movesSan[movesSan.length - 1] : null}
+                ply={movesSan.length}
+                voiceChannel="coach"
+              />
             </div>
-            <div className="max-h-28 overflow-y-auto space-y-1.5 pr-1">
-              {chatLog.map((c, idx) => (
-                <div
-                  key={idx}
-                  className="px-2.5 py-1.5 rounded-md bg-slate-950 border border-slate-800 text-xs flex justify-between gap-2"
-                >
-                  <span className="text-slate-200">{c.text}</span>
-                  <span className="text-[10px] font-mono text-slate-500 shrink-0">{c.time}</span>
+
+            <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
+              {showEvalBar && (
+                <EvalBar evalCp={evalCp} mate={mate} orientation={humanColor} heightPx={boardSize} />
+              )}
+              <div style={{ maxWidth: boardSize }} className="flex-1 max-w-full min-w-0">
+                <AnalysisBoard
+                  fen={fen}
+                  orientation={humanColor}
+                  boardThemeId={boardThemeId}
+                  pieceThemeId={pieceThemeId}
+                  onMoveAttempt={onHumanMove}
+                  onFlip={() => setHumanColor((c) => (c === "white" ? "black" : "white"))}
+                  onNavigate={() => {}}
+                  arrows={hintArrows}
+                  highlightSquares={hintHighlightSqs}
+                  lastMoveUci={lastMoveUci}
+                  interactive={mode !== "engine_vs_engine" && !gameOver}
+                  showPlayback={false}
+                  boardWidth={boardSize}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Right Panel: Victory Rating / Assistance Controls / Move List / Chat */}
+          <div className="space-y-3 min-w-0">
+            {/* Post-Game Victory Star Rating Summary */}
+            {victorySummary && (
+              <div className="p-4 rounded-lg bg-slate-900 border border-amber-500/40 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <div className="text-sm font-semibold text-white">
+                      You defeated {victorySummary.botName}! ({victorySummary.botElo})
+                    </div>
+                    <div className="text-[11px] text-amber-300 font-medium mt-0.5">
+                      Rating Earned: {formatStarsText(victorySummary.starsEarned)} • Best: {formatStarsText(victorySummary.bestStars)}
+                    </div>
+                  </div>
+                  <BotStarsRow count={victorySummary.starsEarned} size="md" />
                 </div>
-              ))}
+                <p className="text-slate-300 leading-relaxed">{victorySummary.reason}</p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => startWithSidePreference(sidePreference, mode, selectedBot)}
+                    className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                  >
+                    Rematch
+                  </button>
+                  <button
+                    type="button"
+                    onClick={saveGameToLibrary}
+                    className="h-8 px-3 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-medium cursor-pointer"
+                  >
+                    Save &amp; Review
+                  </button>
+                  <button
+                    type="button"
+                    onClick={leaveMatchToLobby}
+                    className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium cursor-pointer"
+                  >
+                    Back to Bots
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Assistance Controls */}
+            {mode !== "engine_vs_engine" && (
+              <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-white">Match Assistance</span>
+                  <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono">
+                    {usedShowMove && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300">Show Move</span>
+                    )}
+                    {usedHint && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">Hint</span>
+                    )}
+                    {usedTakeback && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">Takeback</span>
+                    )}
+                    {usedEvalBar && (
+                      <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300">Eval Bar</span>
+                    )}
+                    {!usedShowMove && !usedHint && !usedTakeback && !usedEvalBar && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
+                        Clean (3★)
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-md bg-slate-950 border border-slate-800 cursor-pointer">
+                    <span className="text-slate-200 font-medium">Show Eval Bar</span>
+                    <input
+                      type="checkbox"
+                      checked={showEvalBar}
+                      onChange={handleToggleEvalBar}
+                      className="accent-emerald-500"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-md bg-slate-950 border border-slate-800 cursor-pointer">
+                    <span className="text-slate-200 font-medium">Allow Takebacks</span>
+                    <input
+                      type="checkbox"
+                      checked={allowTakebacks}
+                      onChange={handleToggleAllowTakebacks}
+                      className="accent-emerald-500"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handlePieceHint}
+                    disabled={thinking || gameOver}
+                    title="Highlight only the piece to move (no destination spoiler — 2★ max)"
+                    className="h-8 px-2.5 rounded-md bg-amber-500/12 border border-amber-500/25 hover:bg-amber-500/20 disabled:opacity-40 text-amber-300 font-medium inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Lightbulb className="w-3.5 h-3.5" />
+                    Hint
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleShowBestMove}
+                    disabled={thinking || gameOver}
+                    title="Reveal the best move arrow & SAN (1★ max)"
+                    className="h-8 px-2.5 rounded-md bg-sky-500/12 border border-sky-500/25 hover:bg-sky-500/20 disabled:opacity-40 text-sky-300 font-medium inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    Show Best Move
+                  </button>
+                  {allowTakebacks && (
+                    <button
+                      type="button"
+                      onClick={handleTakeback}
+                      disabled={thinking || movesSan.length === 0}
+                      className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-medium inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                      Takeback
+                    </button>
+                  )}
+                </div>
+
+                {hintText && (
+                  <div className="p-2 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] font-mono text-amber-200 break-words">
+                    {hintText}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => startWithSidePreference(sidePreference, mode, selectedBot)}
+                    className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    New Game
+                  </button>
+                  <button
+                    type="button"
+                    onClick={saveGameToLibrary}
+                    className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Save &amp; Review
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {mode === "engine_vs_engine" && (
+              <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 flex flex-wrap gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={startEngineVsEngine}
+                  className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  {eveRunning ? "Pause Match" : "Resume Match"}
+                </button>
+                <button
+                  type="button"
+                  onClick={saveGameToLibrary}
+                  className="h-8 px-3 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Save Match
+                </button>
+              </div>
+            )}
+
+            {/* Move List */}
+            <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 space-y-1.5 max-h-48 overflow-y-auto">
+              <div className="text-[11px] font-semibold text-slate-400">Moves Played ({movesSan.length})</div>
+              <div className="flex flex-wrap gap-1.5 font-mono text-xs text-slate-200">
+                {movesSan.length === 0 ? (
+                  <span className="text-slate-500">No moves yet.</span>
+                ) : (
+                  movesSan.map((san, idx) => (
+                    <span key={idx}>
+                      {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}. ` : ""}
+                      {san}
+                    </span>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Compact Bot Chat */}
+            {mode === "bots" && (
+              <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 space-y-2 min-w-0">
+                <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-0.5 text-xs min-w-0">
+                  <span className="font-semibold text-white inline-flex items-center gap-1.5 shrink-0">
+                    <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
+                    {selectedBot.name} <span className="font-mono text-slate-400">({selectedBot.elo})</span>
+                  </span>
+                  <span className="text-[11px] text-slate-400 break-words min-w-0 leading-snug">
+                    {selectedBot.tagline}
+                  </span>
+                </div>
+                <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1">
+                  {chatLog.map((c, idx) => (
+                    <div
+                      key={idx}
+                      className="px-2.5 py-1.5 rounded-md bg-slate-950 border border-slate-800 text-xs flex justify-between gap-2 min-w-0"
+                    >
+                      <span className="text-slate-200 break-words min-w-0">{c.text}</span>
+                      <span className="text-[10px] font-mono text-slate-500 shrink-0">{c.time}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Confirm Leave Active Game Modal */}
+        {confirmLeaveOpen && (
+          <div
+            className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setConfirmLeaveOpen(false);
+            }}
+          >
+            <div className="w-full max-w-sm rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3 text-xs">
+              <h3 className="text-sm font-semibold text-white">Resign &amp; leave match?</h3>
+              <p className="text-slate-300 leading-relaxed">
+                Leaving now will end your current game against{" "}
+                <strong>{mode === "bots" ? selectedBot.name : "the engine"}</strong>.
+              </p>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmLeaveOpen(false)}
+                  className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium cursor-pointer"
+                >
+                  Keep Playing
+                </button>
+                <button
+                  type="button"
+                  onClick={leaveMatchToLobby}
+                  className="h-8 px-3 rounded-md bg-rose-600 hover:bg-rose-500 text-white font-semibold cursor-pointer"
+                >
+                  Resign &amp; Leave
+                </button>
+              </div>
             </div>
           </div>
         )}
       </div>
+    );
+  }
 
-      <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-4 min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-            <Swords className="w-4 h-4 text-emerald-400" />
-            Play &amp; Engine Arena
-          </h2>
-          <div className="cl-tab-group">
-            <button
-              type="button"
-              onClick={() => {
-                setMode("bots");
-                clearStaleMatchPreview("Select a bot and side, then tap Play");
-              }}
-              className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
-                mode === "bots" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <Crown className="w-3.5 h-3.5" />
-              Bots
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("custom_engine");
-                clearStaleMatchPreview("Configure engine and side, then tap Play");
-              }}
-              className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
-                mode === "custom_engine" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <Bot className="w-3.5 h-3.5" />
-              Custom Engine
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("engine_vs_engine");
-                clearStaleMatchPreview("Configure both engines and start match");
-              }}
-              className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
-                mode === "engine_vs_engine" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <Cpu className="w-3.5 h-3.5" />
-              Engine vs Engine
-            </button>
-          </div>
+  // ============================================================================
+  // LOBBY / BOT ROSTER SELECTOR VIEW
+  // ============================================================================
+  return (
+    <div className="max-w-5xl mx-auto rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-4 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+          <Swords className="w-4 h-4 text-emerald-400 shrink-0" />
+          <h2 className="text-sm font-semibold text-white">Play &amp; Engine Arena</h2>
+          <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 font-mono text-[11px] text-amber-300 inline-flex items-center gap-1">
+            <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+            {totalBotStars}/{maxBotStars} Bot Stars
+          </span>
         </div>
 
-        {/* Status + Threefold Repetition notice */}
-        <div className="p-2.5 rounded-md bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-medium text-slate-200">{gameStatus}</span>
-          <div className="flex items-center gap-2">
-            {threefoldAvailable && (
+        <div className="cl-tab-group flex-wrap">
+          <button
+            type="button"
+            onClick={() => setMode("bots")}
+            className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+              mode === "bots" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+            }`}
+          >
+            <Crown className="w-3.5 h-3.5" />
+            Bots
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("custom_engine")}
+            className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+              mode === "custom_engine" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+            }`}
+          >
+            <Bot className="w-3.5 h-3.5" />
+            Custom Engine
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("engine_vs_engine")}
+            className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+              mode === "engine_vs_engine" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+            }`}
+          >
+            <Cpu className="w-3.5 h-3.5" />
+            Engine vs Engine
+          </button>
+        </div>
+      </div>
+
+      {mode === "bots" && (
+        <div className="space-y-3.5">
+          {/* Tier Tabs */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            {(Object.keys(TIER_LABELS) as BotTier[]).map((tier) => (
               <button
+                key={tier}
                 type="button"
-                onClick={() => setGameStatus("Draw claimed by Threefold Repetition!")}
-                className="px-2 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-500/35 font-medium cursor-pointer"
+                onClick={() => {
+                  setSelectedTier(tier);
+                  const first = BOT_ROSTER.find((b) => b.tier === tier);
+                  if (first) setSelectedBot(first);
+                }}
+                className={`px-2 py-2 rounded-lg border text-[11px] font-medium cursor-pointer text-center ${
+                  selectedTier === tier
+                    ? "bg-emerald-600/20 border-emerald-500 text-emerald-300"
+                    : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
+                }`}
               >
-                Claim 3-Fold Draw
+                {TIER_LABELS[tier]}
               </button>
-            )}
-            {thinking && <span className="font-mono text-emerald-400 text-[11px]">Thinking…</span>}
+            ))}
           </div>
-        </div>
 
-        {mode === "bots" && (
-          <div className="space-y-3">
-            {/* Tier Tabs */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              {(Object.keys(TIER_LABELS) as BotTier[]).map((tier) => (
-                <button
-                  key={tier}
-                  type="button"
-                  onClick={() => {
-                    setSelectedTier(tier);
-                    const first = BOT_ROSTER.find((b) => b.tier === tier);
-                    if (first) {
-                      setSelectedBot(first);
-                      clearStaleMatchPreview(`Selected ${first.name} (${first.elo}) — tap Play to start`);
-                    }
-                  }}
-                  className={`px-2 py-1.5 rounded-xl border text-[11px] font-medium cursor-pointer text-center ${
-                    selectedTier === tier
-                      ? "bg-emerald-600/20 border-emerald-500 text-emerald-300"
-                      : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
-                  }`}
-                >
-                  {TIER_LABELS[tier]}
-                </button>
-              ))}
-            </div>
-
-            {/* Bot Cards in Selected Tier */}
-            <div className="grid sm:grid-cols-3 gap-2">
-              {botsInTier.map((bot) => (
+          {/* Bot Cards with Persistent 3-2-1 Star Ratings */}
+          <div className="grid sm:grid-cols-3 gap-2.5">
+            {botsInTier.map((bot) => {
+              const rec = botStarsMap[bot.id];
+              return (
                 <button
                   key={bot.id}
                   type="button"
-                  onClick={() => {
-                    setSelectedBot(bot);
-                    clearStaleMatchPreview(`Selected ${bot.name} (${bot.elo}) — tap Play to start`);
-                  }}
-                  className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                  onClick={() => setSelectedBot(bot)}
+                  className={`p-3 rounded-lg border text-left transition cursor-pointer min-w-0 ${
                     selectedBot.id === bot.id
                       ? "border-emerald-500 bg-emerald-500/10"
                       : "border-slate-800 bg-slate-950 hover:border-slate-700"
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-lg">{bot.avatar}</span>
-                    <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300">
-                      {bot.elo}
-                    </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xl">{bot.avatar}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <BotStarsRow count={rec?.stars || 0} size="xs" />
+                      <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300">
+                        {bot.elo}
+                      </span>
+                    </div>
                   </div>
-                  <div className="font-semibold text-xs text-white mt-1 truncate">{bot.name}</div>
-                  <div className="text-[10px] text-emerald-400/90 font-medium truncate mt-0.5">
+                  <div className="font-semibold text-xs text-white mt-1.5 break-words">
+                    {bot.name}
+                  </div>
+                  <div className="text-[10.5px] text-emerald-400/90 font-medium break-words mt-0.5">
                     {bot.openingPreference}
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5 line-clamp-2">{bot.tagline}</div>
+                  <div className="text-[11px] text-slate-400 mt-1 break-words leading-snug">
+                    {bot.tagline}
+                  </div>
+                  {rec && (
+                    <div className="text-[10px] font-mono text-amber-300 mt-1.5">
+                      Defeated {rec.wins}× • Best: {formatStarsText(rec.stars)}
+                    </div>
+                  )}
                 </button>
-              ))}
-            </div>
-
-            <div className="grid sm:grid-cols-2 gap-3 text-xs">
-              <div>
-                <label className="block text-slate-400 mb-1">
-                  Play As {sidePreference === "random" ? `(Assigned: ${humanColor})` : ""}
-                </label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSidePreference("white")}
-                    className={`py-2 rounded-xl border font-semibold cursor-pointer ${
-                      sidePreference === "white"
-                        ? "border-emerald-500 bg-emerald-600 text-white"
-                        : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
-                    }`}
-                  >
-                    White
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSidePreference("random")}
-                    className={`py-2 rounded-xl border font-semibold flex items-center justify-center gap-1 cursor-pointer ${
-                      sidePreference === "random"
-                        ? "border-emerald-500 bg-emerald-600 text-white"
-                        : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
-                    }`}
-                  >
-                    <Shuffle className="w-3.5 h-3.5" />
-                    Random
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSidePreference("black")}
-                    className={`py-2 rounded-xl border font-semibold cursor-pointer ${
-                      sidePreference === "black"
-                        ? "border-emerald-500 bg-emerald-600 text-white"
-                        : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
-                    }`}
-                  >
-                    Black
-                  </button>
-                </div>
-              </div>
-              <div>
-                <label className="block text-slate-400 mb-1">Engine Backend</label>
-                <select
-                  value={selectedEngineId}
-                  onChange={(e) => setSelectedEngineId(e.target.value as EngineId)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800"
-                >
-                  {ENGINE_CATALOG.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => startWithSidePreference(sidePreference, "bots", selectedBot)}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-sm"
-            >
-              <Play className="w-4 h-4 fill-current" />
-              Play vs {selectedBot.name} ({selectedBot.elo}) as{" "}
-              {sidePreference === "random" ? "Random Side" : sidePreference === "white" ? "White" : "Black"}
-            </button>
+              );
+            })}
           </div>
-        )}
 
-        {mode === "custom_engine" && (
-          <div className="space-y-3 text-xs">
-            <div className="grid sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-slate-400 mb-1">Engine</label>
-                <select
-                  value={selectedEngineId}
-                  onChange={(e) => setSelectedEngineId(e.target.value as EngineId)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800"
+          {/* Pre-Match Options */}
+          <div className="grid sm:grid-cols-2 gap-3 text-xs pt-1">
+            <div>
+              <label className="block text-slate-400 mb-1">Play As</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSidePreference("white");
+                    saveBotDefaults({ sidePreference: "white" });
+                  }}
+                  className={`py-2 rounded-lg border font-semibold cursor-pointer ${
+                    sidePreference === "white"
+                      ? "border-emerald-500 bg-emerald-600 text-white"
+                      : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
+                  }`}
                 >
-                  {ENGINE_CATALOG.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-slate-400 mb-1">
-                  Play As {sidePreference === "random" ? `(Assigned: ${humanColor})` : ""}
-                </label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSidePreference("white")}
-                    className={`py-2 rounded-xl border font-semibold cursor-pointer ${
-                      sidePreference === "white"
-                        ? "border-emerald-500 bg-emerald-600 text-white"
-                        : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
-                    }`}
-                  >
-                    White
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSidePreference("random")}
-                    className={`py-2 rounded-xl border font-semibold flex items-center justify-center gap-1 cursor-pointer ${
-                      sidePreference === "random"
-                        ? "border-emerald-500 bg-emerald-600 text-white"
-                        : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
-                    }`}
-                  >
-                    <Shuffle className="w-3.5 h-3.5" />
-                    Random
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSidePreference("black")}
-                    className={`py-2 rounded-xl border font-semibold cursor-pointer ${
-                      sidePreference === "black"
-                        ? "border-emerald-500 bg-emerald-600 text-white"
-                        : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
-                    }`}
-                  >
-                    Black
-                  </button>
-                </div>
+                  White
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSidePreference("random");
+                    saveBotDefaults({ sidePreference: "random" });
+                  }}
+                  className={`py-2 rounded-lg border font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+                    sidePreference === "random"
+                      ? "border-emerald-500 bg-emerald-600 text-white"
+                      : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
+                  }`}
+                >
+                  <Shuffle className="w-3.5 h-3.5" />
+                  Random
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSidePreference("black");
+                    saveBotDefaults({ sidePreference: "black" });
+                  }}
+                  className={`py-2 rounded-lg border font-semibold cursor-pointer ${
+                    sidePreference === "black"
+                      ? "border-emerald-500 bg-emerald-600 text-white"
+                      : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
+                  }`}
+                >
+                  Black
+                </button>
               </div>
             </div>
-
-            <button
-              type="button"
-              onClick={() => startWithSidePreference(sidePreference, "custom_engine", selectedBot)}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
-            >
-              <Play className="w-4 h-4 fill-current" />
-              Play vs Custom Engine as{" "}
-              {sidePreference === "random" ? "Random Side" : sidePreference === "white" ? "White" : "Black"}
-            </button>
-
             <div>
-              <label className="block text-slate-400 mb-1">
-                Skill Level ({skillLevel}/20 • ~{700 + skillLevel * 105} Elo)
+              <label className="block text-slate-400 mb-1">Engine Backend</label>
+              <select
+                value={selectedEngineId}
+                onChange={(e) => setSelectedEngineId(e.target.value as EngineId)}
+                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800"
+              >
+                {ENGINE_CATALOG.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-2 text-xs">
+            <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
+              <div>
+                <div className="font-medium text-slate-200">Show Eval Bar</div>
+                <div className="text-[10px] text-slate-500">OFF by default for 3★ clean wins</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={showEvalBar}
+                onChange={handleToggleEvalBar}
+                className="accent-emerald-500"
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
+              <div>
+                <div className="font-medium text-slate-200">Allow Takebacks</div>
+                <div className="text-[10px] text-slate-500">Using takebacks caps victory at 2★</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={allowTakebacks}
+                onChange={handleToggleAllowTakebacks}
+                className="accent-emerald-500"
+              />
+            </label>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => startWithSidePreference(sidePreference, "bots", selectedBot)}
+            className="w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-sm"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            Play vs {selectedBot.name} ({selectedBot.elo}) as{" "}
+            {sidePreference === "random" ? "Random Side" : sidePreference === "white" ? "White" : "Black"}
+          </button>
+        </div>
+      )}
+
+      {mode === "custom_engine" && (
+        <div className="space-y-3 text-xs">
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-400 mb-1">Engine</label>
+              <select
+                value={selectedEngineId}
+                onChange={(e) => setSelectedEngineId(e.target.value as EngineId)}
+                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800"
+              >
+                {ENGINE_CATALOG.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-slate-400 mb-1">Play As</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(["white", "random", "black"] as const).map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => {
+                      setSidePreference(s);
+                      saveBotDefaults({ sidePreference: s });
+                    }}
+                    className={`py-2 rounded-lg border font-semibold capitalize cursor-pointer ${
+                      sidePreference === s
+                        ? "border-emerald-500 bg-emerald-600 text-white"
+                        : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
+                    }`}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-slate-400 mb-1">
+              Skill Level ({skillLevel}/20 • ~{700 + skillLevel * 105} Elo)
+            </label>
+            <input
+              type="range"
+              min={0}
+              max={20}
+              value={skillLevel}
+              onChange={(e) => setSkillLevel(Number(e.target.value))}
+              className="w-full accent-emerald-500"
+            />
+          </div>
+
+          <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-2">
+            <div className="flex items-center justify-between">
+              <span>Search Depth: {engineDepth}</span>
+              <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-amber-300">
+                <input
+                  type="checkbox"
+                  checked={unlockHighDepth}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    setUnlockHighDepth(on);
+                    if (!on && engineDepth > 24) setEngineDepth(18);
+                  }}
+                  className="accent-amber-500"
+                />
+                High-Depth (up to 60)
               </label>
+            </div>
+            <input
+              type="range"
+              min={4}
+              max={unlockHighDepth ? 60 : 24}
+              value={engineDepth}
+              onChange={(e) => setEngineDepth(Number(e.target.value))}
+              className="w-full accent-emerald-500"
+            />
+            {unlockHighDepth && (
+              <div className="text-[11px] text-amber-300 flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                High depths (25–60) take much longer per move on 4 GB RAM / Intel i3.
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => startWithSidePreference(sidePreference, "custom_engine", selectedBot)}
+            className="w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            Play vs Custom Engine as{" "}
+            {sidePreference === "random" ? "Random Side" : sidePreference === "white" ? "White" : "Black"}
+          </button>
+        </div>
+      )}
+
+      {mode === "engine_vs_engine" && (
+        <div className="space-y-3 text-xs">
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-2">
+              <label className="block text-slate-400">White Engine</label>
+              <select
+                value={whiteEngineId}
+                onChange={(e) => setWhiteEngineId(e.target.value as EngineId)}
+                className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700"
+              >
+                {ENGINE_CATALOG.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.shortName}
+                  </option>
+                ))}
+              </select>
+              <label className="block text-slate-400">Skill ({whiteBotSkill}/20)</label>
               <input
                 type="range"
                 min={0}
                 max={20}
-                value={skillLevel}
-                onChange={(e) => setSkillLevel(Number(e.target.value))}
+                value={whiteBotSkill}
+                onChange={(e) => setWhiteBotSkill(Number(e.target.value))}
                 className="w-full accent-emerald-500"
               />
             </div>
-
-            <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <span>Search Depth: {engineDepth}</span>
-                <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-amber-300">
-                  <input
-                    type="checkbox"
-                    checked={unlockHighDepth}
-                    onChange={(e) => {
-                      const on = e.target.checked;
-                      setUnlockHighDepth(on);
-                      if (!on && engineDepth > 24) setEngineDepth(18);
-                    }}
-                    className="accent-amber-500"
-                  />
-                  High-Depth (up to 60)
-                </label>
-              </div>
+            <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-2">
+              <label className="block text-slate-400">Black Engine</label>
+              <select
+                value={blackEngineId}
+                onChange={(e) => setBlackEngineId(e.target.value as EngineId)}
+                className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700"
+              >
+                {ENGINE_CATALOG.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.shortName}
+                  </option>
+                ))}
+              </select>
+              <label className="block text-slate-400">Skill ({blackBotSkill}/20)</label>
               <input
                 type="range"
-                min={4}
-                max={unlockHighDepth ? 60 : 24}
-                value={engineDepth}
-                onChange={(e) => setEngineDepth(Number(e.target.value))}
+                min={0}
+                max={20}
+                value={blackBotSkill}
+                onChange={(e) => setBlackBotSkill(Number(e.target.value))}
                 className="w-full accent-emerald-500"
               />
-              {unlockHighDepth && (
-                <div className="text-[11px] text-amber-300 flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  High depths (25–60) take much longer per move on 4 GB RAM / Intel i3.
-                </div>
-              )}
             </div>
           </div>
-        )}
-
-        {mode === "engine_vs_engine" && (
-          <div className="space-y-3 text-xs">
-            <div className="grid sm:grid-cols-2 gap-3">
-              <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                <label className="block text-slate-400">White Engine</label>
-                <select
-                  value={whiteEngineId}
-                  onChange={(e) => setWhiteEngineId(e.target.value as EngineId)}
-                  className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700"
-                >
-                  {ENGINE_CATALOG.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.shortName}
-                    </option>
-                  ))}
-                </select>
-                <label className="block text-slate-400">Skill ({whiteBotSkill}/20)</label>
-                <input
-                  type="range"
-                  min={0}
-                  max={20}
-                  value={whiteBotSkill}
-                  onChange={(e) => setWhiteBotSkill(Number(e.target.value))}
-                  className="w-full accent-emerald-500"
-                />
-              </div>
-              <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                <label className="block text-slate-400">Black Engine</label>
-                <select
-                  value={blackEngineId}
-                  onChange={(e) => setBlackEngineId(e.target.value as EngineId)}
-                  className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700"
-                >
-                  {ENGINE_CATALOG.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.shortName}
-                    </option>
-                  ))}
-                </select>
-                <label className="block text-slate-400">Skill ({blackBotSkill}/20)</label>
-                <input
-                  type="range"
-                  min={0}
-                  max={20}
-                  value={blackBotSkill}
-                  onChange={(e) => setBlackBotSkill(Number(e.target.value))}
-                  className="w-full accent-emerald-500"
-                />
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={startEngineVsEngine}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Play className="w-4 h-4" />
-                {eveRunning ? "Pause Match" : "Start Engine vs Engine"}
-              </button>
-              <button
-                type="button"
-                onClick={() => resetGame("white", "engine_vs_engine")}
-                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 font-medium flex items-center gap-1.5 cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-                Reset
-              </button>
-              <button
-                type="button"
-                onClick={saveGameToLibrary}
-                className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-medium flex items-center gap-1.5 cursor-pointer"
-              >
-                <Save className="w-4 h-4" />
-                Save Match
-              </button>
-            </div>
-          </div>
-        )}
-
-        {mode !== "engine_vs_engine" && (gameStarted || movesSan.length > 0) && (
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={requestHint}
-              disabled={thinking}
-              title="Show best move hint"
-              className="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-            >
-              <Lightbulb className="w-4 h-4" />
-              Hint
-            </button>
-            <button
-              type="button"
-              onClick={() => startWithSidePreference(sidePreference, mode, selectedBot)}
-              title="Start new game"
-              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" />
-              New Game
-            </button>
-            <button
-              type="button"
-              onClick={saveGameToLibrary}
-              title="Save game & open in Analysis"
-              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
-            >
-              <Save className="w-4 h-4" />
-              Save &amp; Review
-            </button>
-          </div>
-        )}
-
-        {hintText && (
-          <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-mono text-amber-200">
-            {hintText}
-          </div>
-        )}
-
-        {/* Move log — hidden when browsing/selecting a new bot before starting */}
-        {(gameStarted || movesSan.length > 0 || mode === "engine_vs_engine") && (
-          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 max-h-44 overflow-y-auto">
-            <div className="text-[11px] font-semibold text-slate-400 mb-1.5">Moves Played</div>
-            <div className="flex flex-wrap gap-1.5 font-mono text-xs text-slate-200">
-              {movesSan.length === 0 ? (
-                <span className="text-slate-500">No moves yet.</span>
-              ) : (
-                movesSan.map((san, idx) => (
-                  <span key={idx}>
-                    {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}. ` : ""}
-                    {san}
-                  </span>
-                ))
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+          <button
+            type="button"
+            onClick={startEngineVsEngine}
+            className="w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            Start Engine vs Engine
+          </button>
+        </div>
+      )}
     </div>
   );
 };

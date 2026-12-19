@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Chess } from "chess.js";
 import { Arrow } from "react-chessboard";
 import {
+  ArrowLeft,
   BarChart3,
   BookOpen,
   Brain,
@@ -93,6 +94,8 @@ export function App() {
     closeSettings,
     profileModalOpen,
     setProfileModalOpen,
+    analysisFocusMode,
+    setAnalysisFocusMode,
     selectGame,
     fetchGames,
     toasts,
@@ -710,10 +713,64 @@ export function App() {
       {/* Main Content */}
       <main className="flex-1 max-w-[1600px] w-full overflow-x-hidden mx-auto p-2 sm:p-3.5 min-w-0">
         {activeTab === "analysis" && (
+          <div className="space-y-2.5 w-full max-w-full min-w-0">
+            {analysisFocusMode && (
+              <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAnalysisFocusMode(false);
+                      setActiveTab("library");
+                    }}
+                    className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    Back to Library
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-white truncate">
+                      {activeGame
+                        ? `${activeGame.white_player} vs ${activeGame.black_player} (${activeGame.result})`
+                        : "Analysis Board"}
+                    </div>
+                    {activeGame?.opening_name && (
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {activeGame.eco ? `${activeGame.eco} • ` : ""}
+                        {activeGame.opening_name}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setAnalysisFocusMode(false)}
+                    className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium cursor-pointer"
+                  >
+                    Switch Game
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRunGameReview}
+                    disabled={!activeGame || reviewProgress.running}
+                    className="h-8 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span className="font-mono">
+                      {reviewProgress.running
+                        ? `${reviewProgress.done}/${reviewProgress.total}`
+                        : "Review"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
           <div className="grid xl:grid-cols-[auto_370px_340px] md:grid-cols-[auto_minmax(280px,1fr)] gap-3.5 items-start w-full max-w-full min-w-0">
             {/* Board Column */}
             <div className="flex flex-col gap-2 w-full max-w-full min-w-0">
-              {/* Compact Game Header + Direct Search & Filter (mobile-safe wrapping) */}
+              {/* Compact Game Header + Direct Search & Filter (hidden in Analysis Focus Mode) */}
+              {!analysisFocusMode && (
               <div className="rounded-lg bg-slate-900 border border-slate-800 p-2.5 space-y-2 text-xs text-slate-200">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1 basis-[200px]">
@@ -791,6 +848,7 @@ export function App() {
                   </div>
                 )}
               </div>
+              )}
 
               {/* Offline Coach Insight — crisp, non-scrollable, inline voice toggle */}
               <div style={{ maxWidth: analysisBoardWidth + 28 }} className="w-full max-w-full min-w-0">
@@ -937,6 +995,7 @@ export function App() {
               />
             </div>
           </div>
+          </div>
         )}
 
         {activeTab === "library" && (
@@ -975,13 +1034,16 @@ export function App() {
       <ProfileModal open={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={closeSettings} />
 
-      {/* Toast Notifications */}
-      <div className="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm">
+      {/* Toast Notifications — compact top position so bottom board squares are never blocked */}
+      <div
+        style={{ top: "calc(env(safe-area-inset-top, 0px) + 54px)" }}
+        className="fixed left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-4 z-50 space-y-1.5 max-w-[92vw] sm:max-w-sm pointer-events-none"
+      >
         {toasts.map((t) => (
           <div
             key={t.id}
             onClick={() => dismissToast(t.id)}
-            className={`px-3.5 py-2.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+            className={`pointer-events-auto px-3 py-2 rounded-lg border text-xs font-medium shadow-md cursor-pointer transition-colors ${
               t.type === "error"
                 ? "bg-rose-950/95 border-rose-500/40 text-rose-200"
                 : t.type === "success"
