@@ -106,7 +106,7 @@ async def _persist_parsed_games(
         )
         game = Game(
             user_id=user.id,
-            collection_id=collection_id,
+            collection_id=(collection_id.strip() if collection_id and collection_id.strip() else None),
             source=source,
             external_id=ext_id,
             dedup_hash=dhash,
@@ -197,7 +197,7 @@ async def list_games(
     tag: Optional[str] = Query(default=None),
     sort_by: Literal["created_at", "date_played", "time_control", "white_player", "black_player", "accuracy"] = Query(default="created_at"),
     sort_dir: Literal["asc", "desc"] = Query(default="desc"),
-    limit: int = Query(default=500, ge=1, le=5000),
+    limit: int = Query(default=10000, ge=1, le=10000),
     offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -212,7 +212,10 @@ async def list_games(
     if time_class and time_class != "all":
         conditions.append(Game.time_class == time_class)
     if source and source != "all":
-        conditions.append(Game.source == source)
+        if source == "bot":
+            conditions.append(Game.source.in_(["bot", "vs_engine", "engine_vs_engine", "opening_bot"]))
+        else:
+            conditions.append(Game.source == source)
     if reviewed_only:
         conditions.append(Game.is_reviewed.is_(True))
     if q:
@@ -360,7 +363,7 @@ async def _stream_persist_games(
 
             game = Game(
                 user_id=user.id,
-                collection_id=collection_id,
+                collection_id=(collection_id.strip() if collection_id and collection_id.strip() else None),
                 source=source,
                 external_id=item.get("external_id"),
                 dedup_hash=dhash,

@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { askGeminiDirect, getStoredGeminiApiKey, hasLocalGeminiApiKey } from "../lib/geminiClient";
+import { speakText } from "../lib/soundAndVoice";
 import { formatEvalScore } from "../lib/themes";
 import { useAppStore } from "../store/useAppStore";
 import { CoachMessage, EngineEvalResult, MoveAnalysis, VariationNode } from "../types/chess";
@@ -114,6 +115,7 @@ export const CoachSidebar: React.FC<CoachSidebarProps> = ({
           ...prev,
           { role: "assistant", content: reply, verified_facts: facts || undefined },
         ]);
+        speakText(reply, "coach", `coach-sidebar:${fen}:${reply.slice(0, 60)}`);
       } else {
         const res = await apiRequest<{
           conversation_id: string;
@@ -158,6 +160,7 @@ export const CoachSidebar: React.FC<CoachSidebarProps> = ({
             verified_facts: res.verified_facts,
           },
         ]);
+        speakText(res.reply, "coach", `coach-sidebar:${fen}:${res.reply.slice(0, 60)}`);
       }
     } catch (err: any) {
       setError(err?.message || "Coach request failed");

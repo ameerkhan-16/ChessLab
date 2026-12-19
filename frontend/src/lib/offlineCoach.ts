@@ -319,8 +319,8 @@ export function explainMoveLocally(params: {
     inaccuracy: `${san} is an Inaccuracy`,
     mistake: `${san} is a Mistake`,
     blunder: `${san} is a Blunder`,
-    missed_win: `${san} Missed a Win`,
-    missed_opportunity: `${san} Missed an Opportunity`,
+    missed_win: `${san} is a Miss`,
+    missed_opportunity: `${san} is a Miss`,
   };
 
   const headline = cls ? clsTitleMap[cls] : san;

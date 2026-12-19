@@ -42,9 +42,14 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
   const [resultFilter, setResultFilter] = useState("");
   const [reviewedOnly, setReviewedOnly] = useState(false);
   const [unreviewedOnly, setUnreviewedOnly] = useState(false);
+  const [botGamesOnly, setBotGamesOnly] = useState(false);
   const [sortBy, setSortBy] = useState<SortBy>("date_played");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [visibleLimit, setVisibleLimit] = useState(PAGE_STEP);
+
+  const isBotGame = (g: GameSummary) =>
+    ["bot", "vs_engine", "engine_vs_engine", "opening_bot"].includes(g.source) ||
+    (g.tags || []).some((t) => t.toLowerCase() === "bot");
 
   const [newColName, setNewColName] = useState("");
   const [editingGame, setEditingGame] = useState<GameSummary | null>(null);
@@ -63,16 +68,24 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
     if (timeClass !== "all") params.time_class = timeClass;
     if (resultFilter) params.result = resultFilter;
     if (reviewedOnly) params.reviewed_only = "true";
+    if (botGamesOnly) params.source = "bot";
     params.sort_by = sortFieldOverride || sortBy;
     params.sort_dir = sortDirOverride || sortDir;
     setVisibleLimit(PAGE_STEP);
     await fetchGames(params);
   };
 
+  const filteredGames = useMemo(() => {
+    let base = games;
+    if (unreviewedOnly) base = base.filter((g) => !g.is_reviewed);
+    if (reviewedOnly) base = base.filter((g) => g.is_reviewed);
+    if (botGamesOnly) base = base.filter(isBotGame);
+    return base;
+  }, [games, unreviewedOnly, reviewedOnly, botGamesOnly]);
+
   const visibleGames = useMemo(() => {
-    const base = unreviewedOnly ? games.filter((g) => !g.is_reviewed) : games;
-    return base.slice(0, visibleLimit);
-  }, [games, unreviewedOnly, visibleLimit]);
+    return filteredGames.slice(0, visibleLimit);
+  }, [filteredGames, visibleLimit]);
 
   const createCollection = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -309,7 +322,19 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
               }}
               className="accent-amber-500"
             />
-            Pending Review ({games.filter((g) => !g.is_reviewed).length})
+            Unanalyzed ({games.filter((g) => !g.is_reviewed).length})
+          </label>
+          <label className="flex items-center gap-1.5 text-xs text-sky-300 px-1.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={botGamesOnly}
+              onChange={(e) => {
+                setBotGamesOnly(e.target.checked);
+                setVisibleLimit(PAGE_STEP);
+              }}
+              className="accent-sky-500"
+            />
+            Bot Games ({games.filter(isBotGame).length})
           </label>
           <button
             type="button"
@@ -323,7 +348,7 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
         <div className="flex items-center justify-between text-[11px] text-slate-400">
           <span>
             Showing <strong className="text-white">{visibleGames.length}</strong> of{" "}
-            <strong className="text-white">{games.length}</strong> games
+            <strong className="text-white">{filteredGames.length}</strong> games
           </span>
           <span className="text-emerald-400">
             ● Highlighted border = Analyzed Game

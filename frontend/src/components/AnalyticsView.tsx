@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -41,10 +41,9 @@ const ALL_CLS: MoveClassification[] = [
   "good",
   "book",
   "inaccuracy",
+  "missed_win",
   "mistake",
   "blunder",
-  "missed_win",
-  "missed_opportunity",
 ];
 
 const TC_COLORS: Record<string, string> = {
@@ -54,6 +53,45 @@ const TC_COLORS: Record<string, string> = {
   classical: "#a855f7",
   correspondence: "#ec4899",
 };
+
+type BatchStatusState = {
+  status: "idle" | "running" | "paused";
+  doneGames: number;
+  totalGames: number;
+  currentLabel: string;
+  plyDone: number;
+  plyTotal: number;
+  startedAtMs: number;
+  etaMs: number | null;
+};
+
+const EMPTY_BATCH_STATE: BatchStatusState = {
+  status: "idle",
+  doneGames: 0,
+  totalGames: 0,
+  currentLabel: "",
+  plyDone: 0,
+  plyTotal: 0,
+  startedAtMs: 0,
+  etaMs: null,
+};
+
+// Persistent module-level singleton so batch analysis continues running in the background across tab switches
+let sharedBatchState: BatchStatusState = { ...EMPTY_BATCH_STATE };
+const sharedBatchListeners = new Set<(s: BatchStatusState) => void>();
+let sharedPauseFlag = false;
+let sharedCancelFlag = false;
+let sharedBatchEngine: StockfishEngineClient | null = null;
+let sharedBatchQueue: Array<{ id: string; white_player: string; black_player: string; ply_count: number }> = [];
+let sharedBatchIndex = 0;
+let sharedBatchDepth = 10;
+let sharedBatchLoopActive = false;
+
+function updateSharedBatchState(patch: Partial<BatchStatusState> | ((s: BatchStatusState) => BatchStatusState)) {
+  sharedBatchState =
+    typeof patch === "function" ? patch(sharedBatchState) : { ...sharedBatchState, ...patch };
+  for (const fn of sharedBatchListeners) fn(sharedBatchState);
+}
 
 export const AnalyticsView: React.FC = () => {
   const { theme, engineSettings, fetchGames, selectGame, setActiveTab, pushToast } = useAppStore();
@@ -66,32 +104,19 @@ export const AnalyticsView: React.FC = () => {
   const [ratingMode, setRatingMode] = useState<"combined" | "split">("split");
   const [data, setData] = useState<any>(null);
 
-  // Batch Multi-Game Analysis Queue (Analytics Only)
+  // Batch Multi-Game Analysis Queue (persists across tab switches via singleton above)
   const [batchLimit, setBatchLimit] = useState<number>(10);
-  const [batchDepth, setBatchDepth] = useState<number>(10);
-  const [batchState, setBatchState] = useState<{
-    status: "idle" | "running" | "paused";
-    doneGames: number;
-    totalGames: number;
-    currentLabel: string;
-    plyDone: number;
-    plyTotal: number;
-    startedAtMs: number;
-    etaMs: number | null;
-  }>({
-    status: "idle",
-    doneGames: 0,
-    totalGames: 0,
-    currentLabel: "",
-    plyDone: 0,
-    plyTotal: 0,
-    startedAtMs: 0,
-    etaMs: null,
-  });
+  const [batchDepth, setBatchDepth] = useState<number>(() => sharedBatchDepth);
+  const [batchState, setBatchState] = useState<BatchStatusState>(() => sharedBatchState);
 
-  const pauseRef = useRef(false);
-  const cancelRef = useRef(false);
-  const batchEngineRef = useRef<StockfishEngineClient | null>(null);
+  useEffect(() => {
+    const listener = (s: BatchStatusState) => setBatchState(s);
+    sharedBatchListeners.add(listener);
+    setBatchState(sharedBatchState);
+    return () => {
+      sharedBatchListeners.delete(listener);
+    };
+  }, []);
 
   const loadAnalytics = async () => {
     try {
@@ -140,64 +165,64 @@ export const AnalyticsView: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    return () => {
-      cancelRef.current = true;
-      batchEngineRef.current?.terminate();
-    };
-  }, []);
+  const runBatchLoop = async (resume = false) => {
+    if (sharedBatchLoopActive) return;
+    sharedBatchLoopActive = true;
+    sharedCancelFlag = false;
+    sharedPauseFlag = false;
+    sharedBatchDepth = batchDepth;
 
-  const runBatchAnalysis = async () => {
-    cancelRef.current = false;
-    pauseRef.current = false;
+    if (!resume) {
+      const maxAllowed = Math.max(1, Math.min(10000, unreviewed_count || 10000));
+      const clampedLimit = Math.max(1, Math.min(maxAllowed, Math.floor(Number(batchLimit) || 1)));
+      const queue = await apiRequest<
+        Array<{
+          id: string;
+          white_player: string;
+          black_player: string;
+          ply_count: number;
+        }>
+      >(`/api/analytics/unreviewed-games?limit=${clampedLimit}`);
 
-    const queue = await apiRequest<
-      Array<{
-        id: string;
-        white_player: string;
-        black_player: string;
-        ply_count: number;
-      }>
-    >(`/api/analytics/unreviewed-games?limit=${batchLimit}`);
-
-    if (!queue.length) {
-      pushToast("All games in your library are already analyzed!", "info");
-      return;
+      if (!queue.length) {
+        sharedBatchLoopActive = false;
+        pushToast("All games in your library are already analyzed!", "info");
+        return;
+      }
+      sharedBatchQueue = queue;
+      sharedBatchIndex = 0;
     }
 
-    if (!batchEngineRef.current) {
-      batchEngineRef.current = new StockfishEngineClient(false, engineSettings.engineId);
+    if (!sharedBatchEngine) {
+      sharedBatchEngine = new StockfishEngineClient(false, engineSettings.engineId);
     }
 
-    const batchStartedAt = Date.now();
+    const queue = sharedBatchQueue;
+    const batchStartedAt = resume && sharedBatchState.startedAtMs ? sharedBatchState.startedAtMs : Date.now();
     let totalPliesCompleted = 0;
     const estAvgPliesPerGame = Math.max(
       10,
       Math.round(queue.reduce((acc, q) => acc + (q.ply_count || 30) + 1, 0) / Math.max(1, queue.length))
     );
-    setBatchState({
+    updateSharedBatchState({
       status: "running",
-      doneGames: 0,
+      doneGames: sharedBatchIndex,
       totalGames: queue.length,
-      currentLabel: "",
-      plyDone: 0,
-      plyTotal: 0,
       startedAtMs: batchStartedAt,
-      etaMs: null,
     });
 
     try {
-      await batchEngineRef.current.init(false, engineSettings.engineId, engineSettings.profile);
-      for (let i = 0; i < queue.length; i++) {
-        if (cancelRef.current) break;
-
-        while (pauseRef.current && !cancelRef.current) {
-          await new Promise((r) => setTimeout(r, 250));
+      await sharedBatchEngine.init(false, engineSettings.engineId, engineSettings.profile);
+      for (let i = sharedBatchIndex; i < queue.length; i++) {
+        sharedBatchIndex = i;
+        if (sharedCancelFlag) break;
+        if (sharedPauseFlag) {
+          updateSharedBatchState((s) => ({ ...s, status: "paused", doneGames: i }));
+          return;
         }
-        if (cancelRef.current) break;
 
         const item = queue[i];
-        setBatchState((s) => ({
+        updateSharedBatchState((s) => ({
           ...s,
           status: "running",
           currentLabel: `${item.white_player} vs ${item.black_player}`,
@@ -207,31 +232,36 @@ export const AnalyticsView: React.FC = () => {
 
         try {
           const detail = await apiRequest<GameDetail>(`/api/games/${item.id}`);
-          const evals = await batchEngineRef.current.analyzeFullGame(
+          const evals = await sharedBatchEngine.analyzeFullGame(
             detail.moves_json,
             detail.initial_fen,
             {
-              depth: batchDepth,
+              depth: sharedBatchDepth,
               movetimeMs: 0,
               engineId: engineSettings.engineId,
-              shouldCancel: () => cancelRef.current,
+              shouldCancel: () => sharedCancelFlag || sharedPauseFlag,
               onProgress: (done, total) => {
                 const overallPliesDone = totalPliesCompleted + done;
                 const remainingGames = Math.max(0, queue.length - i - 1);
                 const remainingPlies = Math.max(0, total - done) + remainingGames * estAvgPliesPerGame;
                 const elapsedMs = Date.now() - batchStartedAt;
                 const etaMs = overallPliesDone >= 2 ? (elapsedMs / overallPliesDone) * remainingPlies : null;
-                setBatchState((s) => ({ ...s, plyDone: done, plyTotal: total, etaMs }));
+                updateSharedBatchState((s) => ({ ...s, plyDone: done, plyTotal: total, etaMs }));
               },
             }
           );
-          totalPliesCompleted += detail.moves_json.length + 1;
+          if (sharedPauseFlag) {
+            updateSharedBatchState((s) => ({ ...s, status: "paused", doneGames: i }));
+            return;
+          }
+          if (sharedCancelFlag) break;
 
+          totalPliesCompleted += detail.moves_json.length + 1;
           await apiRequest(`/api/reviews/${item.id}`, {
             method: "POST",
             body: JSON.stringify({
-              engine_name: batchEngineRef.current.getEngineDisplayName(),
-              depth: batchDepth,
+              engine_name: sharedBatchEngine.getEngineDisplayName(),
+              depth: sharedBatchDepth,
               evaluations: evals,
               generate_puzzles: true,
             }),
@@ -239,6 +269,10 @@ export const AnalyticsView: React.FC = () => {
           await loadAnalytics();
         } catch (gameErr: any) {
           if (gameErr?.message === "Analysis cancelled") {
+            if (sharedPauseFlag) {
+              updateSharedBatchState((s) => ({ ...s, status: "paused", doneGames: i }));
+              return;
+            }
             throw gameErr;
           }
           pushToast(
@@ -247,31 +281,36 @@ export const AnalyticsView: React.FC = () => {
           );
         }
 
-        setBatchState((s) => ({ ...s, doneGames: i + 1 }));
-        // Yield briefly to keep UI responsive on low-RAM devices
-        await new Promise((r) => setTimeout(r, 140));
+        sharedBatchIndex = i + 1;
+        updateSharedBatchState((s) => ({ ...s, doneGames: i + 1 }));
+        await new Promise((r) => setTimeout(r, 120));
       }
       await fetchGames();
-      if (!cancelRef.current) {
+      if (!sharedCancelFlag && !sharedPauseFlag) {
         pushToast("Batch analytics queue complete!", "success");
+        sharedBatchQueue = [];
+        sharedBatchIndex = 0;
+        updateSharedBatchState({ ...EMPTY_BATCH_STATE });
+      } else if (sharedCancelFlag) {
+        sharedBatchQueue = [];
+        sharedBatchIndex = 0;
+        updateSharedBatchState({ ...EMPTY_BATCH_STATE });
       }
     } catch (err: any) {
       if (err?.message !== "Analysis cancelled") {
         pushToast(err?.message || "Batch analysis stopped", "error");
       }
+      if (!sharedPauseFlag) {
+        sharedBatchQueue = [];
+        sharedBatchIndex = 0;
+        updateSharedBatchState({ ...EMPTY_BATCH_STATE });
+      }
     } finally {
-      setBatchState({
-        status: "idle",
-        doneGames: 0,
-        totalGames: 0,
-        currentLabel: "",
-        plyDone: 0,
-        plyTotal: 0,
-        startedAtMs: 0,
-        etaMs: null,
-      });
+      sharedBatchLoopActive = false;
     }
   };
+
+  const runBatchAnalysis = () => runBatchLoop(false);
 
   if (!data) {
     return (
@@ -675,17 +714,32 @@ export const AnalyticsView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <select
-              value={batchLimit}
-              disabled={batchState.status !== "idle"}
-              onChange={(e) => setBatchLimit(Number(e.target.value))}
-              className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800"
-            >
-              <option value={5}>Next 5 games</option>
-              <option value={15}>Next 15 games</option>
-              <option value={50}>Next 50 games</option>
-              <option value={500}>All unreviewed (up to 500)</option>
-            </select>
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="analytics-batch-count" className="text-[11px] text-slate-400">
+                Games:
+              </label>
+              <input
+                id="analytics-batch-count"
+                type="number"
+                min={1}
+                max={Math.max(1, Math.min(10000, unreviewed_count || 10000))}
+                value={batchLimit}
+                disabled={batchState.status !== "idle"}
+                onChange={(e) => {
+                  const maxVal = Math.max(1, Math.min(10000, unreviewed_count || 10000));
+                  const parsed = Math.floor(Number(e.target.value));
+                  if (!Number.isFinite(parsed)) {
+                    setBatchLimit(1);
+                  } else {
+                    setBatchLimit(Math.max(1, Math.min(maxVal, parsed)));
+                  }
+                }}
+                className="w-20 h-8 px-2 rounded-md bg-slate-950 border border-slate-800 font-mono tabular-nums"
+              />
+              <span className="text-[10px] font-mono text-slate-500">
+                (1–{Math.max(1, Math.min(10000, unreviewed_count || 10000))})
+              </span>
+            </div>
             <select
               value={batchDepth}
               disabled={batchState.status !== "idle"}
@@ -714,13 +768,14 @@ export const AnalyticsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    pauseRef.current = !pauseRef.current;
-                    setBatchState((s) => ({
-                      ...s,
-                      status: pauseRef.current ? "paused" : "running",
-                    }));
+                    if (batchState.status === "paused") {
+                      runBatchLoop(true);
+                    } else {
+                      sharedPauseFlag = true;
+                      updateSharedBatchState((s) => ({ ...s, status: "paused" }));
+                    }
                   }}
-                  className="h-8 px-3 rounded-md bg-amber-600 text-white font-medium flex items-center gap-1 cursor-pointer"
+                  className="h-8 px-3 rounded-md bg-amber-600 hover:bg-amber-500 text-white font-medium flex items-center gap-1 cursor-pointer"
                 >
                   <Pause className="w-3.5 h-3.5" />
                   {batchState.status === "paused" ? "Resume" : "Pause"}
@@ -728,9 +783,15 @@ export const AnalyticsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    cancelRef.current = true;
+                    sharedCancelFlag = true;
+                    sharedPauseFlag = false;
+                    if (!sharedBatchLoopActive) {
+                      sharedBatchQueue = [];
+                      sharedBatchIndex = 0;
+                      updateSharedBatchState({ ...EMPTY_BATCH_STATE });
+                    }
                   }}
-                  className="h-8 px-3 rounded-md bg-rose-600 text-white font-medium flex items-center gap-1 cursor-pointer"
+                  className="h-8 px-3 rounded-md bg-rose-600 hover:bg-rose-500 text-white font-medium flex items-center gap-1 cursor-pointer"
                 >
                   <Square className="w-3.5 h-3.5" />
                   Cancel

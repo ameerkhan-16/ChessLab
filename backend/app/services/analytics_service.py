@@ -19,10 +19,9 @@ ALL_CLASSIFICATIONS = (
     "good",
     "book",
     "inaccuracy",
+    "missed_win",
     "mistake",
     "blunder",
-    "missed_win",
-    "missed_opportunity",
 )
 
 
@@ -263,9 +262,12 @@ async def compute_player_analytics(
             blunder_stats["blunders"] += cls_map.get("blunder", 0)
             blunder_stats["mistakes"] += cls_map.get("mistake", 0)
             blunder_stats["inaccuracies"] += cls_map.get("inaccuracy", 0)
-            blunder_stats["missed_wins"] += cls_map.get("missed_win", 0)
+            blunder_stats["missed_wins"] += cls_map.get("missed_win", 0) + cls_map.get("missed_opportunity", 0)
             for cls_name in ALL_CLASSIFICATIONS:
-                classification_tally[cls_name] += int(cls_map.get(cls_name, 0) or 0)
+                val = int(cls_map.get(cls_name, 0) or 0)
+                if cls_name == "missed_win":
+                    val += int(cls_map.get("missed_opportunity", 0) or 0)
+                classification_tally[cls_name] += val
 
             p_map = (rev.summary_json.get("phase_breakdown") or {}).get(side, {})
             for ph in ("opening", "middlegame", "endgame"):

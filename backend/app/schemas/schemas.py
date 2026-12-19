@@ -124,7 +124,7 @@ class FenImportRequest(BaseModel):
 
 class ExternalImportRequest(BaseModel):
     username: str = Field(min_length=1, max_length=64)
-    max_games: int = Field(default=25, ge=1, le=5000)
+    max_games: int = Field(default=25, ge=1, le=10000)
     collection_id: Optional[str] = None
     year: Optional[int] = None
     month: Optional[int] = None
@@ -150,7 +150,7 @@ class GameUpdate(BaseModel):
 
 
 class AnalyticsBulkUpdate(BaseModel):
-    game_ids: List[str] = Field(min_length=1, max_length=5000)
+    game_ids: List[str] = Field(min_length=1, max_length=10000)
     include_in_analytics: bool
 
 

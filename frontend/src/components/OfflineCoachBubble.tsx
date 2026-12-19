@@ -93,11 +93,11 @@ export const OfflineCoachBubble: React.FC<OfflineCoachBubbleProps> = React.memo(
     );
 
     useEffect(() => {
-      if (!voiceChannel || !voiceEnabled) return;
+      if (!voiceEnabled) return;
       const text = `${info.headline}. ${crispExplanation}`;
       const dedupKey = `${activeChannel}:${fenBefore}:${moveUci || ""}:${ply || 0}:${info.headline}`;
       speakText(text, activeChannel, dedupKey);
-    }, [voiceChannel, activeChannel, voiceEnabled, fenBefore, moveUci, ply, info.headline, crispExplanation]);
+    }, [activeChannel, voiceEnabled, fenBefore, moveUci, ply, info.headline, crispExplanation]);
 
     const handleToggleVoice = () => {
       const next = !voiceEnabled;

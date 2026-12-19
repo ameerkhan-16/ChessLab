@@ -3,7 +3,10 @@ import { Chess } from "chess.js";
 import { Arrow } from "react-chessboard";
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
+  Eye,
   Lightbulb,
   Play,
   RotateCcw,
@@ -72,6 +75,7 @@ export const DrillArena: React.FC = () => {
 
   const [fen, setFen] = useState<string>(new Chess().fen());
   const [movesSan, setMovesSan] = useState<string[]>([]);
+  const [redoStack, setRedoStack] = useState<string[]>([]);
   const [lastUci, setLastUci] = useState<string | null>(null);
   const [arrows, setArrows] = useState<Arrow[]>([]);
   const [evalCp, setEvalCp] = useState<number | null>(0);
@@ -119,12 +123,83 @@ export const DrillArena: React.FC = () => {
     [drills, activeDrillId, filteredDrills]
   );
 
+  const stepDrillBack = () => {
+    if (thinking) return;
+    const chess = chessRef.current;
+    const undone = chess.undo();
+    if (!undone) return;
+    setRedoStack((prev) => [undone.san, ...prev]);
+    const last = chess.history({ verbose: true }).slice(-1)[0];
+    setFen(chess.fen());
+    setMovesSan(chess.history());
+    setLastUci(last ? `${last.from}${last.to}${last.promotion || ""}` : null);
+    setArrows([]);
+  };
+
+  const stepDrillForward = () => {
+    if (thinking || redoStack.length === 0) return;
+    const [nextSan, ...rest] = redoStack;
+    const chess = chessRef.current;
+    const m = chess.move(nextSan);
+    if (!m) return;
+    setRedoStack(rest);
+    setFen(chess.fen());
+    setMovesSan(chess.history());
+    setLastUci(`${m.from}${m.to}${m.promotion || ""}`);
+    setArrows([]);
+  };
+
+  const showDrillBestMove = async () => {
+    if (!activeDrill || thinking) return;
+    const chess = chessRef.current;
+    let moveUci = movesSan.length === 0 ? activeDrill.recommended_move_uci : "";
+    let moveSan = movesSan.length === 0 ? activeDrill.recommended_move_san : "";
+    if (!moveUci && engineRef.current) {
+      setThinking(true);
+      try {
+        const res = await engineRef.current.analyzePosition(chess.fen(), {
+          depth: 10,
+          movetimeMs: 500,
+          multiPv: 1,
+          skillLevel: 18,
+          engineId: engineSettings.engineId,
+        });
+        moveUci = res.best_move_uci || "";
+      } finally {
+        setThinking(false);
+      }
+    }
+    if (moveUci && moveUci.length >= 4) {
+      const m = chess.move({
+        from: moveUci.slice(0, 2),
+        to: moveUci.slice(2, 4),
+        promotion: moveUci[4] || undefined,
+      });
+      if (m) {
+        chess.undo();
+        moveSan = m.san;
+      }
+      setArrows([
+        {
+          startSquare: moveUci.slice(0, 2),
+          endSquare: moveUci.slice(2, 4),
+          color: "#10b981",
+        },
+      ]);
+      setCoachNote({
+        headline: `Best Move: ${moveSan || moveUci}`,
+        body: activeDrill.coach_tip || `Play ${moveSan || moveUci} to stay on the winning plan.`,
+      });
+    }
+  };
+
   const startDrill = (drill: DrillItem) => {
     setActiveDrillId(drill.id);
     const b = new Chess(drill.fen);
     chessRef.current = b;
     setFen(b.fen());
     setMovesSan([]);
+    setRedoStack([]);
     setLastUci(null);
     setArrows([]);
     setEvalCp(0);
@@ -454,11 +529,15 @@ export const DrillArena: React.FC = () => {
                       pieceThemeId={pieceThemeId}
                       onMoveAttempt={onDrillMove}
                       onFlip={() => {}}
-                      onNavigate={() => {}}
+                      onNavigate={(dir) => {
+                        if (dir === "prev") stepDrillBack();
+                        else if (dir === "next") stepDrillForward();
+                        else if (dir === "first" && activeDrill) startDrill(activeDrill);
+                      }}
                       arrows={arrows}
                       lastMoveUci={lastUci}
                       interactive={Boolean(activeDrill) && !thinking}
-                      showPlayback={false}
+                      showPlayback={true}
                       boardWidth={boardSize}
                     />
                   </div>
@@ -469,30 +548,57 @@ export const DrillArena: React.FC = () => {
           })()}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={stepDrillBack}
+            disabled={!activeDrill || thinking || movesSan.length === 0}
+            className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            Prev
+          </button>
+          <button
+            type="button"
+            onClick={stepDrillForward}
+            disabled={!activeDrill || thinking || redoStack.length === 0}
+            className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+          >
+            Next
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
           <button
             type="button"
             onClick={requestDrillHint}
             disabled={!activeDrill || thinking}
-            className="h-8 px-3 rounded-md bg-amber-500/12 border border-amber-500/25 hover:bg-amber-500/20 disabled:opacity-40 text-amber-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+            className="h-8 px-2.5 rounded-md bg-amber-500/12 border border-amber-500/25 hover:bg-amber-500/20 disabled:opacity-40 text-amber-300 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
           >
             <Lightbulb className="w-3.5 h-3.5" />
             Hint
           </button>
           <button
             type="button"
+            onClick={showDrillBestMove}
+            disabled={!activeDrill || thinking}
+            className="h-8 px-2.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 disabled:opacity-40 text-emerald-300 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            Move
+          </button>
+          <button
+            type="button"
             onClick={() => activeDrill && startDrill(activeDrill)}
             disabled={!activeDrill}
-            className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+            className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Reset Drill
+            Reset
           </button>
           <button
             type="button"
             onClick={openInFullAnalysis}
             disabled={!activeDrill}
-            className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium flex items-center gap-1.5 ml-auto cursor-pointer"
+            className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium inline-flex items-center gap-1 ml-auto cursor-pointer"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             Full Analysis

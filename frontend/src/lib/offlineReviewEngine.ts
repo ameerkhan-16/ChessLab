@@ -127,20 +127,25 @@ export function estimateGameRating(
   acpl: number,
   moveCount: number,
   opponentElo?: number | null,
-  resultForSide?: "win" | "loss" | "draw" | null
+  resultForSide?: "win" | "loss" | "draw" | null,
+  mistakeRate = 0,
+  blunderRate = 0
 ): number {
-  const accScore = 450.0 + (Math.max(0.0, Math.min(100.0, accuracy)) / 100.0) * 2150.0;
-  const acplScore = 2680.0 - 280.0 * Math.log1p(Math.max(0.0, acpl));
-  let perf = 0.55 * accScore + 0.45 * acplScore;
+  const acc = Math.max(0.0, Math.min(100.0, accuracy));
+  const accScore = 300.0 + Math.pow(acc / 100.0, 2.15) * 2350.0;
+  const acplScore = 2550.0 - 390.0 * Math.log1p(Math.max(0.0, acpl) / 2.2);
+  let perf = 0.58 * accScore + 0.42 * acplScore;
+
+  perf -= Math.min(320, blunderRate * 950.0 + mistakeRate * 280.0);
 
   if (opponentElo && opponentElo >= 400 && opponentElo <= 3200) {
-    const resBonus = resultForSide === "win" ? 90.0 : resultForSide === "loss" ? -70.0 : 10.0;
-    perf = 0.72 * perf + 0.28 * (opponentElo + resBonus);
+    const resBonus = resultForSide === "win" ? 75.0 : resultForSide === "loss" ? -65.0 : 5.0;
+    perf = 0.78 * perf + 0.22 * (opponentElo + resBonus);
   }
   if (moveCount < 15) {
     const weight = Math.max(0.25, moveCount / 15.0);
     const baseline =
-      opponentElo && opponentElo >= 400 && opponentElo <= 3200 ? opponentElo : 1450.0;
+      opponentElo && opponentElo >= 400 && opponentElo <= 3200 ? opponentElo : 1200.0;
     perf = weight * perf + (1.0 - weight) * baseline;
   }
   return Math.max(400, Math.min(3000, Math.round(perf / 10.0) * 10));
@@ -314,42 +319,51 @@ export function analyzeGameReviewLocal(
 
     const inBook = ply <= bookDepth && bookDepth > 0;
     const phase = determinePhase(boardBefore, ply, inBook);
-    const isBestPlayed = Boolean(bestUci && moveItem.uci === bestUci);
+    const normalizedPlayedUci = (moveItem.uci || "").trim().toLowerCase();
+    const normalizedBestUci = (bestUci || "").trim().toLowerCase();
+    const isBestPlayed = Boolean(normalizedBestUci && normalizedPlayedUci === normalizedBestUci);
+    // Strict guard: playing the engine's #1 best move must never suffer MultiPV/depth drift loss
+    const effectiveWinLoss = isBestPlayed ? 0.0 : winLoss;
+    const effectiveCpLoss = isBestPlayed ? 0 : cappedCpLoss;
 
     let classification: MoveClassification;
-    if (inBook && winLoss <= 3.5) {
+    if (inBook && effectiveWinLoss <= 3.5) {
       classification = "book";
     } else if (
-      (isBestPlayed || winLoss <= 1.5) &&
+      (isBestPlayed || effectiveWinLoss <= 1.5) &&
       winMoverBefore < 88.0 &&
       winMoverAfter >= 45.0 &&
       isSacrificeMove(fenBefore, moveItem.uci)
     ) {
       classification = "brilliant";
-    } else if ((isBestPlayed || winLoss <= 1.5) && winMoverBefore <= 85.0 && secondBestGap >= 8.0) {
+    } else if ((isBestPlayed || effectiveWinLoss <= 1.5) && winMoverBefore <= 85.0 && secondBestGap >= 8.0) {
       classification = "great";
-    } else if (isBestPlayed || winLoss <= 0.5) {
+    } else if (isBestPlayed || effectiveWinLoss <= 0.5) {
       classification = "best";
-    } else if (winLoss <= 2.0) {
+    } else if (effectiveWinLoss <= 2.0) {
       classification = "excellent";
-    } else if (winLoss <= 5.0) {
+    } else if (effectiveWinLoss <= 5.0) {
       classification = "good";
-    } else if (winMoverBefore >= 75.0 && winMoverAfter < 60.0 && winLoss >= 12.0) {
+    } else if (winMoverBefore >= 75.0 && winMoverAfter < 60.0 && effectiveWinLoss >= 12.0) {
       classification = "missed_win";
-    } else if (winLoss >= 8.0 && winLoss <= 15.0 && winMoverAfter >= 35.0 && bestUci && !isBestPlayed) {
+    } else if (effectiveWinLoss >= 8.0 && effectiveWinLoss <= 15.0 && winMoverAfter >= 35.0 && bestUci && !isBestPlayed) {
       classification = "missed_opportunity";
-    } else if (winLoss <= 10.0) {
+    } else if (effectiveWinLoss <= 10.0) {
       classification = "inaccuracy";
-    } else if (winLoss <= 20.0) {
+    } else if (effectiveWinLoss <= 20.0) {
       classification = "mistake";
     } else {
       classification = "blunder";
     }
 
-    const acc = moveAccuracyFromWinLoss(winLoss);
+    if (isBestPlayed && classification !== "book" && classification !== "brilliant" && classification !== "great") {
+      classification = "best";
+    }
+
+    const acc = moveAccuracyFromWinLoss(effectiveWinLoss);
     counts[color][classification]++;
     accuracies[color].push(acc);
-    cpls[color].push(cappedCpLoss);
+    cpls[color].push(effectiveCpLoss);
     phaseAcc[color][phase].push(acc);
 
     const rec: MoveAnalysis = {
@@ -450,8 +464,24 @@ export function analyzeGameReviewLocal(
     black_accuracy: bAcc,
     white_acpl: wAcpl,
     black_acpl: bAcpl,
-    white_estimated_rating: estimateGameRating(wAcc, wAcpl, accuracies.white.length, opts.blackElo, wRes),
-    black_estimated_rating: estimateGameRating(bAcc, bAcpl, accuracies.black.length, opts.whiteElo, bRes),
+    white_estimated_rating: estimateGameRating(
+      wAcc,
+      wAcpl,
+      accuracies.white.length,
+      opts.blackElo,
+      wRes,
+      accuracies.white.length ? counts.white.mistake / accuracies.white.length : 0,
+      accuracies.white.length ? counts.white.blunder / accuracies.white.length : 0
+    ),
+    black_estimated_rating: estimateGameRating(
+      bAcc,
+      bAcpl,
+      accuracies.black.length,
+      opts.whiteElo,
+      bRes,
+      accuracies.black.length ? counts.black.mistake / accuracies.black.length : 0,
+      accuracies.black.length ? counts.black.blunder / accuracies.black.length : 0
+    ),
     classifications: counts,
     phase_breakdown: {
       white: {

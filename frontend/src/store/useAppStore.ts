@@ -540,7 +540,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   fetchGames: async (params) => {
-    const merged = { limit: "2000", ...(params || {}) };
+    const merged = { limit: "10000", ...(params || {}) };
     const qs = `?${new URLSearchParams(merged).toString()}`;
     const games = await apiRequest<GameSummary[]>(`/api/games${qs}`);
     set({ games });

@@ -15,6 +15,7 @@ import {
   Save,
   Settings,
   Shuffle,
+  SlidersHorizontal,
   Star,
   Swords,
   Undo2,
@@ -118,6 +119,8 @@ export const PlayVsEngineView: React.FC = () => {
   const [inFocusMatch, setInFocusMatch] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [modeSettingsOpen, setModeSettingsOpen] = useState(false);
+  const [lobbySettingsOpen, setLobbySettingsOpen] = useState(false);
+  const [viewPly, setViewPly] = useState<number | null>(null);
 
   useEffect(() => {
     setInWorkspace(inFocusMatch);
@@ -203,6 +206,9 @@ export const PlayVsEngineView: React.FC = () => {
   const appendChat = (sender: string, text: string) => {
     const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     setChatLog((prev) => [...prev.slice(-24), { sender, text, time: now }]);
+    if (coachVoiceEnabled && inFocusMatch) {
+      speakText(`${sender}. ${text}`, "coach", `bot:${sender}:${text}`);
+    }
   };
 
   useEffect(() => {
@@ -377,6 +383,7 @@ export const PlayVsEngineView: React.FC = () => {
           const nextMoves = chess.history();
           setFen(nextFen);
           setMovesSan(nextMoves);
+      setViewPly(null);
           setLastMoveUci(chosenUci);
           setHintArrows([]);
           setHintHighlightSqs([]);
@@ -423,6 +430,7 @@ export const PlayVsEngineView: React.FC = () => {
     prevEvalRef.current = 0;
     setFen(fresh.fen());
     setMovesSan([]);
+    setViewPly(null);
     setLastMoveUci(null);
     setHintArrows([]);
     setHintHighlightSqs([]);
@@ -513,6 +521,7 @@ export const PlayVsEngineView: React.FC = () => {
     const last = hist[hist.length - 1];
     setFen(chess.fen());
     setMovesSan(chess.history());
+    setViewPly(null);
     setLastMoveUci(last ? `${last.from}${last.to}${last.promotion || ""}` : null);
     setHintArrows([]);
     setHintHighlightSqs([]);
@@ -592,6 +601,7 @@ export const PlayVsEngineView: React.FC = () => {
       const nextMoves = chess.history();
       setFen(nextFen);
       setMovesSan(nextMoves);
+      setViewPly(null);
       setLastMoveUci(`${from}${to}${promotion || ""}`);
       setHintArrows([]);
       setHintHighlightSqs([]);
@@ -668,6 +678,7 @@ export const PlayVsEngineView: React.FC = () => {
       gameRef.current = fresh;
       setFen(fresh.fen());
       setMovesSan([]);
+    setViewPly(null);
       setThreefoldAvailable(false);
       setGameOver(false);
     }
@@ -730,6 +741,12 @@ export const PlayVsEngineView: React.FC = () => {
         : "Play vs Engine";
     const sourceTag =
       mode === "engine_vs_engine" ? "engine_vs_engine" : mode === "bots" ? "bot" : "vs_engine";
+    const tagsList =
+      mode === "bots"
+        ? ["bot", selectedBot.id]
+        : mode === "engine_vs_engine"
+        ? ["bot", "engine_vs_engine"]
+        : ["bot", "custom_engine"];
     const dateNow = new Date().toISOString().slice(0, 10).replace(/-/g, ".");
 
     c.header(
@@ -757,6 +774,7 @@ export const PlayVsEngineView: React.FC = () => {
       body: JSON.stringify({
         pgn: c.pgn(),
         source: sourceTag,
+        tags: tagsList,
         user_color: mode === "engine_vs_engine" ? null : humanColor,
         include_in_analytics: false,
       }),
@@ -769,6 +787,26 @@ export const PlayVsEngineView: React.FC = () => {
     }
     pushToast("Saved to Library for Analysis (excluded from online stats by default).", "success");
   };
+
+  const effectiveViewPly =
+    viewPly !== null && viewPly >= 0 && viewPly < movesSan.length ? viewPly : movesSan.length;
+  const isInspectingPast = effectiveViewPly < movesSan.length;
+
+  const displayedPosition = useMemo(() => {
+    if (!isInspectingPast) {
+      return { fen, lastMoveUci };
+    }
+    const replay = new Chess();
+    let prevUci: string | null = null;
+    for (let i = 0; i < effectiveViewPly; i++) {
+      const m = replay.move(movesSan[i]);
+      if (m) prevUci = `${m.from}${m.to}${m.promotion || ""}`;
+    }
+    return { fen: replay.fen(), lastMoveUci: prevUci };
+  }, [isInspectingPast, effectiveViewPly, movesSan, fen, lastMoveUci]);
+
+  const memoEmptyArrows = useMemo<Arrow[]>(() => [], []);
+  const memoEmptyHighlights = useMemo<string[]>(() => [], []);
 
   const botsInTier = BOT_ROSTER.filter((b) => b.tier === selectedTier);
   const totalBotStars = useMemo(
@@ -904,7 +942,7 @@ export const PlayVsEngineView: React.FC = () => {
                   return (
                     <div
                       data-testid="bot-bubble-card"
-                      className="w-full flex items-start gap-2.5 px-3 py-2 rounded-lg bg-slate-900 border border-emerald-500/35 shadow-sm"
+                      className="w-full min-h-[56px] max-h-[84px] overflow-hidden flex items-start gap-2.5 px-3 py-2 rounded-lg bg-slate-900 border border-emerald-500/35 shadow-sm"
                     >
                       <div className="w-8 h-8 rounded-md bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center shrink-0 text-lg leading-none">
                         {botAvatar}
@@ -946,7 +984,7 @@ export const PlayVsEngineView: React.FC = () => {
                             )}
                           </button>
                         </div>
-                        <p className="text-[12.5px] text-slate-200 leading-snug break-words">
+                        <p className="text-[12px] text-slate-200 leading-snug break-words line-clamp-2">
                           {latestQuip}
                         </p>
                       </div>
@@ -962,30 +1000,49 @@ export const PlayVsEngineView: React.FC = () => {
                 const playerLabel = mode === "engine_vs_engine" ? undefined : user?.username || "You";
                 return (
                   <div className="space-y-1">
-                    <CapturedMaterialStrip fen={fen} side={topSide} label={oppLabel} />
+                    <CapturedMaterialStrip fen={displayedPosition.fen} side={topSide} label={oppLabel} />
                     <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
                       {showEvalBar && (
                         <EvalBar evalCp={evalCp} mate={mate} orientation={humanColor} heightPx={boardSize} />
                       )}
                       <div style={{ maxWidth: boardSize }} className="flex-1 max-w-full min-w-0">
                         <AnalysisBoard
-                          fen={fen}
+                          fen={displayedPosition.fen}
                           orientation={humanColor}
                           boardThemeId={boardThemeId}
                           pieceThemeId={pieceThemeId}
                           onMoveAttempt={onHumanMove}
                           onFlip={() => setHumanColor((c) => (c === "white" ? "black" : "white"))}
-                          onNavigate={() => {}}
-                          arrows={hintArrows}
-                          highlightSquares={hintHighlightSqs}
-                          lastMoveUci={lastMoveUci}
-                          interactive={mode !== "engine_vs_engine" && !gameOver}
-                          showPlayback={false}
+                          onNavigate={(action) => {
+                            if (action === "first") setViewPly(0);
+                            else if (action === "prev") setViewPly(Math.max(0, effectiveViewPly - 1));
+                            else if (action === "next") {
+                              const nxt = effectiveViewPly + 1;
+                              setViewPly(nxt >= movesSan.length ? null : nxt);
+                            } else if (action === "last") setViewPly(null);
+                          }}
+                          arrows={isInspectingPast ? memoEmptyArrows : hintArrows}
+                          highlightSquares={isInspectingPast ? memoEmptyHighlights : hintHighlightSqs}
+                          lastMoveUci={displayedPosition.lastMoveUci}
+                          interactive={mode !== "engine_vs_engine" && !gameOver && !isInspectingPast}
+                          showPlayback={true}
                           boardWidth={boardSize}
                         />
                       </div>
                     </div>
-                    <CapturedMaterialStrip fen={fen} side={bottomSide} label={playerLabel} />
+                    <CapturedMaterialStrip fen={displayedPosition.fen} side={bottomSide} label={playerLabel} />
+                    {isInspectingPast && (
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
+                        <span>Inspecting move {effectiveViewPly}/{movesSan.length} (read-only)</span>
+                        <button
+                          type="button"
+                          onClick={() => setViewPly(null)}
+                          className="font-semibold underline text-amber-300 hover:text-white cursor-pointer"
+                        >
+                          Back to Live
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -994,6 +1051,37 @@ export const PlayVsEngineView: React.FC = () => {
 
           {/* Right Panel: Victory Rating / Assistance Controls / Full-Height Move List */}
           <div className="flex flex-col gap-3 min-w-0 h-full">
+            {/* Game Over Card (shown for wins, losses, and draws) */}
+            {gameOver && !victorySummary && (
+              <div className="p-4 rounded-lg bg-slate-900 border border-slate-700 space-y-2.5 text-xs">
+                <div className="text-sm font-semibold text-white">Game Over</div>
+                <p className="text-slate-300 leading-relaxed">{gameStatus}</p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => startWithSidePreference(sidePreference, mode, selectedBot)}
+                    className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                  >
+                    Rematch
+                  </button>
+                  <button
+                    type="button"
+                    onClick={saveGameToLibrary}
+                    className="h-8 px-3 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer"
+                  >
+                    Review Game
+                  </button>
+                  <button
+                    type="button"
+                    onClick={leaveMatchToLobby}
+                    className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium cursor-pointer"
+                  >
+                    Back to Bots
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Post-Game Victory Star Rating Summary */}
             {victorySummary && (
               <div className="p-4 rounded-lg bg-slate-900 border border-amber-500/40 space-y-2.5 text-xs">
@@ -1020,9 +1108,9 @@ export const PlayVsEngineView: React.FC = () => {
                   <button
                     type="button"
                     onClick={saveGameToLibrary}
-                    className="h-8 px-3 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-medium cursor-pointer"
+                    className="h-8 px-3 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer"
                   >
-                    Save &amp; Review
+                    Review Game
                   </button>
                   <button
                     type="button"
@@ -1179,15 +1267,39 @@ export const PlayVsEngineView: React.FC = () => {
               ) : (
                 <div className="grid grid-cols-[32px_1fr_1fr] gap-x-2 gap-y-1 font-mono text-xs text-slate-200 content-start">
                   {Array.from({ length: Math.ceil(movesSan.length / 2) }, (_, rowIdx) => {
+                    const wPly = rowIdx * 2 + 1;
+                    const bPly = rowIdx * 2 + 2;
                     const wMove = movesSan[rowIdx * 2];
                     const bMove = movesSan[rowIdx * 2 + 1];
                     return (
                       <React.Fragment key={rowIdx}>
-                        <span className="text-slate-500">{rowIdx + 1}.</span>
-                        <span className="px-1.5 py-0.5 rounded bg-slate-950/60">{wMove}</span>
-                        <span className="px-1.5 py-0.5 rounded bg-slate-950/60">
-                          {bMove || ""}
-                        </span>
+                        <span className="text-slate-500 self-center">{rowIdx + 1}.</span>
+                        <button
+                          type="button"
+                          onClick={() => setViewPly(wPly >= movesSan.length ? null : wPly)}
+                          className={`px-1.5 py-0.5 rounded text-left cursor-pointer ${
+                            effectiveViewPly === wPly
+                              ? "bg-emerald-600/30 text-emerald-200 font-semibold"
+                              : "bg-slate-950/60 hover:bg-slate-800"
+                          }`}
+                        >
+                          {wMove}
+                        </button>
+                        {bMove ? (
+                          <button
+                            type="button"
+                            onClick={() => setViewPly(bPly >= movesSan.length ? null : bPly)}
+                            className={`px-1.5 py-0.5 rounded text-left cursor-pointer ${
+                              effectiveViewPly === bPly
+                                ? "bg-emerald-600/30 text-emerald-200 font-semibold"
+                                : "bg-slate-950/60 hover:bg-slate-800"
+                            }`}
+                          >
+                            {bMove}
+                          </button>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-950/30" />
+                        )}
                       </React.Fragment>
                     );
                   })}
@@ -1332,151 +1444,179 @@ export const PlayVsEngineView: React.FC = () => {
             ))}
           </div>
 
-          {/* Bot Cards with Persistent 3-2-1 Star Ratings */}
-          <div className="grid sm:grid-cols-3 gap-2.5">
+          {/* Compact Chess.com-style Bot Picker Grid */}
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2">
             {botsInTier.map((bot) => {
               const rec = botStarsMap[bot.id];
+              const isSelected = selectedBot.id === bot.id;
               return (
                 <button
                   key={bot.id}
                   type="button"
                   onClick={() => setSelectedBot(bot)}
-                  className={`p-3 rounded-lg border text-left transition cursor-pointer min-w-0 ${
-                    selectedBot.id === bot.id
-                      ? "border-emerald-500 bg-emerald-500/10"
+                  className={`p-2 rounded-lg border text-center transition cursor-pointer min-w-0 flex flex-col items-center gap-1 ${
+                    isSelected
+                      ? "border-emerald-500 bg-emerald-500/15 ring-1 ring-emerald-500/40"
                       : "border-slate-800 bg-slate-950 hover:border-slate-700"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xl">{bot.avatar}</span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <BotStarsRow count={rec?.stars || 0} size="xs" />
-                      <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300">
-                        {bot.elo}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="font-semibold text-xs text-white mt-1.5 break-words">
+                  <span className="w-10 h-10 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-xl leading-none">
+                    {bot.avatar}
+                  </span>
+                  <div className="font-semibold text-[11px] text-white truncate w-full">
                     {bot.name}
                   </div>
-                  <div className="text-[10.5px] text-emerald-400/90 font-medium break-words mt-0.5">
-                    {bot.openingPreference}
+                  <div className="flex items-center justify-center gap-1">
+                    <span className="font-mono text-[10px] px-1 py-0.25 rounded bg-slate-800 text-emerald-300">
+                      {bot.elo}
+                    </span>
+                    <BotStarsRow count={rec?.stars || 0} size="xs" />
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-1 break-words leading-snug">
-                    {bot.tagline}
-                  </div>
-                  {rec && (
-                    <div className="text-[10px] font-mono text-amber-300 mt-1.5">
-                      Defeated {rec.wins}× • Best: {formatStarsText(rec.stars)}
-                    </div>
-                  )}
                 </button>
               );
             })}
           </div>
 
-          {/* Pre-Match Options */}
-          <div className="grid sm:grid-cols-2 gap-3 text-xs pt-1">
-            <div>
-              <label className="block text-slate-400 mb-1">Play As</label>
-              <div className="grid grid-cols-3 gap-1.5">
+          {/* Selected Bot Compact Strip + Direct Play + Collapsible Settings */}
+          <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-10 h-10 rounded-lg bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-xl shrink-0">
+                  {selectedBot.avatar}
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-semibold text-white truncate">{selectedBot.name}</span>
+                    <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300">
+                      {selectedBot.elo}
+                    </span>
+                    <BotStarsRow count={botStarsMap[selectedBot.id]?.stars || 0} size="xs" />
+                  </div>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    {selectedBot.openingPreference} • {selectedBot.tagline}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => {
-                    setSidePreference("white");
-                    saveBotDefaults({ sidePreference: "white" });
-                  }}
-                  className={`py-2 rounded-lg border font-semibold cursor-pointer ${
-                    sidePreference === "white"
-                      ? "border-emerald-500 bg-emerald-600 text-white"
-                      : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
+                  onClick={() => setLobbySettingsOpen((o) => !o)}
+                  className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
+                    lobbySettingsOpen
+                      ? "bg-slate-800 border-emerald-500/40 text-emerald-300"
+                      : "bg-slate-900 border-slate-700 text-slate-300 hover:text-white"
                   }`}
                 >
-                  White
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  Settings
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setSidePreference("random");
-                    saveBotDefaults({ sidePreference: "random" });
-                  }}
-                  className={`py-2 rounded-lg border font-semibold flex items-center justify-center gap-1 cursor-pointer ${
-                    sidePreference === "random"
-                      ? "border-emerald-500 bg-emerald-600 text-white"
-                      : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
-                  }`}
+                  onClick={() => startWithSidePreference(sidePreference, "bots", selectedBot)}
+                  className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
                 >
-                  <Shuffle className="w-3.5 h-3.5" />
-                  Random
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSidePreference("black");
-                    saveBotDefaults({ sidePreference: "black" });
-                  }}
-                  className={`py-2 rounded-lg border font-semibold cursor-pointer ${
-                    sidePreference === "black"
-                      ? "border-emerald-500 bg-emerald-600 text-white"
-                      : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
-                  }`}
-                >
-                  Black
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  Play
                 </button>
               </div>
             </div>
-            <div>
-              <label className="block text-slate-400 mb-1">Engine Backend</label>
-              <select
-                value={selectedEngineId}
-                onChange={(e) => setSelectedEngineId(e.target.value as EngineId)}
-                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800"
-              >
-                {ENGINE_CATALOG.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
 
-          <div className="grid sm:grid-cols-2 gap-2 text-xs">
-            <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
-              <div>
-                <div className="font-medium text-slate-200">Show Eval Bar</div>
-                <div className="text-[10px] text-slate-500">OFF by default for 3★ clean wins</div>
-              </div>
-              <input
-                type="checkbox"
-                checked={showEvalBar}
-                onChange={handleToggleEvalBar}
-                className="accent-emerald-500"
-              />
-            </label>
-            <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
-              <div>
-                <div className="font-medium text-slate-200">Allow Takebacks</div>
-                <div className="text-[10px] text-slate-500">Using takebacks caps victory at 2★</div>
-              </div>
-              <input
-                type="checkbox"
-                checked={allowTakebacks}
-                onChange={handleToggleAllowTakebacks}
-                className="accent-emerald-500"
-              />
-            </label>
-          </div>
+            {lobbySettingsOpen && (
+              <div className="space-y-3 pt-3 border-t border-slate-800 text-xs">
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-400 mb-1">Play As</label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSidePreference("white");
+                          saveBotDefaults({ sidePreference: "white" });
+                        }}
+                        className={`py-2 rounded-lg border font-semibold cursor-pointer ${
+                          sidePreference === "white"
+                            ? "border-emerald-500 bg-emerald-600 text-white"
+                            : "border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700"
+                        }`}
+                      >
+                        White
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSidePreference("random");
+                          saveBotDefaults({ sidePreference: "random" });
+                        }}
+                        className={`py-2 rounded-lg border font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+                          sidePreference === "random"
+                            ? "border-emerald-500 bg-emerald-600 text-white"
+                            : "border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700"
+                        }`}
+                      >
+                        <Shuffle className="w-3.5 h-3.5" />
+                        Random
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSidePreference("black");
+                          saveBotDefaults({ sidePreference: "black" });
+                        }}
+                        className={`py-2 rounded-lg border font-semibold cursor-pointer ${
+                          sidePreference === "black"
+                            ? "border-emerald-500 bg-emerald-600 text-white"
+                            : "border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700"
+                        }`}
+                      >
+                        Black
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">Engine Backend</label>
+                    <select
+                      value={selectedEngineId}
+                      onChange={(e) => setSelectedEngineId(e.target.value as EngineId)}
+                      className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800"
+                    >
+                      {ENGINE_CATALOG.map((e) => (
+                        <option key={e.id} value={e.id}>
+                          {e.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
 
-          <button
-            type="button"
-            onClick={() => startWithSidePreference(sidePreference, "bots", selectedBot)}
-            className="w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-sm"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            Play vs {selectedBot.name} ({selectedBot.elo}) as{" "}
-            {sidePreference === "random" ? "Random Side" : sidePreference === "white" ? "White" : "Black"}
-          </button>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer">
+                    <div>
+                      <div className="font-medium text-slate-200">Show Eval Bar</div>
+                      <div className="text-[10px] text-slate-500">OFF by default for 3★ clean wins</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={showEvalBar}
+                      onChange={handleToggleEvalBar}
+                      className="accent-emerald-500"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer">
+                    <div>
+                      <div className="font-medium text-slate-200">Allow Takebacks</div>
+                      <div className="text-[10px] text-slate-500">Using takebacks caps victory at 2★</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={allowTakebacks}
+                      onChange={handleToggleAllowTakebacks}
+                      className="accent-emerald-500"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

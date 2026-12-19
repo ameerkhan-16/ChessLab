@@ -364,8 +364,8 @@ def explain_move_offline(
             "inaccuracy": f"{san} is an Inaccuracy",
             "mistake": f"{san} is a Mistake",
             "blunder": f"{san} is a Blunder",
-            "missed win": f"{san} Missed a Win",
-            "missed opportunity": f"{san} Missed an Opportunity",
+            "missed win": f"{san} is a Miss",
+            "missed opportunity": f"{san} is a Miss",
         }
         headline = title_map[cls_label]
         if best_san_resolved and best_san_resolved != san and best_move_obj:

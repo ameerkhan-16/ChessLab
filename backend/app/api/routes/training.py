@@ -311,6 +311,45 @@ async def daily_puzzle(
     }
 
 
+@router.get("/daily-history")
+async def daily_puzzle_history(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return every daily puzzle from December 1, 2026 up to today (newest first)."""
+    from datetime import date as _date
+    start = _date(2026, 12, 1)
+    today = _date.today()
+    if today < start:
+        today = start
+    catalog = list_general_puzzles() or []
+    existing_rows = (
+        await db.execute(
+            select(TrainingPuzzle).where(TrainingPuzzle.user_id == current_user.id)
+        )
+    ).scalars().all()
+    by_key = {r.puzzle_key: r for r in existing_rows if r.puzzle_key}
+
+    items = []
+    cur = today
+    while cur >= start:
+        date_str = cur.isoformat()
+        day_offset = (cur - start).days
+        if catalog:
+            pick = catalog[(day_offset * 17 + 5) % len(catalog)]
+            key = f"daily-{date_str}"
+            row = by_key.get(key) or by_key.get(pick["puzzle_key"])
+            items.append({
+                **pick,
+                "date": date_str,
+                "puzzle_key": key,
+                "user_solved": bool(row and row.solved_count > 0),
+                "user_attempts": row.attempts if row else 0,
+            })
+        cur -= timedelta(days=1)
+    return items
+
+
 @router.get("/puzzles-meta")
 async def get_puzzles_meta(current_user: User = Depends(get_current_user)):
     return get_puzzle_catalog_meta()

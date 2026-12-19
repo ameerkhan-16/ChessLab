@@ -107,7 +107,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
   const [manualTurn, setManualTurn] = useState<"w" | "b">("w");
   const [manualCastling, setManualCastling] = useState("KQkq");
 
-  // External usernames (up to 5,000 games) — persisted across restarts
+  // External usernames (up to 10,000 games) — persisted across restarts
   const [ccUsername, setCcUsername] = useState(
     () => getSavedChesscomUsername() || user?.chesscom_username || ""
   );
@@ -234,7 +234,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
         await handleSuccess(res);
       } else if (mode === "chesscom") {
         const cleanCc = ccUsername.trim();
-        const ccTarget = Math.max(1, Math.min(5000, ccMax));
+        const ccTarget = Math.max(1, Math.min(10000, ccMax));
         if (cleanCc) setSavedChesscomUsername(cleanCc);
         await runNdjsonStream(
           "/api/games/import/chesscom-stream",
@@ -255,7 +255,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
         );
       } else if (mode === "lichess") {
         const cleanLc = lcUsername.trim();
-        const lcTarget = Math.max(1, Math.min(5000, lcMax));
+        const lcTarget = Math.max(1, Math.min(10000, lcMax));
         if (cleanLc) setSavedLichessUsername(cleanLc);
         await runNdjsonStream(
           "/api/games/import/lichess-stream",
@@ -284,7 +284,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
 
   const tabs: Array<{ id: ImportMode; label: string; icon: React.ReactNode }> = [
     { id: "pgn_paste", label: "Paste PGN", icon: <ClipboardPaste className="w-3.5 h-3.5" /> },
-    { id: "pgn_file", label: "Bulk .PGN (5k)", icon: <FileUp className="w-3.5 h-3.5" /> },
+    { id: "pgn_file", label: "Bulk .PGN (10k)", icon: <FileUp className="w-3.5 h-3.5" /> },
     { id: "fen", label: "FEN", icon: <Grid3x3 className="w-3.5 h-3.5" /> },
     { id: "manual", label: "Board Setup", icon: <Grid3x3 className="w-3.5 h-3.5" /> },
     { id: "chesscom", label: "Chess.com", icon: <Globe className="w-3.5 h-3.5" /> },
@@ -541,7 +541,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
                   <input
                     type="number"
                     min={1}
-                    max={5000}
+                    max={10000}
                     value={ccMax}
                     onChange={(e) => setCcMax(Number(e.target.value))}
                     className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs"
@@ -608,7 +608,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
                   <input
                     type="number"
                     min={1}
-                    max={5000}
+                    max={10000}
                     value={lcMax}
                     onChange={(e) => setLcMax(Number(e.target.value))}
                     className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs"

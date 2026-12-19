@@ -206,7 +206,7 @@ export const CLASSIFICATION_META: Record<
     border: "rgba(202, 52, 49, 0.45)",
   },
   missed_win: {
-    label: "Missed Win",
+    label: "Miss",
     symbol: "×",
     shortIcon: "×",
     color: "#B33430",
@@ -215,7 +215,7 @@ export const CLASSIFICATION_META: Record<
     border: "rgba(179, 52, 48, 0.45)",
   },
   missed_opportunity: {
-    label: "Missed Win",
+    label: "Miss",
     symbol: "×",
     shortIcon: "×",
     color: "#C46D28",

@@ -850,7 +850,7 @@ async function importParsedGamesLocally(
   const importedGames: GameSummary[] = [];
   const skipDup = opts.skipDuplicates !== false;
   const tu = opts.targetUsername?.trim().toLowerCase() || null;
-  const maxNew = opts.maxNewGames ?? 5000;
+  const maxNew = opts.maxNewGames ?? 10000;
   const batch: StoredOfflineGame[] = [];
 
   const flushBatch = async () => {
@@ -986,9 +986,10 @@ export async function handleOfflineApiRequest<T = any>(
     const resultF = params.get("result");
     const tcF = params.get("time_class");
     const revOnly = params.get("reviewed_only") === "true";
+    const sourceF = params.get("source")?.toLowerCase();
     const ecoF = params.get("eco")?.toLowerCase();
     const tagF = params.get("tag")?.toLowerCase();
-    const limit = Number(params.get("limit") || 2000);
+    const limit = Number(params.get("limit") || 10000);
 
     const filtered = games
       .filter((g) => {
@@ -996,6 +997,16 @@ export async function handleOfflineApiRequest<T = any>(
         if (colorF && g.user_color !== colorF) return false;
         if (resultF && g.result !== resultF) return false;
         if (tcF && g.time_class !== tcF) return false;
+        if (sourceF && sourceF !== "all") {
+          if (sourceF === "bot") {
+            const isBot =
+              ["bot", "vs_engine", "engine_vs_engine", "opening_bot"].includes(g.source) ||
+              (g.tags || []).some((t) => t.toLowerCase() === "bot");
+            if (!isBot) return false;
+          } else if (g.source !== sourceF) {
+            return false;
+          }
+        }
         if (revOnly && !g.is_reviewed) return false;
         if (ecoF && !(g.eco || "").toLowerCase().includes(ecoF)) return false;
         if (tagF && !(g.tags || []).some((t) => t.toLowerCase() === tagF)) return false;
@@ -1031,7 +1042,7 @@ export async function handleOfflineApiRequest<T = any>(
     if (!chunks.length) throw new Error("No valid PGN games found.");
     return (await importParsedGamesLocally(chunks, {
       source: body.source || "pgn_paste",
-      collectionId: body.collection_id || null,
+      collectionId: (body.collection_id && String(body.collection_id).trim()) || null,
       userColor: body.user_color || null,
       tags: body.tags || [],
       skipDuplicates: body.skip_duplicates,
@@ -1044,7 +1055,7 @@ export async function handleOfflineApiRequest<T = any>(
     const chess = new Chess(fen);
     const stored: StoredOfflineGame = {
       id: makeId("gm"),
-      collection_id: body.collection_id || null,
+      collection_id: (body.collection_id && String(body.collection_id).trim()) || null,
       source: body.source || "fen_import",
       white_player: body.white_player || "White",
       black_player: body.black_player || "Black",
@@ -1093,7 +1104,11 @@ export async function handleOfflineApiRequest<T = any>(
     if (method === "PATCH") {
       const g = await offlineStore.getGame(gid);
       if (!g) throw new Error("Game not found");
-      const updated = { ...g, ...body };
+      const patch = { ...body };
+      if ("collection_id" in patch) {
+        patch.collection_id = patch.collection_id && String(patch.collection_id).trim() ? String(patch.collection_id).trim() : null;
+      }
+      const updated = { ...g, ...patch };
       await offlineStore.putGame(updated);
       return toSummary(updated) as T;
     }
@@ -1350,6 +1365,38 @@ export async function handleOfflineApiRequest<T = any>(
         user_attempts: prog?.attempts || 0,
         best_stars: prog?.best_stars || 0,
       } as T;
+    }
+
+    if (pathname === "/api/training/daily-history") {
+      const allProg = await offlineStore.getAllPuzzleProgress();
+      const byKey = new Map(allProg.map((p) => [p.puzzle_key, p]));
+      const catalog = tb.general_puzzles || [];
+      const start = new Date(2026, 11, 1); // December 1, 2026 (local)
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const endDate = today < start ? start : today;
+      const out: any[] = [];
+      for (let d = new Date(endDate.getTime()); d >= start; d.setDate(d.getDate() - 1)) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        const dateStr = `${y}-${m}-${day}`;
+        const dayOffset = Math.round((d.getTime() - start.getTime()) / 86400000);
+        if (catalog.length > 0) {
+          const pick = catalog[(dayOffset * 17 + 5) % catalog.length];
+          const key = `daily-${dateStr}`;
+          const pr = byKey.get(key) || byKey.get(pick.puzzle_key);
+          out.push({
+            ...pick,
+            date: dateStr,
+            puzzle_key: key,
+            user_solved: Boolean(pr && pr.solved_count > 0),
+            user_attempts: pr?.attempts || 0,
+            best_stars: pr?.best_stars || 0,
+          });
+        }
+      }
+      return out as T;
     }
 
     if (pathname === "/api/training/general-puzzles") {
@@ -1848,16 +1895,16 @@ export async function handleOfflineNdjsonImport(
     const fd = fetchInit.body as FormData;
     const file = fd?.get("file") as File | null;
     if (!file) throw new Error("Choose a .pgn file first");
-    const collectionId = (fd.get("collection_id") as string) || null;
+    const collectionId = ((fd.get("collection_id") as string) || "").trim() || null;
     const skipDuplicates = fd.get("skip_duplicates") !== "false";
-    onEvent({ type: "status", message: "Reading PGN file locally (up to 5,000 games)..." });
+    onEvent({ type: "status", message: "Reading PGN file locally (up to 10,000 games)..." });
     const text = await file.text();
-    const chunks = splitPgnGames(text).slice(0, 5000);
+    const chunks = splitPgnGames(text).slice(0, 10000);
     const res = await importParsedGamesLocally(chunks, {
       source: "pgn_upload",
       collectionId,
       skipDuplicates,
-      maxNewGames: 5000,
+      maxNewGames: 10000,
       onProgress: (info) =>
         onEvent({
           type: "progress",
@@ -1877,7 +1924,7 @@ export async function handleOfflineNdjsonImport(
   if (pathname === "/api/games/import/chesscom-stream") {
     const username = String(body.username || "").trim().toLowerCase();
     if (!username) throw new Error("Enter a Chess.com username");
-    const targetCount = Math.min(5000, Math.max(1, Number(body.max_games || 100)));
+    const targetCount = Math.min(10000, Math.max(1, Number(body.max_games || 100)));
     const skipDup = body.skip_duplicates !== false;
     onEvent({ type: "status", message: `Fetching Chess.com archives for ${username}...` });
     const archResp = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(username)}/games/archives`);
@@ -1953,7 +2000,7 @@ export async function handleOfflineNdjsonImport(
           time_class: item.time_class || parsed.time_class,
           id: makeId("gm"),
           source: "chesscom",
-          collection_id: body.collection_id || null,
+          collection_id: (body.collection_id && String(body.collection_id).trim()) || null,
           user_color: inferredColor,
           tags: [],
           is_reviewed: false,
@@ -2005,7 +2052,7 @@ export async function handleOfflineNdjsonImport(
   if (pathname === "/api/games/import/lichess-stream") {
     const username = String(body.username || "").trim();
     if (!username) throw new Error("Enter a Lichess username");
-    const targetCount = Math.min(5000, Math.max(1, Number(body.max_games || 100)));
+    const targetCount = Math.min(10000, Math.max(1, Number(body.max_games || 100)));
     const skipDup = body.skip_duplicates !== false;
 
     const existing = await offlineStore.getAllGames();
@@ -2024,7 +2071,7 @@ export async function handleOfflineNdjsonImport(
     for (let page = 0; page < maxPages; page++) {
       if (totalImported >= targetCount) break;
       const remaining = targetCount - totalImported;
-      const fetchMax = Math.min(5000, Math.max(remaining, 100));
+      const fetchMax = Math.min(10000, Math.max(remaining, 100));
       onEvent({
         type: "status",
         message:
@@ -2097,7 +2144,7 @@ export async function handleOfflineNdjsonImport(
           time_class: item.speed || parsed.time_class,
           id: makeId("gm"),
           source: "lichess",
-          collection_id: body.collection_id || null,
+          collection_id: (body.collection_id && String(body.collection_id).trim()) || null,
           user_color: inferredColor,
           tags: [],
           is_reviewed: false,

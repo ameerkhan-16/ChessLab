@@ -23,7 +23,7 @@ import {
 import { apiRequest, downloadFileFromApi } from "./lib/api";
 import { classifyLiveMove, cpToWinProbWhite, scoreToCpWhite } from "./lib/liveClassifier";
 import { getOrientationSides } from "./lib/material";
-import { classifyMoveSound, playChessSound } from "./lib/soundAndVoice";
+import { classifyMoveSound, playChessSound, resetSpeechDedup, stopSpeaking } from "./lib/soundAndVoice";
 import { sharedEngine } from "./lib/stockfishWorker";
 import { formatEtaLabel } from "./lib/textUtils";
 import { useResponsiveBoardSize } from "./lib/useResponsiveBoardSize";
@@ -115,6 +115,7 @@ export function App() {
   const [importOpen, setImportOpen] = useState(false);
   const [analysisSubTab, setAnalysisSubTab] = useState<"moves" | "review">("moves");
   const [reviewStep, setReviewStep] = useState<"none" | "summary" | "board">("none");
+  const reviewBoardTopRef = useRef<HTMLDivElement | null>(null);
   const [analysisSettingsOpen, setAnalysisSettingsOpen] = useState(false);
   const [showAnalysisEvalBar, setShowAnalysisEvalBar] = useState(true);
   const [hintArrows, setHintArrows] = useState<Arrow[]>([]);
@@ -137,6 +138,12 @@ export function App() {
   useEffect(() => {
     bootstrapAuth();
   }, [bootstrapAuth]);
+
+  // Cancel any queued/in-flight TTS whenever the user switches tabs or leaves a workspace
+  useEffect(() => {
+    stopSpeaking();
+    resetSpeechDedup();
+  }, [activeTab, inWorkspace]);
 
   const activeNode = useMemo(
     () => findNodeById(variationTree, activeNodeId) || variationTree,
@@ -779,6 +786,13 @@ export function App() {
                   setActiveNodeId(first.id);
                   setAnalysisSubTab("moves");
                   setReviewStep("board");
+                  requestAnimationFrame(() => {
+                    if (reviewBoardTopRef.current) {
+                      reviewBoardTopRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+                    } else {
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }
+                  });
                 }}
                 className="w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm cursor-pointer"
               >
@@ -828,7 +842,7 @@ export function App() {
                       className="h-8 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-medium inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Review</span>
+                      <span className="hidden sm:inline">{activeReview ? "Summary" : "Review"}</span>
                     </button>
                   )}
                   <button
@@ -851,7 +865,7 @@ export function App() {
             }`}
           >
             {/* Board Column */}
-            <div className="flex flex-col gap-2 w-full max-w-full min-w-0">
+            <div ref={reviewBoardTopRef} className="flex flex-col gap-2 w-full max-w-full min-w-0 scroll-mt-3">
               {/* Compact Game Header + Direct Search & Filter (hidden in Analysis/Review Focus Mode) */}
               {!analysisFocusMode && reviewStep !== "board" && (
               <div className="rounded-lg bg-slate-900 border border-slate-800 p-2.5 space-y-2 text-xs text-slate-200">
@@ -979,17 +993,21 @@ export function App() {
                               }
                               onNavigate={handleNavigate}
                               onToggleEngine={handleToggleEngine}
-                              onHint={() => {
-                                if (liveEval?.best_move_uci) {
-                                  setHintArrows([
-                                    {
-                                      startSquare: liveEval.best_move_uci.slice(0, 2),
-                                      endSquare: liveEval.best_move_uci.slice(2, 4),
-                                      color: "#f59e0b",
-                                    },
-                                  ]);
-                                }
-                              }}
+                              onHint={
+                                reviewStep === "board"
+                                  ? undefined
+                                  : () => {
+                                      if (liveEval?.best_move_uci) {
+                                        setHintArrows([
+                                          {
+                                            startSquare: liveEval.best_move_uci.slice(0, 2),
+                                            endSquare: liveEval.best_move_uci.slice(2, 4),
+                                            color: "#f59e0b",
+                                          },
+                                        ]);
+                                      }
+                                    }
+                              }
                               arrows={boardArrows}
                               lastMoveUci={activeNode.uci}
                               moveAnalysis={activeMoveAnalysis}
@@ -1020,12 +1038,40 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      const bestUci = activeMoveAnalysis?.best_move_uci || liveEval?.best_move_uci;
-                      if (bestUci && bestUci.length >= 4) {
+                      // Chess.com-style "Show": step back to position BEFORE the played move and display the best-move arrow + continuation line
+                      const bestUci = activeMoveAnalysis?.best_move_uci;
+                      const pv = activeMoveAnalysis?.pv_uci || (bestUci ? [bestUci] : []);
+                      if (activeMoveAnalysis && activeNode.ply > 0 && bestUci && bestUci.length >= 4) {
+                        const parent = findParentById(variationTree, activeNode.id);
+                        if (parent) {
+                          setActiveNodeId(parent.id);
+                          setHintArrows([
+                            {
+                              startSquare: bestUci.slice(0, 2),
+                              endSquare: bestUci.slice(2, 4),
+                              color: "#10b981",
+                            },
+                          ]);
+                          if (pv.length > 0) {
+                            const { tree: updated } = insertEngineLineIntoTree(
+                              variationTree,
+                              parent.id,
+                              parent.fen,
+                              pv.slice(0, 6),
+                              activeMoveAnalysis.eval_before_cp ?? null,
+                              activeMoveAnalysis.mate_before ?? null
+                            );
+                            setVariationTree(updated);
+                          }
+                          return;
+                        }
+                      }
+                      const fallbackUci = bestUci || liveEval?.best_move_uci;
+                      if (fallbackUci && fallbackUci.length >= 4) {
                         setHintArrows([
                           {
-                            startSquare: bestUci.slice(0, 2),
-                            endSquare: bestUci.slice(2, 4),
+                            startSquare: fallbackUci.slice(0, 2),
+                            endSquare: fallbackUci.slice(2, 4),
                             color: "#10b981",
                           },
                         ]);
@@ -1038,9 +1084,48 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      const bestUci = activeMoveAnalysis?.best_move_uci || liveEval?.best_move_uci;
-                      if (bestUci && bestUci.length >= 4) {
-                        handleBoardMoveAttempt(bestUci.slice(0, 2), bestUci.slice(2, 4), bestUci[4]);
+                      // Chess.com-style "Best": play the engine's best move from the position BEFORE the played move
+                      const bestUci = activeMoveAnalysis?.best_move_uci;
+                      if (activeMoveAnalysis && activeNode.ply > 0 && bestUci && bestUci.length >= 4) {
+                        const parent = findParentById(variationTree, activeNode.id);
+                        if (parent) {
+                          try {
+                            const b = new Chess(parent.fen);
+                            const m = b.move({
+                              from: bestUci.slice(0, 2),
+                              to: bestUci.slice(2, 4),
+                              promotion: bestUci[4] || undefined,
+                            });
+                            if (m) {
+                              const { tree: nextTree, insertedNodeId } = insertMoveIntoTree(
+                                variationTree,
+                                parent.id,
+                                {
+                                  uci: bestUci,
+                                  san: m.san,
+                                  fenAfter: b.fen(),
+                                  source: "engine",
+                                }
+                              );
+                              setVariationTree(nextTree);
+                              setActiveNodeId(insertedNodeId);
+                              setHintArrows([
+                                {
+                                  startSquare: bestUci.slice(0, 2),
+                                  endSquare: bestUci.slice(2, 4),
+                                  color: "#10b981",
+                                },
+                              ]);
+                            }
+                          } catch {
+                            // ignore invalid move
+                          }
+                          return;
+                        }
+                      }
+                      const fallbackUci = bestUci || liveEval?.best_move_uci;
+                      if (fallbackUci && fallbackUci.length >= 4) {
+                        handleBoardMoveAttempt(fallbackUci.slice(0, 2), fallbackUci.slice(2, 4), fallbackUci[4]);
                       }
                     }}
                     className="h-9 rounded-md bg-sky-500/15 border border-sky-500/30 text-sky-300 font-medium cursor-pointer"

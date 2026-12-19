@@ -25,7 +25,7 @@ async def fetch_chesscom_games(
     if not clean_user:
         raise ImporterError("Chess.com username is required", status_code=400)
 
-    cap = max(1, min(5000, max_games))
+    cap = max(1, min(10000, max_games))
     skip_ids = skip_external_ids or set()
     headers = {"User-Agent": settings.chesscom_user_agent, "Accept": "application/json"}
     async with httpx.AsyncClient(timeout=30.0, headers=headers, follow_redirects=True) as client:
@@ -88,7 +88,7 @@ async def fetch_lichess_games(
     if not clean_user:
         raise ImporterError("Lichess username is required", status_code=400)
 
-    cap = max(1, min(5000, max_games))
+    cap = max(1, min(10000, max_games))
     skip_ids = skip_external_ids or set()
     headers = {"Accept": "application/x-ndjson"}
     url = f"{settings.lichess_base_url}/api/games/user/{clean_user}"
@@ -103,7 +103,7 @@ async def fetch_lichess_games(
             if len(collected) >= cap:
                 break
             remaining = cap - len(collected)
-            page_max = min(5000, max(remaining, 100) if skip_ids else remaining)
+            page_max = min(10000, max(remaining, 100) if skip_ids else remaining)
             params: Dict[str, Any] = {
                 "max": page_max,
                 "pgnInJson": "true",

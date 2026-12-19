@@ -34,9 +34,9 @@ const ORDERED_CLASSIFICATIONS: MoveClassification[] = [
   "good",
   "book",
   "inaccuracy",
+  "missed_win",
   "mistake",
   "blunder",
-  "missed_win",
 ];
 
 export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
@@ -111,28 +111,26 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
             type="button"
             disabled={progress.running || game.moves_json.length === 0}
             onClick={onRunReview}
-            className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer tabular-nums min-w-[140px] justify-center"
           >
-            <PlayCircle className="w-4 h-4" />
+            <PlayCircle className="w-4 h-4 shrink-0" />
             {progress.running
-              ? `Analyzing ${progress.done}/${progress.total}${
-                  formatEtaLabel(progress.etaMs) ? ` • ${formatEtaLabel(progress.etaMs)}` : ""
-                }`
+              ? `Analyzing ${progress.done}/${progress.total}`
               : review
-              ? "Re-run Full Review"
+              ? "Re-run Review"
               : "Run Game Review"}
           </button>
         </div>
       </div>
 
       {progress.running && (
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
-            <span>
+        <div className="space-y-1 min-h-[38px]">
+          <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+            <span className="tabular-nums truncate">
               Progress: {progress.done} / {progress.total} positions
             </span>
-            <span className="text-emerald-400">
-              {formatEtaLabel(progress.etaMs) || "Estimating time…"}
+            <span className="text-emerald-400 tabular-nums shrink-0 min-w-[104px] text-right">
+              {formatEtaLabel(progress.etaMs) || "Estimating…"}
             </span>
           </div>
           <div className="w-full bg-slate-950 rounded-full h-2 overflow-hidden border border-slate-800">
@@ -149,7 +147,7 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
       {!summary ? (
         <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 text-xs text-slate-400">
           Click <span className="text-emerald-400 font-semibold">Run Game Review</span> to run
-          Stockfish WASM across every move, compute Accuracy &amp; ACPL, classify Brilliant/Great/Best/Blunder/Missed Win moves, and auto-generate personal training puzzles.
+          Stockfish WASM across every move, compute Accuracy, classify Brilliant/Great/Best/Miss/Mistake/Blunder moves, and auto-generate personal training puzzles.
         </div>
       ) : (
         <>
@@ -190,14 +188,8 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                       </div>
                     </div>
                     <div className="flex items-center justify-between pt-1 border-t border-slate-800/70 text-[11px]">
-                      <span className="text-slate-400" title="Performance estimate from accuracy, ACPL, length & opponent Elo">
-                        Est. Rating
-                      </span>
-                      <span className="font-mono font-semibold text-emerald-400">{whiteEst}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-400">ACPL</span>
-                      <span className="font-mono text-slate-200">{summary.white_acpl}</span>
+                      <span className="text-slate-400">Est. Rating</span>
+                      <span className="font-mono font-semibold text-emerald-400 tabular-nums">{whiteEst}</span>
                     </div>
                   </div>
 
@@ -221,19 +213,12 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                       </div>
                     </div>
                     <div className="flex items-center justify-between pt-1 border-t border-slate-800/70 text-[11px]">
-                      <span className="text-slate-400" title="Performance estimate from accuracy, ACPL, length & opponent Elo">
-                        Est. Rating
-                      </span>
-                      <span className="font-mono font-semibold text-emerald-400">{blackEst}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-400">ACPL</span>
-                      <span className="font-mono text-slate-200">{summary.black_acpl}</span>
+                      <span className="text-slate-400">Est. Rating</span>
+                      <span className="font-mono font-semibold text-emerald-400 tabular-nums">{blackEst}</span>
                     </div>
                   </div>
                 </div>
-                <div className="px-3 py-1.5 border-t border-slate-800/70 text-[10px] text-slate-500 flex justify-between">
-                  <span>Estimated Game Rating is a single-game performance estimate</span>
+                <div className="px-3 py-1.5 border-t border-slate-800/70 text-[10px] text-slate-500 flex justify-end">
                   <span className="font-mono">{review?.engine_name} • d{review?.depth}</span>
                 </div>
               </div>

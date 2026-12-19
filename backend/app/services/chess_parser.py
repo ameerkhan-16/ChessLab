@@ -62,7 +62,7 @@ def compute_dedup_hash(
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def iter_parse_pgn_games(pgn_text: str, max_games: int = 5000):
+def iter_parse_pgn_games(pgn_text: str, max_games: int = 10000):
     """Yield parsed game dicts one at a time for low-memory streaming imports."""
     cleaned = pgn_text.lstrip("\ufeff").strip()
     if not cleaned:
@@ -189,7 +189,7 @@ def iter_parse_pgn_games(pgn_text: str, max_games: int = 5000):
         }
 
 
-def parse_pgn_games(pgn_text: str, max_games: int = 5000) -> List[Dict[str, Any]]:
+def parse_pgn_games(pgn_text: str, max_games: int = 10000) -> List[Dict[str, Any]]:
     return list(iter_parse_pgn_games(pgn_text, max_games=max_games))
 
 

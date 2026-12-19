@@ -22,20 +22,25 @@ export function estimateGameRatingClient(
   acpl: number,
   moveCount: number,
   opponentElo?: number | null,
-  resultForSide?: "win" | "loss" | "draw" | null
+  resultForSide?: "win" | "loss" | "draw" | null,
+  mistakeRate = 0,
+  blunderRate = 0
 ): number {
-  const accScore = 450 + (Math.max(0, Math.min(100, accuracy)) / 100) * 2150;
-  const acplScore = 2680 - 280 * Math.log1p(Math.max(0, acpl));
-  let perf = 0.55 * accScore + 0.45 * acplScore;
+  const acc = Math.max(0, Math.min(100, accuracy));
+  const accScore = 300 + Math.pow(acc / 100, 2.15) * 2350;
+  const acplScore = 2550 - 390 * Math.log1p(Math.max(0, acpl) / 2.2);
+  let perf = 0.58 * accScore + 0.42 * acplScore;
+
+  perf -= Math.min(320, blunderRate * 950 + mistakeRate * 280);
 
   if (opponentElo && opponentElo >= 400 && opponentElo <= 3200) {
-    const bonus = resultForSide === "win" ? 90 : resultForSide === "loss" ? -70 : 10;
-    perf = 0.72 * perf + 0.28 * (opponentElo + bonus);
+    const bonus = resultForSide === "win" ? 75 : resultForSide === "loss" ? -65 : 5;
+    perf = 0.78 * perf + 0.22 * (opponentElo + bonus);
   }
 
   if (moveCount < 15) {
     const weight = Math.max(0.25, moveCount / 15);
-    const baseline = opponentElo && opponentElo >= 400 && opponentElo <= 3200 ? opponentElo : 1450;
+    const baseline = opponentElo && opponentElo >= 400 && opponentElo <= 3200 ? opponentElo : 1200;
     perf = weight * perf + (1 - weight) * baseline;
   }
 
@@ -70,23 +75,27 @@ export function classifyLiveMove(params: {
   const winLoss = Math.max(0, winMoverBefore - winMoverAfter);
 
   const cpLoss = Math.min(1000, Math.max(0, cpWhiteBefore * sign - cpWhiteAfter * sign));
-  const isBest = Boolean(params.bestMoveUciBefore && params.moveUci === params.bestMoveUciBefore);
+  const normalizedPlayedUci = (params.moveUci || "").trim().toLowerCase();
+  const normalizedBestUci = (params.bestMoveUciBefore || "").trim().toLowerCase();
+  const isBest = Boolean(normalizedBestUci && normalizedPlayedUci === normalizedBestUci);
+  const effectiveWinLoss = isBest ? 0 : winLoss;
+  const effectiveCpLoss = isBest ? 0 : cpLoss;
   const secondGap = params.secondLineWinGap ?? 0;
 
   let classification: MoveClassification;
-  if ((isBest || winLoss <= 1.2) && winMoverBefore <= 85 && secondGap >= 8.0) {
+  if ((isBest || effectiveWinLoss <= 1.2) && winMoverBefore <= 85 && secondGap >= 8.0) {
     classification = "great";
-  } else if (isBest || winLoss <= 0.6) {
+  } else if (isBest || effectiveWinLoss <= 0.6) {
     classification = "best";
-  } else if (winLoss <= 2.2) {
+  } else if (effectiveWinLoss <= 2.2) {
     classification = "excellent";
-  } else if (winLoss <= 5.0) {
+  } else if (effectiveWinLoss <= 5.0) {
     classification = "good";
-  } else if (winMoverBefore >= 75 && winMoverAfter < 60 && winLoss >= 12.0) {
+  } else if (winMoverBefore >= 75 && winMoverAfter < 60 && effectiveWinLoss >= 12.0) {
     classification = "missed_win";
-  } else if (winLoss <= 10.0) {
+  } else if (effectiveWinLoss <= 10.0) {
     classification = "inaccuracy";
-  } else if (winLoss <= 20.0) {
+  } else if (effectiveWinLoss <= 20.0) {
     classification = "mistake";
   } else {
     classification = "blunder";
@@ -102,9 +111,9 @@ export function classifyLiveMove(params: {
     fen_after: params.fenAfter,
     phase: params.ply <= 16 ? "opening" : params.ply <= 56 ? "middlegame" : "endgame",
     classification,
-    accuracy: moveAccuracyFromWinLoss(winLoss),
-    cp_loss: cpLoss,
-    win_loss: Math.round(winLoss * 100) / 100,
+    accuracy: moveAccuracyFromWinLoss(effectiveWinLoss),
+    cp_loss: effectiveCpLoss,
+    win_loss: Math.round(effectiveWinLoss * 100) / 100,
     win_prob_before: Math.round(winMoverBefore * 100) / 100,
     win_prob_after: Math.round(winMoverAfter * 100) / 100,
     eval_before_cp: cpWhiteBefore,

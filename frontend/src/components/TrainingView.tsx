@@ -189,6 +189,7 @@ export const TrainingView: React.FC = () => {
 
   // Daily Puzzle
   const [dailyPuzzle, setDailyPuzzle] = useState<any>(null);
+  const [dailyHistory, setDailyHistory] = useState<any[]>([]);
   const [dailyFen, setDailyFen] = useState<string | null>(null);
   const [dailySolved, setDailySolved] = useState(false);
   const [dailyStepIdx, setDailyStepIdx] = useState(0);
@@ -305,6 +306,12 @@ export const TrainingView: React.FC = () => {
 
   useEffect(() => {
     apiRequest("/api/training/puzzles-meta").then(setPuzzleMeta).catch(() => {});
+    apiRequest("/api/training/daily-history")
+      .then((hist) => {
+        if (Array.isArray(hist)) setDailyHistory(hist);
+      })
+      .catch(() => {});
+
     apiRequest("/api/training/daily")
       .then((dp: any) => {
         setDailyPuzzle(dp);
@@ -1341,11 +1348,70 @@ export const TrainingView: React.FC = () => {
                 onClick={() => setPuzzleSolveActive(true)}
                 className="h-9 px-4 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer shrink-0"
               >
-                {dailySolved || dailyPuzzle.user_solved ? "Replay Daily Puzzle" : "Solve Daily Puzzle"}
+                {dailySolved || dailyPuzzle.user_solved ? "Replay Today's Puzzle" : "Solve Today's Puzzle"}
               </button>
             </div>
           ) : (
             <div className="text-slate-400">Loading daily puzzle…</div>
+          )}
+
+          {dailyHistory.length > 0 && (
+            <div className="space-y-2 pt-2 border-t border-slate-800">
+              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <span className="font-semibold text-slate-200">Daily Puzzles Archive (Dec 1, 2026 → Today)</span>
+                <span className="font-mono">{dailyHistory.length} days</span>
+              </div>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[380px] overflow-y-auto pr-1">
+                {dailyHistory.map((dp) => {
+                  const stars = puzzleStarsMap[dp.puzzle_key] || dp.best_stars || 0;
+                  const solved = Boolean(dp.user_solved || stars > 0);
+                  return (
+                    <button
+                      key={dp.puzzle_key}
+                      type="button"
+                      onClick={() => {
+                        setDailyPuzzle(dp);
+                        setDailyFen(dp.fen);
+                        setDailySolved(false);
+                        setDailyStepIdx(0);
+                        setDailyLastUci(null);
+                        setDailyFeedback(null);
+                        setDailyArrows([]);
+                        setDailyHighlightSqs([]);
+                        setDailyUsedHint(false);
+                        setDailyUsedShowMove(false);
+                        setPuzzleSolveActive(true);
+                      }}
+                      className={`p-2.5 rounded-lg border text-left transition cursor-pointer flex items-center justify-between gap-2 ${
+                        solved
+                          ? "bg-emerald-500/8 border-emerald-500/35 hover:border-emerald-400"
+                          : "bg-slate-950 border-slate-800 hover:border-slate-700"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-[10.5px] text-emerald-400 shrink-0">
+                            {dp.date}
+                          </span>
+                          <span className="font-mono text-[10px] px-1.5 py-0.25 rounded bg-slate-800 text-amber-300 shrink-0">
+                            {dp.rating}
+                          </span>
+                        </div>
+                        <div className="font-medium text-white text-xs truncate mt-0.5">
+                          {dp.title}
+                        </div>
+                        <div className="text-[10.5px] text-slate-400 capitalize truncate">
+                          {dp.side_to_move} to move • {(dp.theme || "").replace(/_/g, " ")}
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-mono shrink-0 text-emerald-300">
+                        {solved ? (stars > 0 ? formatStarsText(stars) : "✓") : "Play →"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
       )}

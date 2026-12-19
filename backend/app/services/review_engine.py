@@ -140,21 +140,23 @@ def estimate_game_rating(
     move_count: int,
     opponent_elo: Optional[int] = None,
     result_for_side: Optional[str] = None,
+    mistake_rate: float = 0.0,
+    blunder_rate: float = 0.0,
 ) -> int:
-    """Estimate single-game performance rating from accuracy, ACPL, length, and opponent Elo."""
-    # Base rating curve calibrated around ACPL & accuracy (10 ACPL ~ 2300, 35 ACPL ~ 1550, 90 ACPL ~ 950)
-    acc_score = 450.0 + (max(0.0, min(100.0, accuracy)) / 100.0) * 2150.0
-    acpl_score = 2680.0 - 280.0 * math.log1p(max(0.0, acpl))
-    perf = 0.55 * acc_score + 0.45 * acpl_score
+    """Estimate single-game performance rating from accuracy, ACPL, blunder/mistake rates, length, and opponent Elo."""
+    acc = max(0.0, min(100.0, accuracy))
+    acc_score = 300.0 + ((acc / 100.0) ** 2.15) * 2350.0
+    acpl_score = 2550.0 - 390.0 * math.log1p(max(0.0, acpl) / 2.2)
+    perf = 0.58 * acc_score + 0.42 * acpl_score
+    perf -= min(320.0, blunder_rate * 950.0 + mistake_rate * 280.0)
 
     if opponent_elo and 400 <= opponent_elo <= 3200:
-        res_bonus = 90.0 if result_for_side == "win" else -70.0 if result_for_side == "loss" else 10.0
-        perf = 0.72 * perf + 0.28 * (opponent_elo + res_bonus)
+        res_bonus = 75.0 if result_for_side == "win" else -65.0 if result_for_side == "loss" else 5.0
+        perf = 0.78 * perf + 0.22 * (opponent_elo + res_bonus)
 
-    # Gently pull very short games (< 15 moves) closer to club baseline 1400 so 4-move book draws don't read 2600
     if move_count < 15:
         weight = max(0.25, move_count / 15.0)
-        baseline = float(opponent_elo) if (opponent_elo and 400 <= opponent_elo <= 3200) else 1450.0
+        baseline = float(opponent_elo) if (opponent_elo and 400 <= opponent_elo <= 3200) else 1200.0
         perf = weight * perf + (1.0 - weight) * baseline
 
     return int(max(400, min(3000, round(perf / 10.0) * 10)))
@@ -246,36 +248,44 @@ def analyze_game_review(
 
         in_book = ply <= book_depth and book_depth > 0
         phase = _determine_phase(board_before, ply, in_book)
-        is_best_played = best_uci is not None and move_item["uci"] == best_uci
+        normalized_played_uci = (move_item.get("uci") or "").strip().lower()
+        normalized_best_uci = (best_uci or "").strip().lower()
+        is_best_played = bool(normalized_best_uci and normalized_played_uci == normalized_best_uci)
+        # Strict guard: playing the engine's #1 best move must never suffer MultiPV/depth drift loss
+        effective_win_loss = 0.0 if is_best_played else win_loss
+        effective_cp_loss = 0 if is_best_played else capped_cp_loss
 
         # Classification decision tree
-        if in_book and win_loss <= 3.5:
+        if in_book and effective_win_loss <= 3.5:
             classification = "book"
-        elif (is_best_played or win_loss <= 1.5) and win_mover_before < 88.0 and win_mover_after >= 45.0 and _is_sacrifice_move(fen_before, move_item["uci"]):
+        elif (is_best_played or effective_win_loss <= 1.5) and win_mover_before < 88.0 and win_mover_after >= 45.0 and _is_sacrifice_move(fen_before, move_item["uci"]):
             classification = "brilliant"
-        elif (is_best_played or win_loss <= 1.5) and win_mover_before <= 85.0 and second_best_gap >= 8.0:
+        elif (is_best_played or effective_win_loss <= 1.5) and win_mover_before <= 85.0 and second_best_gap >= 8.0:
             classification = "great"
-        elif is_best_played or win_loss <= 0.5:
+        elif is_best_played or effective_win_loss <= 0.5:
             classification = "best"
-        elif win_loss <= 2.0:
+        elif effective_win_loss <= 2.0:
             classification = "excellent"
-        elif win_loss <= 5.0:
+        elif effective_win_loss <= 5.0:
             classification = "good"
-        elif win_mover_before >= 75.0 and win_mover_after < 60.0 and win_loss >= 12.0:
+        elif win_mover_before >= 75.0 and win_mover_after < 60.0 and effective_win_loss >= 12.0:
             classification = "missed_win"
-        elif 8.0 <= win_loss <= 15.0 and win_mover_after >= 35.0 and best_uci and not is_best_played:
+        elif 8.0 <= effective_win_loss <= 15.0 and win_mover_after >= 35.0 and best_uci and not is_best_played:
             classification = "missed_opportunity"
-        elif win_loss <= 10.0:
+        elif effective_win_loss <= 10.0:
             classification = "inaccuracy"
-        elif win_loss <= 20.0:
+        elif effective_win_loss <= 20.0:
             classification = "mistake"
         else:
             classification = "blunder"
 
-        acc = move_accuracy_from_win_loss(win_loss)
+        if is_best_played and classification not in ("book", "brilliant", "great"):
+            classification = "best"
+
+        acc = move_accuracy_from_win_loss(effective_win_loss)
         counts[color][classification] += 1
         accuracies[color].append(acc)
-        cpls[color].append(capped_cp_loss)
+        cpls[color].append(effective_cp_loss)
         phase_acc[color][phase].append(acc)
 
         move_record = {
@@ -360,8 +370,24 @@ def analyze_game_review(
         "black_accuracy": b_acc,
         "white_acpl": w_acpl,
         "black_acpl": b_acpl,
-        "white_estimated_rating": estimate_game_rating(w_acc, w_acpl, len(accuracies["white"]), black_elo, w_res),
-        "black_estimated_rating": estimate_game_rating(b_acc, b_acpl, len(accuracies["black"]), white_elo, b_res),
+        "white_estimated_rating": estimate_game_rating(
+            w_acc,
+            w_acpl,
+            len(accuracies["white"]),
+            black_elo,
+            w_res,
+            (counts["white"]["mistake"] / len(accuracies["white"])) if accuracies["white"] else 0.0,
+            (counts["white"]["blunder"] / len(accuracies["white"])) if accuracies["white"] else 0.0,
+        ),
+        "black_estimated_rating": estimate_game_rating(
+            b_acc,
+            b_acpl,
+            len(accuracies["black"]),
+            white_elo,
+            b_res,
+            (counts["black"]["mistake"] / len(accuracies["black"])) if accuracies["black"] else 0.0,
+            (counts["black"]["blunder"] / len(accuracies["black"])) if accuracies["black"] else 0.0,
+        ),
         "classifications": counts,
         "phase_breakdown": {
             "white": {

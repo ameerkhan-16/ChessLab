@@ -226,7 +226,7 @@ export const OpeningExplorerView: React.FC = () => {
   const [families, setFamilies] = useState<OpeningFamilySummary[]>([]);
   const [familyQuery, setFamilyQuery] = useState("");
   const [sideFilter, setSideFilter] = useState<"all" | "white" | "black">("all");
-  const [selectedFamilySlug, setSelectedFamilySlug] = useState("caro-kann-defense");
+  const [selectedFamilySlug, setSelectedFamilySlug] = useState("");
 
   const [familyTree, setFamilyTree] = useState<FamilyTreeResponse | null>(null);
   const [treeRoot, setTreeRoot] = useState<OpeningTreeNodeData | null>(null);
@@ -250,7 +250,8 @@ export const OpeningExplorerView: React.FC = () => {
   const [practiceMoves, setPracticeMoves] = useState<string[]>([]);
   const [practiceLineSans, setPracticeLineSans] = useState<string[]>([]);
   const [practiceSide, setPracticeSide] = useState<"white" | "black">("white");
-  const [practiceSidePref, setPracticeSidePref] = useState<"white" | "black" | "random">("white");
+  const [practiceSelectedLineId, setPracticeSelectedLineId] = useState<string>("");
+  const [practiceRedoStack, setPracticeRedoStack] = useState<string[]>([]);
   const [practiceThinking, setPracticeThinking] = useState(false);
   const [practiceStatus, setPracticeStatus] = useState("Select any opening line to spar");
 
@@ -261,15 +262,19 @@ export const OpeningExplorerView: React.FC = () => {
     apiRequest<OpeningFamilySummary[]>("/api/explorer/families")
       .then((list) => {
         setFamilies(list);
-        if (list.length > 0 && !list.some((f) => f.slug === selectedFamilySlug)) {
-          setSelectedFamilySlug(list[0].slug);
-        }
       })
       .catch(() => {});
+    return () => {
+      setSelectedFamilySlug("");
+    };
   }, []);
 
   useEffect(() => {
-    if (!selectedFamilySlug) return;
+    if (!selectedFamilySlug) {
+      setFamilyTree(null);
+      setTreeRoot(null);
+      return;
+    }
     apiRequest<FamilyTreeResponse>(`/api/explorer/families/${encodeURIComponent(selectedFamilySlug)}/tree`)
       .then((res) => {
         setFamilyTree(res);
@@ -733,14 +738,41 @@ export const OpeningExplorerView: React.FC = () => {
     }
   };
 
-  const startPracticeBotGame = async (prefOverride?: "white" | "black" | "random") => {
-    const pref = prefOverride || practiceSidePref;
-    setPracticeSidePref(pref);
-    const resolvedSide: "white" | "black" =
-      pref === "random" ? (Math.random() < 0.5 ? "white" : "black") : pref;
+  const availablePracticeLines = useMemo(() => {
+    if (!familyTree) return [] as Array<{ id: string; label: string; moves: string[] }>;
+    const out: Array<{ id: string; label: string; moves: string[] }> = [];
+    const groups = [
+      ...(familyTree.major_variations || []),
+      ...(familyTree.minor_variations || []),
+    ];
+    for (const grp of groups) {
+      if (grp.moves?.length) {
+        out.push({
+          id: `grp:${grp.node_id || grp.name}`,
+          label: `${grp.name}${grp.eco ? ` (${grp.eco})` : ""}`,
+          moves: grp.moves,
+        });
+      }
+      for (const sub of grp.sub_variations || []) {
+        if (sub.moves?.length) {
+          out.push({
+            id: `sub:${sub.id || sub.node_id || sub.name}`,
+            label: `${sub.full_name || sub.name}${sub.eco ? ` (${sub.eco})` : ""}`,
+            moves: sub.moves,
+          });
+        }
+      }
+    }
+    return out;
+  }, [familyTree]);
+
+  const startPracticeBotGame = async (lineMovesOverride?: string[]) => {
+    // Auto-assign side from the opening's intended side (never show Play As selector)
+    const resolvedSide: "white" | "black" = activeFamily?.side === "black" ? "black" : "white";
     setPracticeSide(resolvedSide);
 
-    const lineSans = getActiveTreeLineSans();
+    const chosenLine = availablePracticeLines.find((l) => l.id === practiceSelectedLineId);
+    const lineSans = lineMovesOverride || chosenLine?.moves || getActiveTreeLineSans();
     setPracticeLineSans(lineSans);
 
     const fresh = new Chess();
@@ -749,10 +781,9 @@ export const OpeningExplorerView: React.FC = () => {
     setPracticeFen(fresh.fen());
     setPracticeLastUci(null);
     setPracticeMoves([]);
+    setPracticeRedoStack([]);
     setPracticeStatus(
-      `Sparring ${activeFamily?.name || "Opening"} as ${resolvedSide}${
-        pref === "random" ? " (Randomly Assigned)" : ""
-      }`
+      `Sparring ${activeFamily?.name || "Opening"} as ${resolvedSide === "white" ? "White" : "Black"}`
     );
     window.setTimeout(() => {
       practiceBoardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -760,6 +791,33 @@ export const OpeningExplorerView: React.FC = () => {
     if (resolvedSide === "black") {
       await triggerOpeningBotMove(lineSans, "white");
     }
+  };
+
+  const stepPracticeBack = () => {
+    if (practiceThinking) return;
+    const chess = practiceChessRef.current;
+    const undone = chess.undo();
+    if (!undone) return;
+    setPracticeRedoStack((prev) => [undone.san, ...prev]);
+    const hist = chess.history();
+    const last = chess.history({ verbose: true }).slice(-1)[0];
+    setPracticeFen(chess.fen());
+    setPracticePrevFen(chess.fen());
+    setPracticeMoves(hist);
+    setPracticeLastUci(last ? `${last.from}${last.to}${last.promotion || ""}` : null);
+    setPracticeStatus(`Stepped back to move ${Math.ceil(hist.length / 2)}. Play a different move or step forward.`);
+  };
+
+  const stepPracticeForward = () => {
+    if (practiceThinking || practiceRedoStack.length === 0) return;
+    const [nextSan, ...rest] = practiceRedoStack;
+    const chess = practiceChessRef.current;
+    const m = chess.move(nextSan);
+    if (!m) return;
+    setPracticeRedoStack(rest);
+    setPracticeFen(chess.fen());
+    setPracticeMoves(chess.history());
+    setPracticeLastUci(`${m.from}${m.to}${m.promotion || ""}`);
   };
 
   const onPracticeBotHumanMove = (from: string, to: string, promotion?: string): boolean => {
@@ -782,6 +840,7 @@ export const OpeningExplorerView: React.FC = () => {
       );
       setPracticePrevFen(fenBeforeMove);
       setPracticeFen(chess.fen());
+      setPracticeRedoStack([]);
       setPracticeLastUci(`${m.from}${m.to}${m.promotion || ""}`);
       setPracticeMoves(chess.history());
       if (!chess.isGameOver()) {
@@ -1229,29 +1288,40 @@ export const OpeningExplorerView: React.FC = () => {
 
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-1.5 overflow-y-auto p-3 flex-1 min-h-0">
                 {filteredFamilies.map((f) => (
-                  <button
+                  <div
                     key={f.slug}
-                    type="button"
-                    onClick={() => {
-                      setSelectedFamilySlug(f.slug);
-                      setMode("learner");
-                    }}
-                    className={`p-2 rounded-lg border text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                    className={`p-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
                       selectedFamilySlug === f.slug
                         ? "border-emerald-500 bg-emerald-500/10 text-white"
                         : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
                     }`}
                   >
-                    <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedFamilySlug(f.slug);
+                        setOrientation(f.side === "black" ? "black" : "white");
+                        // Explore directly inside Explorer mode
+                        setMode("explorer");
+                      }}
+                      className="min-w-0 flex-1 text-left cursor-pointer"
+                    >
                       <div className="truncate font-medium">{f.name}</div>
                       <div className="text-[10px] font-mono text-slate-500">
-                        {f.eco_min}–{f.eco_max} • {f.side}
+                        {f.eco_min}–{f.eco_max} • {f.side} • {f.variation_count} lines
                       </div>
-                    </div>
-                    <span className="text-[10px] font-mono text-emerald-400 shrink-0">
-                      {f.variation_count}
-                    </span>
-                  </button>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedFamilySlug(f.slug);
+                        setMode("learner");
+                      }}
+                      className="h-6 px-2 rounded bg-emerald-600/20 hover:bg-emerald-600 border border-emerald-500/35 text-emerald-300 hover:text-white text-[10px] font-semibold shrink-0 cursor-pointer"
+                    >
+                      Learn
+                    </button>
+                  </div>
                 ))}
               </div>
             </div>
@@ -1300,9 +1370,24 @@ export const OpeningExplorerView: React.FC = () => {
               </button>
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <GraduationCap className="w-4 h-4 text-emerald-400 shrink-0" />
-                <h2 className="font-semibold text-white text-sm sm:text-base truncate min-w-0 flex-1">
-                  {activeFamily?.name || "Opening Learner"}
-                </h2>
+                <select
+                  aria-label="Switch opening"
+                  value={selectedFamilySlug}
+                  onChange={(e) => {
+                    setSelectedFamilySlug(e.target.value);
+                    setActiveNodeId("root");
+                  }}
+                  className="h-8 px-2 rounded-md bg-slate-950 border border-slate-800 font-semibold text-white text-xs sm:text-sm truncate min-w-0 flex-1 max-w-[320px]"
+                >
+                  <option value="" disabled>
+                    Select an opening…
+                  </option>
+                  {families.map((f) => (
+                    <option key={f.slug} value={f.slug}>
+                      {f.name} ({f.side})
+                    </option>
+                  ))}
+                </select>
               </div>
               <button
                 type="button"
@@ -1341,7 +1426,7 @@ export const OpeningExplorerView: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setMode("practice_bot");
-                  startPracticeBotGame(activeFamily?.side || "white");
+                  startPracticeBotGame();
                 }}
                 className="h-7 px-3 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
               >
@@ -1482,7 +1567,7 @@ export const OpeningExplorerView: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setMode("practice_bot");
-                  startPracticeBotGame(activeFamily?.side || "white");
+                  startPracticeBotGame();
                 }}
                 className="h-8 px-2.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium flex items-center gap-1 ml-auto cursor-pointer"
               >
@@ -1767,8 +1852,12 @@ export const OpeningExplorerView: React.FC = () => {
                       pieceThemeId={pieceThemeId}
                       onMoveAttempt={onPracticeBotHumanMove}
                       onFlip={() => setPracticeSide((s) => (s === "white" ? "black" : "white"))}
-                      onNavigate={() => {}}
-                      showPlayback={false}
+                      onNavigate={(dir) => {
+                        if (dir === "prev") stepPracticeBack();
+                        else if (dir === "next") stepPracticeForward();
+                        else if (dir === "first") startPracticeBotGame();
+                      }}
+                      showPlayback={true}
                       boardWidth={boardSize}
                     />
                     <CapturedMaterialStrip fen={practiceFen} side={bottomSide} label="You" />
@@ -1793,68 +1882,85 @@ export const OpeningExplorerView: React.FC = () => {
               {practiceStatus}
             </div>
 
-            <div className="text-xs">
-              <label className="block text-slate-400 mb-1">Opening Family</label>
-              <select
-                value={selectedFamilySlug}
-                onChange={(e) => setSelectedFamilySlug(e.target.value)}
-                className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800"
-              >
-                {families.map((f) => (
-                  <option key={f.slug} value={f.slug}>
-                    {f.name} ({f.eco_min}–{f.eco_max}) [{f.variation_count} lines]
-                  </option>
-                ))}
-              </select>
+            <div className="text-xs space-y-2">
+              <div>
+                <label className="block text-slate-400 mb-1">Opening Family</label>
+                <select
+                  value={selectedFamilySlug}
+                  onChange={(e) => {
+                    setSelectedFamilySlug(e.target.value);
+                    setPracticeSelectedLineId("");
+                  }}
+                  className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800"
+                >
+                  <option value="">Choose an opening…</option>
+                  {families.map((f) => (
+                    <option key={f.slug} value={f.slug}>
+                      {f.name} ({f.eco_min}–{f.eco_max}) [{f.side}]
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {availablePracticeLines.length > 0 && (
+                <div>
+                  <label className="block text-slate-400 mb-1">Variation / Line</label>
+                  <select
+                    value={practiceSelectedLineId}
+                    onChange={(e) => setPracticeSelectedLineId(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800"
+                  >
+                    <option value="">Active Line / Main Line</option>
+                    {availablePracticeLines.map((ln) => (
+                      <option key={ln.id} value={ln.id}>
+                        {ln.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             <div className="space-y-2 text-xs">
-              <label className="block text-slate-400">Play As</label>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPracticeSidePref("white")}
-                  className={`py-2 rounded-lg font-semibold cursor-pointer ${
-                    practiceSidePref === "white"
-                      ? "bg-emerald-600 text-white"
-                      : "bg-slate-800 hover:bg-slate-700 text-slate-200"
-                  }`}
-                >
-                  White
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPracticeSidePref("random")}
-                  className={`py-2 rounded-lg font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                    practiceSidePref === "random"
-                      ? "bg-emerald-600 text-white"
-                      : "bg-slate-800 hover:bg-slate-700 text-slate-200"
-                  }`}
-                >
-                  <Shuffle className="w-3.5 h-3.5" />
-                  Random
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPracticeSidePref("black")}
-                  className={`py-2 rounded-lg font-semibold cursor-pointer ${
-                    practiceSidePref === "black"
-                      ? "bg-emerald-600 text-white"
-                      : "bg-slate-800 hover:bg-slate-700 text-slate-200"
-                  }`}
-                >
-                  Black
-                </button>
-              </div>
               <button
                 type="button"
-                onClick={() => startPracticeBotGame(practiceSidePref)}
-                className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                disabled={!selectedFamilySlug}
+                onClick={() => startPracticeBotGame()}
+                className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-semibold flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
                 Play {activeFamily?.name || "Opening"} as{" "}
-                {practiceSidePref === "random" ? "Random Side" : practiceSidePref === "white" ? "White" : "Black"}
+                {activeFamily?.side === "black" ? "Black" : "White"}
               </button>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={stepPracticeBack}
+                  disabled={practiceThinking || practiceMoves.length === 0}
+                  className="h-8 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  onClick={stepPracticeForward}
+                  disabled={practiceThinking || practiceRedoStack.length === 0}
+                  className="h-8 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  Next
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startPracticeBotGame()}
+                  disabled={practiceThinking}
+                  className="h-8 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reset
+                </button>
+              </div>
             </div>
 
             {practiceLineSans.length > 0 && (

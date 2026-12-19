@@ -284,16 +284,54 @@ export function classifyMoveSound(opts: {
   return "move";
 }
 
-export function stopSpeaking(): void {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-  } catch {
-    // ignore
-  }
+interface NativeTtsBridge {
+  isAvailable?: () => boolean;
+  speak?: (text: string, volume: number, rate: number, pitch: number) => void;
+  stop?: () => void;
 }
 
+function getNativeTts(): NativeTtsBridge | null {
+  if (typeof window === "undefined") return null;
+  const bridge = (window as unknown as { ChessLabNativeTTS?: NativeTtsBridge }).ChessLabNativeTTS;
+  if (!bridge || typeof bridge.speak !== "function") return null;
+  try {
+    if (typeof bridge.isAvailable === "function" && !bridge.isAvailable()) return null;
+  } catch {
+    return null;
+  }
+  return bridge;
+}
+
+let pendingSpeakTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSpokenKey = "";
+
+export function isVoiceAvailable(): boolean {
+  if (getNativeTts()) return true;
+  if (typeof window !== "undefined" && "speechSynthesis" in window) return true;
+  return false;
+}
+
+export function stopSpeaking(): void {
+  if (pendingSpeakTimer !== null) {
+    clearTimeout(pendingSpeakTimer);
+    pendingSpeakTimer = null;
+  }
+  const nativeTts = getNativeTts();
+  if (nativeTts && typeof nativeTts.stop === "function") {
+    try {
+      nativeTts.stop();
+    } catch {
+      // ignore
+    }
+  }
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
+  }
+}
 
 export function speakText(
   text: string,
@@ -301,7 +339,7 @@ export function speakText(
   dedupKey?: string,
   options?: { force?: boolean; volumeOverride?: number }
 ): void {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  if (typeof window === "undefined") return;
   if (!options?.force) {
     const enabled = channel === "coach" ? isCoachVoiceEnabled() : isOpeningVoiceEnabled();
     if (!enabled) return;
@@ -310,22 +348,55 @@ export function speakText(
   const vol = options?.volumeOverride !== undefined ? options.volumeOverride : getVoiceVolume();
   if (vol <= 0.001) return;
 
-  const clean = text.replace(/\s+/g, " ").trim();
+  const clean = text.replace(/[#*_`>]+/g, " ").replace(/\s+/g, " ").trim();
   if (!clean) return;
   if (!options?.force && dedupKey && dedupKey === lastSpokenKey) return;
   lastSpokenKey = dedupKey || clean;
 
-  try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(clean);
-    utter.rate = 1.02;
-    utter.pitch = 1.0;
-    utter.volume = Math.max(0, Math.min(1, vol));
-    utter.lang = "en-US";
-    window.speechSynthesis.speak(utter);
-  } catch {
-    // ignore TTS failures
+  // Cancel any queued/in-flight utterance cleanly before starting the new one
+  stopSpeaking();
+
+  const safeVol = Math.max(0, Math.min(1, vol));
+  const nativeTts = getNativeTts();
+  if (nativeTts && typeof nativeTts.speak === "function") {
+    try {
+      nativeTts.speak(clean, safeVol, 1.02, 1.0);
+      return;
+    } catch {
+      // Fall through to Web SpeechSynthesis
+    }
   }
+
+  if (!("speechSynthesis" in window)) return;
+
+  // Small delay after cancel() avoids the Chromium/WebView bug where synchronous
+  // cancel() + speak() silently drops the utterance.
+  pendingSpeakTimer = setTimeout(() => {
+    pendingSpeakTimer = null;
+    try {
+      const synth = window.speechSynthesis;
+      if (synth.paused) {
+        synth.resume();
+      }
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.rate = 1.02;
+      utter.pitch = 1.0;
+      utter.volume = safeVol;
+      utter.lang = "en-US";
+      try {
+        const voices = synth.getVoices ? synth.getVoices() : [];
+        const preferred =
+          voices.find((v) => v.lang && v.lang.toLowerCase() === "en-us") ||
+          voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("en"));
+        if (preferred) utter.voice = preferred;
+      } catch {
+        // ignore voice selection failures
+      }
+      synth.speak(utter);
+    } catch {
+      // ignore TTS failures
+    }
+  }, 40);
 }
 
 export function resetSpeechDedup(): void {
