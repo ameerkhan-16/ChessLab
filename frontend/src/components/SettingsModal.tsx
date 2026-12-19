@@ -19,7 +19,7 @@ import {
   setStoredGeminiApiKey,
   testGeminiApiKey,
 } from "../lib/geminiClient";
-import { playChessSound } from "../lib/soundAndVoice";
+import { playChessSound, speakText } from "../lib/soundAndVoice";
 import {
   getServerUrl,
   isOfflineStandaloneMode,
@@ -49,10 +49,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
     setEngineSettings,
     soundEnabled,
     setSoundEnabledPref,
+    soundVolume,
+    setSoundVolumePref,
     coachVoiceEnabled,
     setCoachVoiceEnabledPref,
     openingVoiceEnabled,
     setOpeningVoiceEnabledPref,
+    voiceVolume,
+    setVoiceVolumePref,
+    hapticsEnabled,
+    setHapticsEnabledPref,
     settingsFocusSection,
     pushToast,
     bootstrapAuth,
@@ -385,51 +391,124 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
               Sound Effects &amp; Voice Coaching (Offline TTS)
             </h3>
             <div className="space-y-2">
-              <label className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 cursor-pointer">
-                <div>
-                  <div className="text-slate-200 font-medium">Sound Effects</div>
-                  <div className="text-[11px] text-slate-400">
-                    Move, capture, castle, check, game over, and puzzle audio cues.
+              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <div>
+                    <div className="text-slate-200 font-medium">Sound Effects</div>
+                    <div className="text-[11px] text-slate-400">
+                      Move, capture, castle, check, game over, and puzzle audio cues.
+                    </div>
                   </div>
+                  <input
+                    type="checkbox"
+                    checked={soundEnabled}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setSoundEnabledPref(next);
+                      if (next) playChessSound("capture");
+                    }}
+                    className="accent-emerald-500"
+                  />
+                </label>
+                <div className="flex items-center gap-2 pt-1 border-t border-slate-800/60">
+                  <span className="text-[11px] text-slate-400 shrink-0 w-24">
+                    SFX Volume
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(soundVolume * 100)}
+                    onChange={(e) => setSoundVolumePref(Number(e.target.value) / 100)}
+                    className="flex-1 accent-emerald-500"
+                    aria-label="Sound effects volume"
+                  />
+                  <span className="font-mono text-[11px] text-emerald-400 w-9 text-right">
+                    {Math.round(soundVolume * 100)}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => playChessSound("capture", soundVolume)}
+                    className="h-6 px-2 rounded bg-slate-800 hover:bg-slate-700 text-[10.5px] font-medium text-slate-200 cursor-pointer shrink-0"
+                  >
+                    Test
+                  </button>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={soundEnabled}
-                  onChange={(e) => {
-                    const next = e.target.checked;
-                    setSoundEnabledPref(next);
-                    if (next) playChessSound("move");
-                  }}
-                  className="accent-emerald-500"
-                />
-              </label>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <div>
+                    <div className="text-slate-200 font-medium">Coach Bubble Voice (Analysis)</div>
+                    <div className="text-[11px] text-slate-400">
+                      Reads Analysis Coach Bubble explanations aloud as moves change.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={coachVoiceEnabled}
+                    onChange={(e) => setCoachVoiceEnabledPref(e.target.checked)}
+                    className="accent-emerald-500"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-3 cursor-pointer pt-2 border-t border-slate-800/60">
+                  <div>
+                    <div className="text-slate-200 font-medium">Opening Learner Voice</div>
+                    <div className="text-[11px] text-slate-400">
+                      Reads Opening Learner explanations aloud as theory lines change.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={openingVoiceEnabled}
+                    onChange={(e) => setOpeningVoiceEnabledPref(e.target.checked)}
+                    className="accent-emerald-500"
+                  />
+                </label>
+                <div className="flex items-center gap-2 pt-2 border-t border-slate-800/60">
+                  <span className="text-[11px] text-slate-400 shrink-0 w-24">
+                    Voice Volume
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(voiceVolume * 100)}
+                    onChange={(e) => setVoiceVolumePref(Number(e.target.value) / 100)}
+                    className="flex-1 accent-emerald-500"
+                    aria-label="Voice TTS volume"
+                  />
+                  <span className="font-mono text-[11px] text-emerald-400 w-9 text-right">
+                    {Math.round(voiceVolume * 100)}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      speakText("ChessLab coach voice ready.", "coach", undefined, {
+                        force: true,
+                        volumeOverride: voiceVolume,
+                      })
+                    }
+                    className="h-6 px-2 rounded bg-slate-800 hover:bg-slate-700 text-[10.5px] font-medium text-slate-200 cursor-pointer shrink-0"
+                  >
+                    Test
+                  </button>
+                </div>
+              </div>
 
               <label className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 cursor-pointer">
                 <div>
-                  <div className="text-slate-200 font-medium">Coach Bubble Voice (Analysis)</div>
+                  <div className="text-slate-200 font-medium">Haptic Feedback (Mobile)</div>
                   <div className="text-[11px] text-slate-400">
-                    Reads Analysis Coach Bubble explanations aloud as moves change.
+                    Subtle vibration on captures, checks, and puzzle solves.
                   </div>
                 </div>
                 <input
                   type="checkbox"
-                  checked={coachVoiceEnabled}
-                  onChange={(e) => setCoachVoiceEnabledPref(e.target.checked)}
-                  className="accent-emerald-500"
-                />
-              </label>
-
-              <label className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 cursor-pointer">
-                <div>
-                  <div className="text-slate-200 font-medium">Opening Learner Voice</div>
-                  <div className="text-[11px] text-slate-400">
-                    Reads Opening Learner explanations aloud as theory lines change.
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={openingVoiceEnabled}
-                  onChange={(e) => setOpeningVoiceEnabledPref(e.target.checked)}
+                  checked={hapticsEnabled}
+                  onChange={(e) => setHapticsEnabledPref(e.target.checked)}
                   className="accent-emerald-500"
                 />
               </label>

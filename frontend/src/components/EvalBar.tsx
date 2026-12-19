@@ -31,8 +31,8 @@ export const EvalBar: React.FC<EvalBarProps> = ({
 
   return (
     <div
-      className="w-6 rounded-sm overflow-hidden border border-[var(--cl-border)] bg-slate-900 relative flex flex-col justify-between select-none shrink-0"
-      style={{ height: heightPx }}
+      className="w-5 rounded-sm overflow-hidden border border-[var(--cl-border)] bg-slate-900 relative flex flex-col justify-between select-none shrink-0 self-stretch"
+      style={heightPx ? { height: heightPx, maxHeight: "100%" } : undefined}
       title={`Evaluation: ${formatEvalScore(evalCp, mate, 2)}`}
     >
       {orientation === "white" ? (

@@ -9,12 +9,18 @@ import {
 } from "../lib/offlineStorage";
 import { setStoredGeminiApiKey } from "../lib/geminiClient";
 import {
+  getSoundVolume,
+  getVoiceVolume,
   isCoachVoiceEnabled,
+  isHapticsEnabled,
   isOpeningVoiceEnabled,
   isSoundEnabled,
   setCoachVoiceEnabled,
+  setHapticsEnabled,
   setOpeningVoiceEnabled,
   setSoundEnabled,
+  setSoundVolume,
+  setVoiceVolume,
 } from "../lib/soundAndVoice";
 import { getAppTheme } from "../lib/themes";
 import { createInitialTree, STANDARD_FEN } from "../lib/variationTree";
@@ -91,13 +97,18 @@ interface AppState {
   reviewProgress: { running: boolean; done: number; total: number; startedAtMs?: number; etaMs?: number | null };
 
   soundEnabled: boolean;
+  soundVolume: number;
   coachVoiceEnabled: boolean;
   openingVoiceEnabled: boolean;
+  voiceVolume: number;
+  hapticsEnabled: boolean;
 
   settingsOpen: boolean;
   settingsFocusSection: string | null;
+  profileModalOpen: boolean;
   openSettings: (section?: string | null) => void;
   closeSettings: () => void;
+  setProfileModalOpen: (open: boolean) => void;
 
   toasts: ToastItem[];
   pushToast: (message: string, type?: "info" | "success" | "error") => void;
@@ -111,8 +122,11 @@ interface AppState {
   setBoardOrientation: (o: "white" | "black") => void;
   setEngineSettings: (patch: Partial<EngineSettings>) => void;
   setSoundEnabledPref: (enabled: boolean) => void;
+  setSoundVolumePref: (vol: number) => void;
   setCoachVoiceEnabledPref: (enabled: boolean) => void;
   setOpeningVoiceEnabledPref: (enabled: boolean) => void;
+  setVoiceVolumePref: (vol: number) => void;
+  setHapticsEnabledPref: (enabled: boolean) => void;
   setLiveEval: (ev: EngineEvalResult | null) => void;
   setEngineAnalyzing: (v: boolean) => void;
   setReviewProgress: (p: { running: boolean; done: number; total: number; startedAtMs?: number; etaMs?: number | null }) => void;
@@ -196,13 +210,18 @@ export const useAppStore = create<AppState>((set, get) => ({
   reviewProgress: { running: false, done: 0, total: 0, startedAtMs: 0, etaMs: null },
 
   soundEnabled: isSoundEnabled(),
+  soundVolume: getSoundVolume(),
   coachVoiceEnabled: isCoachVoiceEnabled(),
   openingVoiceEnabled: isOpeningVoiceEnabled(),
+  voiceVolume: getVoiceVolume(),
+  hapticsEnabled: isHapticsEnabled(),
 
   settingsOpen: false,
   settingsFocusSection: null,
+  profileModalOpen: false,
   openSettings: (section = null) => set({ settingsOpen: true, settingsFocusSection: section }),
   closeSettings: () => set({ settingsOpen: false, settingsFocusSection: null }),
+  setProfileModalOpen: (open) => set({ profileModalOpen: open }),
 
   toasts: [],
   pushToast: (message, type = "info") => {
@@ -281,6 +300,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     setSoundEnabled(enabled);
     set({ soundEnabled: enabled });
   },
+  setSoundVolumePref: (vol) => {
+    const clamped = Math.max(0, Math.min(1, vol));
+    setSoundVolume(clamped);
+    set({ soundVolume: clamped });
+  },
   setCoachVoiceEnabledPref: (enabled) => {
     setCoachVoiceEnabled(enabled);
     set({ coachVoiceEnabled: enabled });
@@ -288,6 +312,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   setOpeningVoiceEnabledPref: (enabled) => {
     setOpeningVoiceEnabled(enabled);
     set({ openingVoiceEnabled: enabled });
+  },
+  setVoiceVolumePref: (vol) => {
+    const clamped = Math.max(0, Math.min(1, vol));
+    setVoiceVolume(clamped);
+    set({ voiceVolume: clamped });
+  },
+  setHapticsEnabledPref: (enabled) => {
+    setHapticsEnabled(enabled);
+    set({ hapticsEnabled: enabled });
   },
   setLiveEval: (liveEval) => set({ liveEval }),
   setEngineAnalyzing: (engineAnalyzing) => set({ engineAnalyzing }),

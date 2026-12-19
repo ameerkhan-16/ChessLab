@@ -879,8 +879,8 @@ export const OpeningExplorerView: React.FC = () => {
 
   const renderEngineBar = () => (
     <div
-      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px]"
-      style={{ maxWidth: boardSize + 34 }}
+      className="w-full max-w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+      style={{ maxWidth: boardSize + 28 }}
     >
       <div className="flex items-center gap-1.5 min-w-0 flex-1">
         <button
@@ -969,26 +969,27 @@ export const OpeningExplorerView: React.FC = () => {
 
       {/* MODE 1: OPENING EXPLORER */}
       {mode === "explorer" && (
-        <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
-          <div ref={practiceBoardRef} className="space-y-2 flex flex-col items-center scroll-mt-14">
-            <div className="w-full" style={{ maxWidth: boardSize + 34 }}>
+        <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
+          <div className="space-y-2 flex flex-col items-center w-full max-w-full min-w-0">
+            <div className="w-full max-w-full min-w-0" style={{ maxWidth: boardSize + 28 }}>
               <OfflineCoachBubble
                 fenBefore={prevExplorerFen}
                 moveUci={uciHistory.length ? uciHistory[uciHistory.length - 1] : null}
                 moveSan={sanHistory.length ? sanHistory[sanHistory.length - 1] : null}
                 ply={sanHistory.length}
                 openingName={activeExplorerOpening}
+                voiceChannel="opening"
               />
             </div>
             {renderEngineBar()}
-            <div className="flex items-start gap-2 justify-center">
+            <div className="w-full max-w-full min-w-0 flex items-start gap-2 justify-center">
               <EvalBar
                 evalCp={liveEvalCp}
                 mate={liveMate}
                 orientation={orientation}
                 heightPx={boardSize}
               />
-              <div style={{ width: boardSize }} className="max-w-full min-w-0">
+              <div style={{ maxWidth: boardSize }} className="flex-1 min-w-0 max-w-full">
                 <AnalysisBoard
                   fen={currentFen}
                   orientation={orientation}
@@ -1013,8 +1014,8 @@ export const OpeningExplorerView: React.FC = () => {
               </div>
             </div>
             <div
-              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs"
-              style={{ maxWidth: boardSize + 34 }}
+              className="w-full max-w-full min-w-0 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs"
+              style={{ maxWidth: boardSize + 28 }}
             >
               <span className="font-mono text-slate-300 truncate">
                 {sanHistory.length ? sanHistory.join(" ") : "Starting Position"}
@@ -1260,10 +1261,10 @@ export const OpeningExplorerView: React.FC = () => {
 
       {/* MODE 2: OPENING LEARNER WITH EVAL BAR, DEPTH, DIRECT SWITCHER & NAMED VARIATIONS */}
       {mode === "learner" && (
-        <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
+        <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
           {/* Left Column: Coach + Engine Bar + EvalBar + Board + Sticky Action Bar */}
-          <div ref={practiceBoardRef} className="space-y-2 flex flex-col items-center scroll-mt-14">
-            <div className="w-full" style={{ maxWidth: boardSize + 34 }}>
+          <div className="space-y-2 flex flex-col items-center w-full max-w-full min-w-0">
+            <div className="w-full max-w-full min-w-0" style={{ maxWidth: boardSize + 28 }}>
               <OfflineCoachBubble
                 fenBefore={learnPrevFen}
                 moveUci={activeNode && activeNode.ply > 0 ? activeNode.uci : null}
@@ -1288,14 +1289,14 @@ export const OpeningExplorerView: React.FC = () => {
 
             {renderEngineBar()}
 
-            <div className="flex items-start gap-2 justify-center">
+            <div className="w-full max-w-full min-w-0 flex items-start gap-2 justify-center">
               <EvalBar
                 evalCp={liveEvalCp}
                 mate={liveMate}
                 orientation={orientation}
                 heightPx={boardSize}
               />
-              <div style={{ width: boardSize }} className="max-w-full min-w-0">
+              <div style={{ maxWidth: boardSize }} className="flex-1 min-w-0 max-w-full">
                 <AnalysisBoard
                   fen={learnFen}
                   orientation={orientation}
@@ -1322,8 +1323,8 @@ export const OpeningExplorerView: React.FC = () => {
 
             {/* Compact Sticky Action Controls Right Beneath Board */}
             <div
-              className="w-full flex flex-wrap items-center gap-1.5"
-              style={{ maxWidth: boardSize + 34 }}
+              className="w-full max-w-full min-w-0 flex flex-wrap items-center gap-1.5"
+              style={{ maxWidth: boardSize + 28 }}
             >
               <button
                 type="button"
@@ -1703,28 +1704,31 @@ export const OpeningExplorerView: React.FC = () => {
 
       {/* MODE 3: OPENING PRACTICE BOT */}
       {mode === "practice_bot" && (
-        <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
-          <div ref={practiceBoardRef} className="space-y-2 flex flex-col items-center scroll-mt-14">
-            <div className="w-full" style={{ maxWidth: boardSize + 34 }}>
+        <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
+          <div ref={practiceBoardRef} className="space-y-2 flex flex-col items-center w-full max-w-full min-w-0 scroll-mt-14">
+            <div className="w-full max-w-full min-w-0" style={{ maxWidth: boardSize + 28 }}>
               <OfflineCoachBubble
                 fenBefore={practicePrevFen}
                 moveUci={practiceLastUci}
                 moveSan={practiceMoves.length ? practiceMoves[practiceMoves.length - 1] : null}
                 ply={practiceMoves.length}
                 openingName={activeFamily ? `${activeFamily.eco_min} ${activeFamily.name}` : null}
+                voiceChannel="opening"
               />
             </div>
-            <AnalysisBoard
-              fen={practiceFen}
-              orientation={practiceSide}
-              boardThemeId={boardThemeId}
-              pieceThemeId={pieceThemeId}
-              onMoveAttempt={onPracticeBotHumanMove}
-              onFlip={() => setPracticeSide((s) => (s === "white" ? "black" : "white"))}
-              onNavigate={() => {}}
-              showPlayback={false}
-              boardWidth={boardSize}
-            />
+            <div className="w-full max-w-full min-w-0" style={{ maxWidth: boardSize }}>
+              <AnalysisBoard
+                fen={practiceFen}
+                orientation={practiceSide}
+                boardThemeId={boardThemeId}
+                pieceThemeId={pieceThemeId}
+                onMoveAttempt={onPracticeBotHumanMove}
+                onFlip={() => setPracticeSide((s) => (s === "white" ? "black" : "white"))}
+                onNavigate={() => {}}
+                showPlayback={false}
+                boardWidth={boardSize}
+              />
+            </div>
           </div>
 
           <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3">

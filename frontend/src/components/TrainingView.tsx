@@ -822,9 +822,9 @@ export const TrainingView: React.FC = () => {
     };
 
     return (
-      <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
-        <div className="flex flex-col items-center gap-2">
-          <div style={{ width: boardSize }} className="max-w-full">
+      <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
+        <div className="flex flex-col items-center gap-2 w-full max-w-full min-w-0">
+          <div style={{ maxWidth: boardSize }} className="w-full max-w-full min-w-0">
             <AnalysisBoard
               fen={opts.fen || p?.fen || new Chess().fen()}
               orientation={p?.side_to_move || "white"}
@@ -1594,10 +1594,10 @@ export const TrainingView: React.FC = () => {
 
       {/* 6. LIVE GAMES / LICHESS BROADCASTS */}
       {mode === "live" && (
-        <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
-          <div className="flex items-start gap-2 justify-center">
+        <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
+          <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
             <EvalBar evalCp={liveEvalCp} mate={liveMate} orientation="white" heightPx={boardSize} />
-            <div style={{ width: boardSize }} className="max-w-full">
+            <div style={{ maxWidth: boardSize }} className="flex-1 max-w-full min-w-0">
               <AnalysisBoard
                 fen={activeLiveFen}
                 orientation="white"

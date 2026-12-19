@@ -16,6 +16,7 @@ import {
   Sparkles,
   Sun,
   Swords,
+  UserCircle2,
   Wrench,
 } from "lucide-react";
 import { apiRequest, downloadFileFromApi } from "./lib/api";
@@ -50,6 +51,7 @@ import { MoveListAndVariations } from "./components/MoveListAndVariations";
 import { OfflineCoachBubble } from "./components/OfflineCoachBubble";
 import { OpeningExplorerView } from "./components/OpeningExplorerView";
 import { PlayVsEngineView } from "./components/PlayVsEngineView";
+import { ProfileModal } from "./components/ProfileModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { SharedAnalysisView } from "./components/SharedAnalysisView";
 import { ToolsAndCompareView } from "./components/ToolsAndCompareView";
@@ -89,6 +91,8 @@ export function App() {
     settingsOpen,
     openSettings,
     closeSettings,
+    profileModalOpen,
+    setProfileModalOpen,
     selectGame,
     fetchGames,
     toasts,
@@ -575,7 +579,7 @@ export function App() {
   const isLight = theme === "light";
 
   return (
-    <div className="min-h-screen cl-app-shell flex flex-col">
+    <div className="min-h-screen w-full max-w-[100vw] overflow-x-hidden cl-app-shell flex flex-col">
       {/* Minimal Precision Top Bar */}
       <header
         className={`sticky top-0 z-30 border-b ${
@@ -641,6 +645,20 @@ export function App() {
 
             <button
               type="button"
+              onClick={() => setProfileModalOpen(true)}
+              title={`Profile & Login (${user.username})`}
+              aria-label="Profile and Login"
+              className={`w-8 h-8 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
+                isLight
+                  ? "border-zinc-200 hover:bg-zinc-100 text-zinc-700"
+                  : "border-slate-800 hover:bg-slate-800 text-slate-300"
+              }`}
+            >
+              <UserCircle2 className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
               onClick={() => openSettings(null)}
               title="Themes, Engines, Sound & API Key Settings"
               className={`w-8 h-8 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
@@ -689,11 +707,11 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-[1600px] w-full mx-auto p-2.5 sm:p-3.5 min-w-0">
+      <main className="flex-1 max-w-[1600px] w-full overflow-x-hidden mx-auto p-2 sm:p-3.5 min-w-0">
         {activeTab === "analysis" && (
-          <div className="grid xl:grid-cols-[auto_370px_340px] md:grid-cols-[auto_minmax(280px,1fr)] gap-3.5 items-start">
+          <div className="grid xl:grid-cols-[auto_370px_340px] md:grid-cols-[auto_minmax(280px,1fr)] gap-3.5 items-start w-full max-w-full min-w-0">
             {/* Board Column */}
-            <div className="flex flex-col gap-2 min-w-0">
+            <div className="flex flex-col gap-2 w-full max-w-full min-w-0">
               {/* Compact Game Header + Direct Search & Filter (mobile-safe wrapping) */}
               <div className="rounded-lg bg-slate-900 border border-slate-800 p-2.5 space-y-2 text-xs text-slate-200">
                 <div className="flex flex-wrap items-center gap-2">
@@ -773,8 +791,8 @@ export function App() {
                 )}
               </div>
 
-              {/* Offline Coach Insight */}
-              <div style={{ maxWidth: analysisBoardWidth + 34 }} className="w-full">
+              {/* Offline Coach Insight — crisp, non-scrollable, inline voice toggle */}
+              <div style={{ maxWidth: analysisBoardWidth + 28 }} className="w-full max-w-full min-w-0">
                 <OfflineCoachBubble
                   fenBefore={activeFenBefore}
                   moveUci={activeNode.id !== "root" ? activeNode.uci : null}
@@ -787,14 +805,14 @@ export function App() {
                 />
               </div>
 
-              <div className="flex items-start gap-2 justify-center w-full">
+              <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
                 <EvalBar
                   evalCp={liveEval?.eval_cp ?? activeMoveAnalysis?.eval_after_cp ?? 0}
                   mate={liveEval?.mate ?? activeMoveAnalysis?.mate_after ?? null}
                   orientation={boardOrientation}
                   heightPx={analysisBoardWidth}
                 />
-                <div style={{ width: analysisBoardWidth }} className="max-w-full min-w-0">
+                <div style={{ maxWidth: analysisBoardWidth }} className="flex-1 max-w-full min-w-0">
                   <AnalysisBoard
                     fen={activeFen}
                     orientation={boardOrientation}
@@ -828,8 +846,8 @@ export function App() {
             </div>
 
             {/* Middle Column: Moves / Variations / Game Review */}
-            <div className="flex flex-col gap-2.5 min-w-0 min-h-0 xl:max-h-[calc(100dvh-76px)] overflow-y-auto pr-0.5">
-              <div className="cl-tab-group">
+            <div className="flex flex-col gap-2.5 w-full max-w-full min-w-0 min-h-0 xl:max-h-[calc(100dvh-76px)] overflow-y-auto overflow-x-hidden pr-0.5">
+              <div className="cl-tab-group flex-wrap min-w-0">
                 <button
                   type="button"
                   onClick={() => setAnalysisSubTab("moves")}
@@ -907,7 +925,7 @@ export function App() {
             </div>
 
             {/* Right Column: Personal AI Learner */}
-            <div className="xl:col-span-1 lg:col-span-2">
+            <div className="xl:col-span-1 lg:col-span-2 w-full max-w-full min-w-0">
               <CoachSidebar
                 fen={activeFen}
                 gameId={activeGame?.id}
@@ -953,6 +971,7 @@ export function App() {
       </main>
 
       <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />
+      <ProfileModal open={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={closeSettings} />
 
       {/* Toast Notifications */}

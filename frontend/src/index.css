@@ -177,10 +177,19 @@
   border-radius: var(--cl-radius-lg);
 }
 
-.cl-app-shell {
-  background-color: var(--cl-bg);
-  color: var(--cl-text);
-}
+  html,
+  body,
+  #root {
+    max-width: 100vw;
+    overflow-x: hidden;
+  }
+
+  .cl-app-shell {
+    background-color: var(--cl-bg);
+    color: var(--cl-text);
+    max-width: 100vw;
+    overflow-x: hidden;
+  }
 
 /* Unified Surface & Border Tokens (Dark & Light) */
 .cl-app-shell .bg-slate-950,

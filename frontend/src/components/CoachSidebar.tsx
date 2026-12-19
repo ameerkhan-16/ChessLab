@@ -176,11 +176,11 @@ export const CoachSidebar: React.FC<CoachSidebarProps> = ({
   ];
 
   return (
-    <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 flex flex-col gap-3 h-full">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2" title="Personal AI Learner powered by Gemini + Engine Verification">
-          <Sparkles className="w-4 h-4 text-amber-400" />
-          <span className="text-sm font-semibold text-white">Personal AI Learner</span>
+    <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 sm:p-3.5 flex flex-col gap-3 h-full w-full max-w-full min-w-0 overflow-x-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0" title="Personal AI Learner powered by Gemini + Engine Verification">
+          <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+          <span className="text-sm font-semibold text-white truncate">Personal AI Learner</span>
         </div>
         <select
           value={skillLevel}
@@ -195,8 +195,8 @@ export const CoachSidebar: React.FC<CoachSidebarProps> = ({
       </div>
 
       {!geminiConfigured && (
-        <div className="px-2.5 py-2 rounded-md bg-slate-950 border border-slate-800 text-[11px] text-slate-400 flex items-center justify-between gap-2">
-          <span className="truncate">
+        <div className="px-2.5 py-2 rounded-md bg-slate-950 border border-slate-800 text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2 min-w-0">
+          <span className="min-w-0">
             Offline analysis active. Add an optional Gemini key for AI Q&amp;A.
           </span>
           <button
@@ -345,14 +345,14 @@ export const CoachSidebar: React.FC<CoachSidebarProps> = ({
           e.preventDefault();
           sendPrompt(question);
         }}
-        className="flex gap-1.5"
+        className="flex gap-1.5 min-w-0 w-full"
       >
         <input
           type="text"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Ask about plans, threats, or candidate moves..."
-          className="flex-1 h-8 px-3 rounded-md bg-slate-950 border border-slate-800 text-xs focus:outline-none focus:border-emerald-500"
+          placeholder="Ask about plans, threats, or moves..."
+          className="flex-1 min-w-0 h-8 px-3 rounded-md bg-slate-950 border border-slate-800 text-xs focus:outline-none focus:border-emerald-500"
         />
         <button
           type="submit"

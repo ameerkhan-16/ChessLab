@@ -172,9 +172,9 @@ export const MoveListAndVariations: React.FC<MoveListAndVariationsProps> = React
   const reachedDepth = liveEval?.depth ?? 0;
 
   return (
-    <div className="flex flex-col gap-3 h-full">
+    <div className="flex flex-col gap-3 h-full w-full max-w-full min-w-0 overflow-x-hidden">
       {/* Live Multi-Engine MultiPV Panel */}
-      <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 space-y-2">
+      <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 space-y-2 min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <Cpu className={`w-3.5 h-3.5 shrink-0 ${engineAnalyzing ? "text-emerald-400" : "text-slate-400"}`} />
@@ -218,7 +218,7 @@ export const MoveListAndVariations: React.FC<MoveListAndVariationsProps> = React
 
         {/* Direct Depth Slider (up to 60) */}
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-[10px]">
+          <div className="flex flex-wrap items-center gap-2 text-[10px] min-w-0">
             <span className="text-slate-400 shrink-0">Depth:</span>
             <input
               type="range"
@@ -226,10 +226,10 @@ export const MoveListAndVariations: React.FC<MoveListAndVariationsProps> = React
               max={60}
               value={engineSettings.depth}
               onChange={(e) => setEngineSettings({ depth: Number(e.target.value) })}
-              className="flex-1 accent-emerald-500 h-1.5"
+              className="flex-1 min-w-[90px] accent-emerald-500 h-1.5"
               title="Adjust engine analysis depth (6–60)"
             />
-            <div className="flex gap-1 shrink-0">
+            <div className="flex flex-wrap gap-1 shrink-0">
               {[14, 20, 30, 45, 60].map((d) => (
                 <button
                   key={d}

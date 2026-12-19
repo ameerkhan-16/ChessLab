@@ -62,19 +62,19 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
   const summary = review?.summary;
 
   return (
-    <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
+    <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 sm:p-4 space-y-4 w-full max-w-full min-w-0 overflow-x-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+        <div className="min-w-0">
           <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-            <Award className="w-4 h-4 text-emerald-400" />
+            <Award className="w-4 h-4 text-emerald-400 shrink-0" />
             Game Review
           </h3>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-400 break-words">
             {game.white_player} vs {game.black_player} • {game.eco || "—"} {game.opening_name || ""}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 max-w-full">
           {review && (
             <>
               <button

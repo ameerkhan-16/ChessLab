@@ -1,5 +1,5 @@
 /**
- * Offline-safe Web Audio API chess sound effects + SpeechSynthesis TTS helper.
+ * Offline-safe Web Audio API chess sound effects + SpeechSynthesis TTS helper + subtle haptics.
  *
  * No external audio files required — works identically in Web and Capacitor Android APK.
  */
@@ -15,8 +15,11 @@ export type ChessSoundKind =
 
 export const AUDIO_STORAGE_KEYS = {
   SOUND_ENABLED: "chesslab_sound_enabled",
+  SOUND_VOLUME: "chesslab_sound_volume",
   COACH_VOICE_ENABLED: "chesslab_coach_voice_enabled",
   OPENING_VOICE_ENABLED: "chesslab_opening_voice_enabled",
+  VOICE_VOLUME: "chesslab_voice_volume",
+  HAPTICS_ENABLED: "chesslab_haptics_enabled",
 };
 
 function readBoolPref(key: string, defaultVal: boolean): boolean {
@@ -31,6 +34,19 @@ function readBoolPref(key: string, defaultVal: boolean): boolean {
   return defaultVal;
 }
 
+function readNumPref(key: string, defaultVal: number): number {
+  if (typeof window === "undefined") return defaultVal;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return defaultVal;
+    const n = Number(raw);
+    if (Number.isFinite(n)) return Math.max(0, Math.min(1, n));
+  } catch {
+    // ignore
+  }
+  return defaultVal;
+}
+
 export function isSoundEnabled(): boolean {
   return readBoolPref(AUDIO_STORAGE_KEYS.SOUND_ENABLED, true);
 }
@@ -38,6 +54,19 @@ export function isSoundEnabled(): boolean {
 export function setSoundEnabled(enabled: boolean): void {
   try {
     localStorage.setItem(AUDIO_STORAGE_KEYS.SOUND_ENABLED, enabled ? "1" : "0");
+  } catch {
+    // ignore
+  }
+}
+
+export function getSoundVolume(): number {
+  return readNumPref(AUDIO_STORAGE_KEYS.SOUND_VOLUME, 0.9);
+}
+
+export function setSoundVolume(vol: number): void {
+  const clamped = Math.max(0, Math.min(1, vol));
+  try {
+    localStorage.setItem(AUDIO_STORAGE_KEYS.SOUND_VOLUME, String(clamped));
   } catch {
     // ignore
   }
@@ -69,27 +98,76 @@ export function setOpeningVoiceEnabled(enabled: boolean): void {
   }
 }
 
-let audioCtx: AudioContext | null = null;
+export function getVoiceVolume(): number {
+  return readNumPref(AUDIO_STORAGE_KEYS.VOICE_VOLUME, 1.0);
+}
 
-function getAudioContext(): AudioContext | null {
+export function setVoiceVolume(vol: number): void {
+  const clamped = Math.max(0, Math.min(1, vol));
+  try {
+    localStorage.setItem(AUDIO_STORAGE_KEYS.VOICE_VOLUME, String(clamped));
+  } catch {
+    // ignore
+  }
+}
+
+export function isHapticsEnabled(): boolean {
+  return readBoolPref(AUDIO_STORAGE_KEYS.HAPTICS_ENABLED, true);
+}
+
+export function setHapticsEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(AUDIO_STORAGE_KEYS.HAPTICS_ENABLED, enabled ? "1" : "0");
+  } catch {
+    // ignore
+  }
+}
+
+export function triggerHaptic(pattern: number | number[] = 12): void {
+  if (!isHapticsEnabled()) return;
+  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    // ignore
+  }
+}
+
+let audioCtx: AudioContext | null = null;
+let masterGainNode: GainNode | null = null;
+
+function getAudioChain(): { ctx: AudioContext; out: AudioNode } | null {
   if (typeof window === "undefined") return null;
   const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
   if (!Ctx) return null;
   if (!audioCtx) {
     try {
       audioCtx = new Ctx();
+      if (audioCtx) {
+        const comp = audioCtx.createDynamicsCompressor();
+        comp.threshold.value = -10;
+        comp.knee.value = 18;
+        comp.ratio.value = 4;
+        comp.attack.value = 0.002;
+        comp.release.value = 0.12;
+        masterGainNode = audioCtx.createGain();
+        masterGainNode.connect(comp);
+        comp.connect(audioCtx.destination);
+      }
     } catch {
       return null;
     }
   }
-  if (audioCtx && audioCtx.state === "suspended") {
+  if (!audioCtx || !masterGainNode) return null;
+  if (audioCtx.state === "suspended") {
     audioCtx.resume().catch(() => {});
   }
-  return audioCtx;
+  return { ctx: audioCtx, out: masterGainNode };
 }
 
 function playTone(
   ctx: AudioContext,
+  out: AudioNode,
   freqStart: number,
   freqEnd: number,
   durationSec: number,
@@ -104,17 +182,24 @@ function playTone(
   osc.frequency.setValueAtTime(freqStart, start);
   osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), start + durationSec);
 
+  const peak = Math.max(0.001, Math.min(0.95, gainPeak));
   gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.linearRampToValueAtTime(gainPeak, start + Math.min(0.008, durationSec * 0.25));
+  gain.gain.linearRampToValueAtTime(peak, start + Math.min(0.006, durationSec * 0.2));
   gain.gain.exponentialRampToValueAtTime(0.0001, start + durationSec);
 
   osc.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(out);
   osc.start(start);
-  osc.stop(start + durationSec + 0.02);
+  osc.stop(start + durationSec + 0.025);
 }
 
-function playNoiseBurst(ctx: AudioContext, durationSec: number, gainPeak: number, delaySec = 0): void {
+function playNoiseBurst(
+  ctx: AudioContext,
+  out: AudioNode,
+  durationSec: number,
+  gainPeak: number,
+  delaySec = 0
+): void {
   const sampleRate = ctx.sampleRate || 44100;
   const frameCount = Math.max(1, Math.floor(sampleRate * durationSec));
   const buffer = ctx.createBuffer(1, frameCount, sampleRate);
@@ -127,61 +212,72 @@ function playNoiseBurst(ctx: AudioContext, durationSec: number, gainPeak: number
 
   const filter = ctx.createBiquadFilter();
   filter.type = "bandpass";
-  filter.frequency.value = 1400;
-  filter.Q.value = 1.4;
+  filter.frequency.value = 1550;
+  filter.Q.value = 1.1;
 
   const gain = ctx.createGain();
   const start = ctx.currentTime + delaySec;
-  gain.gain.setValueAtTime(gainPeak, start);
+  gain.gain.setValueAtTime(Math.max(0.001, Math.min(0.95, gainPeak)), start);
   gain.gain.exponentialRampToValueAtTime(0.0001, start + durationSec);
 
   source.connect(filter);
   filter.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(out);
   source.start(start);
-  source.stop(start + durationSec + 0.02);
+  source.stop(start + durationSec + 0.025);
 }
 
-export function playChessSound(kind: ChessSoundKind): void {
-  if (!isSoundEnabled()) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
+export function playChessSound(kind: ChessSoundKind, forceVolume?: number): void {
+  // Subtle mobile haptics on notable events
+  if (kind === "capture" || kind === "check") triggerHaptic(12);
+  else if (kind === "puzzle_correct") triggerHaptic([14, 40, 18]);
+  else if (kind === "puzzle_wrong") triggerHaptic([28, 35, 28]);
+  else if (kind === "game_over") triggerHaptic([18, 45, 28]);
+
+  const vol = forceVolume !== undefined ? forceVolume : getSoundVolume();
+  if (!isSoundEnabled() && forceVolume === undefined) return;
+  if (vol <= 0.001) return;
+
+  const chain = getAudioChain();
+  if (!chain) return;
+  const { ctx, out } = chain;
+  if (masterGainNode) {
+    masterGainNode.gain.setValueAtTime(Math.max(0, Math.min(1, vol)), ctx.currentTime);
+  }
 
   try {
     switch (kind) {
       case "move":
-        // Crisp wooden click
-        playTone(ctx, 290, 115, 0.055, 0.16, "triangle");
-        playNoiseBurst(ctx, 0.03, 0.06);
+        // Loud, crisp wooden click clearly audible on phone speakers
+        playTone(ctx, out, 340, 130, 0.07, 0.58, "triangle");
+        playNoiseBurst(ctx, out, 0.038, 0.34);
         break;
       case "capture":
-        // Sharper double-thud capture
-        playTone(ctx, 420, 140, 0.075, 0.22, "triangle");
-        playNoiseBurst(ctx, 0.05, 0.16);
+        // Punchy double-thud capture
+        playTone(ctx, out, 460, 145, 0.09, 0.72, "triangle");
+        playNoiseBurst(ctx, out, 0.06, 0.52);
         break;
       case "castle":
-        // Two quick wood clicks
-        playTone(ctx, 280, 115, 0.05, 0.15, "triangle", 0);
-        playTone(ctx, 320, 130, 0.055, 0.17, "triangle", 0.085);
+        playTone(ctx, out, 320, 125, 0.065, 0.55, "triangle", 0);
+        playTone(ctx, out, 370, 140, 0.07, 0.62, "triangle", 0.09);
         break;
       case "check":
-        // Crisp alert ping + thud
-        playTone(ctx, 300, 130, 0.05, 0.14, "triangle", 0);
-        playTone(ctx, 740, 620, 0.14, 0.14, "sine", 0.02);
+        playTone(ctx, out, 330, 135, 0.06, 0.52, "triangle", 0);
+        playTone(ctx, out, 780, 640, 0.17, 0.55, "sine", 0.02);
         break;
       case "game_over":
-        playTone(ctx, 523.25, 523.25, 0.13, 0.14, "sine", 0);
-        playTone(ctx, 659.25, 659.25, 0.13, 0.14, "sine", 0.12);
-        playTone(ctx, 783.99, 783.99, 0.24, 0.16, "sine", 0.24);
+        playTone(ctx, out, 523.25, 523.25, 0.15, 0.48, "sine", 0);
+        playTone(ctx, out, 659.25, 659.25, 0.15, 0.5, "sine", 0.13);
+        playTone(ctx, out, 783.99, 783.99, 0.28, 0.55, "sine", 0.26);
         break;
       case "puzzle_correct":
-        playTone(ctx, 523.25, 523.25, 0.1, 0.14, "sine", 0);
-        playTone(ctx, 659.25, 659.25, 0.12, 0.15, "sine", 0.09);
-        playTone(ctx, 1046.5, 1046.5, 0.2, 0.14, "sine", 0.18);
+        playTone(ctx, out, 523.25, 523.25, 0.12, 0.5, "sine", 0);
+        playTone(ctx, out, 659.25, 659.25, 0.14, 0.54, "sine", 0.1);
+        playTone(ctx, out, 1046.5, 1046.5, 0.24, 0.55, "sine", 0.2);
         break;
       case "puzzle_wrong":
-        playTone(ctx, 220, 155, 0.18, 0.16, "sawtooth", 0);
-        playTone(ctx, 175, 125, 0.16, 0.12, "triangle", 0.08);
+        playTone(ctx, out, 230, 160, 0.2, 0.52, "sawtooth", 0);
+        playTone(ctx, out, 180, 125, 0.18, 0.42, "triangle", 0.09);
         break;
     }
   } catch {
@@ -224,15 +320,21 @@ let lastSpokenKey = "";
 export function speakText(
   text: string,
   channel: "coach" | "opening",
-  dedupKey?: string
+  dedupKey?: string,
+  options?: { force?: boolean; volumeOverride?: number }
 ): void {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-  const enabled = channel === "coach" ? isCoachVoiceEnabled() : isOpeningVoiceEnabled();
-  if (!enabled) return;
+  if (!options?.force) {
+    const enabled = channel === "coach" ? isCoachVoiceEnabled() : isOpeningVoiceEnabled();
+    if (!enabled) return;
+  }
+
+  const vol = options?.volumeOverride !== undefined ? options.volumeOverride : getVoiceVolume();
+  if (vol <= 0.001) return;
 
   const clean = text.replace(/\s+/g, " ").trim();
   if (!clean) return;
-  if (dedupKey && dedupKey === lastSpokenKey) return;
+  if (!options?.force && dedupKey && dedupKey === lastSpokenKey) return;
   lastSpokenKey = dedupKey || clean;
 
   try {
@@ -240,6 +342,7 @@ export function speakText(
     const utter = new SpeechSynthesisUtterance(clean);
     utter.rate = 1.02;
     utter.pitch = 1.0;
+    utter.volume = Math.max(0, Math.min(1, vol));
     utter.lang = "en-US";
     window.speechSynthesis.speak(utter);
   } catch {

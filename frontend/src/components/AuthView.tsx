@@ -649,6 +649,20 @@ export const AuthView: React.FC = () => {
                 ? "Send Reset Code"
                 : "Reset Password"}
             </button>
+            {mode === "local" && (
+              <button
+                type="button"
+                onClick={() =>
+                  enterOfflineMode({
+                    username: localUsername.trim() || "Guest",
+                    skipPinUpdate: true,
+                  })
+                }
+                className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer"
+              >
+                Skip / Continue as Guest
+              </button>
+            )}
           </form>
 
           <div className="mt-4 pt-4 border-t border-slate-800 space-y-2.5">

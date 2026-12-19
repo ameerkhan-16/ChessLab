@@ -14,6 +14,14 @@ import {
   verifyLocalPin,
 } from "../lib/offlineStorage";
 import { formatEtaLabel, getLocalDateString, normalizeSearchText } from "../lib/textUtils";
+import {
+  getSoundVolume,
+  getVoiceVolume,
+  isHapticsEnabled,
+  setHapticsEnabled,
+  setSoundVolume,
+  setVoiceVolume,
+} from "../lib/soundAndVoice";
 
 describe("v4 features & fixes", () => {
   beforeEach(() => {
@@ -135,5 +143,22 @@ describe("v4 features & fixes", () => {
     expect(res.historical_comparison?.recent?.games).toBeTypeOf("number");
     expect(res.blunder_stats?.reviewed_games).toBeTypeOf("number");
     expect(Array.isArray(res.available_players)).toBe(true);
+  });
+
+  it("persists boosted sound/voice volumes and haptics preference", () => {
+    expect(getSoundVolume()).toBeCloseTo(0.9, 2);
+    expect(getVoiceVolume()).toBeCloseTo(1.0, 2);
+    setSoundVolume(0.65);
+    setVoiceVolume(0.8);
+    expect(getSoundVolume()).toBeCloseTo(0.65, 2);
+    expect(getVoiceVolume()).toBeCloseTo(0.8, 2);
+    setSoundVolume(2);
+    expect(getSoundVolume()).toBe(1);
+    setSoundVolume(-1);
+    expect(getSoundVolume()).toBe(0);
+
+    expect(isHapticsEnabled()).toBe(true);
+    setHapticsEnabled(false);
+    expect(isHapticsEnabled()).toBe(false);
   });
 });

@@ -201,12 +201,11 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
   }, [arrows]);
 
   return (
-    <div className="flex flex-col items-center gap-2 w-full">
+    <div className="flex flex-col items-center gap-2 w-full max-w-full min-w-0">
       <div
-        className="relative rounded-md overflow-hidden border border-white/10 touch-none select-none"
+        className="relative rounded-md overflow-hidden border border-white/10 touch-none select-none w-full max-w-full aspect-square"
         style={{
-          width: boardWidth,
-          maxWidth: "100%",
+          maxWidth: boardWidth,
           touchAction: "none",
           filter: pieceTheme.filter !== "none" ? pieceTheme.filter : undefined,
         }}
@@ -303,7 +302,7 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
 
       {showPlayback && (
         <div
-          className="flex items-center justify-between gap-1.5 w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800"
+          className="flex flex-wrap items-center justify-between gap-1.5 w-full max-w-full min-w-0 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800"
           style={{ maxWidth: boardWidth }}
         >
           <div className="flex items-center gap-0.5">

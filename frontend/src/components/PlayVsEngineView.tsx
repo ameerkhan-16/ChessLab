@@ -552,19 +552,20 @@ export const PlayVsEngineView: React.FC = () => {
   const boardSize = useResponsiveBoardSize(500, 290);
 
   return (
-    <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
-      <div ref={boardContainerRef} className="flex flex-col gap-2 items-center w-full scroll-mt-14">
-        <div className="w-full" style={{ maxWidth: boardSize + 34 }}>
+    <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
+      <div ref={boardContainerRef} className="flex flex-col gap-2 items-center w-full max-w-full min-w-0 scroll-mt-14">
+        <div className="w-full max-w-full min-w-0" style={{ maxWidth: boardSize + 28 }}>
           <OfflineCoachBubble
             fenBefore={prevFen}
             moveUci={lastMoveUci}
             moveSan={movesSan.length ? movesSan[movesSan.length - 1] : null}
             ply={movesSan.length}
+            voiceChannel="coach"
           />
         </div>
-        <div className="flex items-start gap-2 justify-center w-full">
+        <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
           <EvalBar evalCp={evalCp} mate={mate} orientation={humanColor} heightPx={boardSize} />
-          <div style={{ width: boardSize }} className="max-w-full min-w-0">
+          <div style={{ maxWidth: boardSize }} className="flex-1 max-w-full min-w-0">
             <AnalysisBoard
               fen={fen}
               orientation={humanColor}
