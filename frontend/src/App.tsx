@@ -758,6 +758,7 @@ export function App() {
               onJumpToPly={(ply) => {
                 const target = findMainlineNodeAtPly(variationTree, ply);
                 setActiveNodeId(target.id);
+                setAnalysisSubTab("moves");
                 setReviewStep("board");
               }}
               onExportReport={(fmt) => {
@@ -774,6 +775,7 @@ export function App() {
                 onClick={() => {
                   const first = findMainlineNodeAtPly(variationTree, 1);
                   setActiveNodeId(first.id);
+                  setAnalysisSubTab("moves");
                   setReviewStep("board");
                 }}
                 className="w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm cursor-pointer"
@@ -839,7 +841,13 @@ export function App() {
                 </div>
               </div>
             )}
-          <div className="grid xl:grid-cols-[auto_370px_340px] md:grid-cols-[auto_minmax(280px,1fr)] gap-3 items-stretch w-full max-w-full min-w-0">
+          <div
+            className={`grid gap-3 items-stretch w-full max-w-full min-w-0 ${
+              reviewStep === "board"
+                ? "md:grid-cols-[auto_1fr]"
+                : "xl:grid-cols-[auto_370px_340px] md:grid-cols-[auto_minmax(280px,1fr)]"
+            }`}
+          >
             {/* Board Column */}
             <div className="flex flex-col gap-2 w-full max-w-full min-w-0">
               {/* Compact Game Header + Direct Search & Filter (hidden in Analysis/Review Focus Mode) */}
@@ -1031,34 +1039,36 @@ export function App() {
               )}
             </div>
 
-            {/* Middle Column: Moves / Variations / Game Review */}
+            {/* Middle Column: Moves / Variations (Review Summary strictly on first Summary step, never on Review Board) */}
             <div className="flex flex-col gap-2.5 w-full max-w-full min-w-0 min-h-0 xl:max-h-[calc(100dvh-76px)] overflow-y-auto overflow-x-hidden pr-0.5">
-              <div className="cl-tab-group flex-wrap min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setAnalysisSubTab("moves")}
-                  className={`flex-1 h-7 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                    analysisSubTab === "moves"
-                      ? "bg-emerald-600 text-white"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  Moves &amp; Engine
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAnalysisSubTab("review")}
-                  className={`flex-1 h-7 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                    analysisSubTab === "review"
-                      ? "bg-emerald-600 text-white"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  Game Review {activeReview ? "• Ready" : ""}
-                </button>
-              </div>
+              {reviewStep !== "board" && (
+                <div className="cl-tab-group flex-wrap min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setAnalysisSubTab("moves")}
+                    className={`flex-1 h-7 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      analysisSubTab === "moves"
+                        ? "bg-emerald-600 text-white"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    Moves &amp; Engine
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAnalysisSubTab("review")}
+                    className={`flex-1 h-7 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      analysisSubTab === "review"
+                        ? "bg-emerald-600 text-white"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    Game Review {activeReview ? "• Ready" : ""}
+                  </button>
+                </div>
+              )}
 
-              {analysisSubTab === "moves" ? (
+              {reviewStep === "board" || analysisSubTab === "moves" ? (
                 <MoveListAndVariations
                   tree={variationTree}
                   activeNodeId={activeNode.id}
@@ -1110,17 +1120,19 @@ export function App() {
               )}
             </div>
 
-            {/* Right Column: Personal AI Learner */}
-            <div className="xl:col-span-1 lg:col-span-2 w-full max-w-full min-w-0">
-              <CoachSidebar
-                fen={activeFen}
-                gameId={activeGame?.id}
-                activeNode={activeNode}
-                liveEval={liveEval}
-                moveAnalysis={activeMoveAnalysis}
-                moveHistorySan={activeMoveHistorySan}
-              />
-            </div>
+            {/* Right Column: Personal AI Learner (hidden inside isolated Review Board to keep focus on Move List & controls) */}
+            {reviewStep !== "board" && (
+              <div className="xl:col-span-1 lg:col-span-2 w-full max-w-full min-w-0">
+                <CoachSidebar
+                  fen={activeFen}
+                  gameId={activeGame?.id}
+                  activeNode={activeNode}
+                  liveEval={liveEval}
+                  moveAnalysis={activeMoveAnalysis}
+                  moveHistorySan={activeMoveHistorySan}
+                />
+              </div>
+            )}
           </div>
           </div>
         )}
