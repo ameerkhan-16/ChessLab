@@ -532,7 +532,8 @@ async function buildOfflineAnalytics(params: URLSearchParams) {
     if (!rv) continue;
     for (const m of rv.moves_analysis || []) {
       if (m.color !== r.myColor) continue;
-      classTally[m.classification] = (classTally[m.classification] || 0) + 1;
+      const clsKey = m.classification === "missed_opportunity" ? "missed_win" : m.classification;
+      classTally[clsKey] = (classTally[clsKey] || 0) + 1;
       if (phaseVals[m.phase]) phaseVals[m.phase].push(m.accuracy);
       if (m.classification === "blunder" && blundersByPhase[m.phase] !== undefined) {
         blundersByPhase[m.phase]++;

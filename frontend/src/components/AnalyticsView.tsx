@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -87,9 +87,32 @@ let sharedBatchIndex = 0;
 let sharedBatchDepth = 10;
 let sharedBatchLoopActive = false;
 
+function downsampleSeries<T>(items: T[], maxPoints = 220): T[] {
+  if (!Array.isArray(items) || items.length <= maxPoints) return items || [];
+  const step = (items.length - 1) / (maxPoints - 1);
+  const out: T[] = [];
+  for (let i = 0; i < maxPoints; i++) {
+    out.push(items[Math.round(i * step)]);
+  }
+  return out;
+}
+
 function updateSharedBatchState(patch: Partial<BatchStatusState> | ((s: BatchStatusState) => BatchStatusState)) {
-  sharedBatchState =
-    typeof patch === "function" ? patch(sharedBatchState) : { ...sharedBatchState, ...patch };
+  const prev = sharedBatchState;
+  const next = typeof patch === "function" ? patch(prev) : { ...prev, ...patch };
+  if (
+    prev.status === next.status &&
+    prev.doneGames === next.doneGames &&
+    prev.totalGames === next.totalGames &&
+    prev.currentLabel === next.currentLabel &&
+    prev.plyDone === next.plyDone &&
+    prev.plyTotal === next.plyTotal &&
+    prev.startedAtMs === next.startedAtMs &&
+    prev.etaMs === next.etaMs
+  ) {
+    return;
+  }
+  sharedBatchState = next;
   for (const fn of sharedBatchListeners) fn(sharedBatchState);
 }
 
@@ -110,9 +133,11 @@ export const AnalyticsView: React.FC = () => {
   const [batchState, setBatchState] = useState<BatchStatusState>(() => sharedBatchState);
 
   useEffect(() => {
-    const listener = (s: BatchStatusState) => setBatchState(s);
+    const listener = (s: BatchStatusState) => {
+      setBatchState((prev) => (prev === s ? prev : s));
+    };
     sharedBatchListeners.add(listener);
-    setBatchState(sharedBatchState);
+    setBatchState((prev) => (prev === sharedBatchState ? prev : sharedBatchState));
     return () => {
       sharedBatchListeners.delete(listener);
     };
@@ -214,6 +239,7 @@ export const AnalyticsView: React.FC = () => {
     try {
       await sharedBatchEngine.init(false, engineSettings.engineId, engineSettings.profile);
       for (let i = sharedBatchIndex; i < queue.length; i++) {
+        await new Promise((r) => setTimeout(r, 0));
         sharedBatchIndex = i;
         if (sharedCancelFlag) break;
         if (sharedPauseFlag) {
@@ -312,6 +338,42 @@ export const AnalyticsView: React.FC = () => {
 
   const runBatchAnalysis = () => runBatchLoop(false);
 
+  const palette = useMemo(() => getChartPalette(theme), [theme]);
+
+  // All derived chart arrays memoized & downsampled BEFORE any early return (stable hook order, <16ms clicks even at 10k games)
+  const rawRatingHistory: any[] = data?.rating_history || [];
+  const rawRatingByTc: Record<string, any[]> = data?.rating_history_by_time_class || {};
+  const rawAccuracyTrend: any[] = data?.accuracy_trend || [];
+  const rawClassificationTally: Record<string, number> = data?.classification_tally || {};
+
+  const activeTcKeys = useMemo(
+    () => Object.keys(rawRatingByTc).filter((k) => (rawRatingByTc[k] || []).length > 0),
+    [rawRatingByTc]
+  );
+
+  const splitRatingData = useMemo(() => {
+    const sampled = downsampleSeries(rawRatingHistory, 220);
+    if (ratingMode === "combined" || activeTcKeys.length <= 1) return sampled;
+    return sampled.map((pt: any) => ({
+      ...pt,
+      [pt.time_class]: pt.elo,
+    }));
+  }, [rawRatingHistory, ratingMode, activeTcKeys]);
+
+  const sampledAccuracyTrend = useMemo(
+    () => downsampleSeries(rawAccuracyTrend, 220),
+    [rawAccuracyTrend]
+  );
+
+  const totalClassifiedMoves = useMemo(
+    () =>
+      Object.values(rawClassificationTally).reduce(
+        (acc: number, v: any) => acc + Number(v || 0),
+        0
+      ),
+    [rawClassificationTally]
+  );
+
   if (!data) {
     return (
       <div className="p-8 text-center text-sm text-slate-400">
@@ -326,7 +388,6 @@ export const AnalyticsView: React.FC = () => {
     by_time_class = [],
     opening_performance = [],
     rating_history = [],
-    rating_history_by_time_class = {},
     rating_summary = {},
     accuracy_trend = [],
     classification_tally = {},
@@ -339,30 +400,6 @@ export const AnalyticsView: React.FC = () => {
     analytics_games = [],
     bot_analytics,
   } = data;
-
-  const palette = getChartPalette(theme);
-
-  // Build split-series dataset aligned by chronological index
-  const splitRatingData = (() => {
-    if (ratingMode === "combined") return rating_history;
-    const keys = Object.keys(rating_history_by_time_class || {}).filter(
-      (k) => (rating_history_by_time_class[k] || []).length > 0
-    );
-    if (keys.length <= 1) return rating_history;
-    return (rating_history || []).map((pt: any) => ({
-      ...pt,
-      [pt.time_class]: pt.elo,
-    }));
-  })();
-
-  const activeTcKeys = Object.keys(rating_history_by_time_class || {}).filter(
-    (k) => (rating_history_by_time_class[k] || []).length > 0
-  );
-
-  const totalClassifiedMoves = Object.values(classification_tally || {}).reduce(
-    (acc: number, v: any) => acc + Number(v || 0),
-    0
-  );
 
   return (
     <div className="space-y-4">
@@ -995,9 +1032,10 @@ export const AnalyticsView: React.FC = () => {
                           dataKey={tc}
                           name={tc}
                           connectNulls
+                          isAnimationActive={false}
                           stroke={TC_COLORS[tc] || "#38bdf8"}
                           strokeWidth={1.75}
-                          dot={{ r: 2 }}
+                          dot={false}
                         />
                       ))}
                     </>
@@ -1006,9 +1044,10 @@ export const AnalyticsView: React.FC = () => {
                       type="monotone"
                       dataKey="elo"
                       name="Elo"
+                      isAnimationActive={false}
                       stroke="#38bdf8"
                       strokeWidth={1.75}
-                      dot={{ r: 2 }}
+                      dot={false}
                     />
                   )}
                 </LineChart>
@@ -1029,7 +1068,7 @@ export const AnalyticsView: React.FC = () => {
           <div className="h-56">
             {accuracy_trend.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={accuracy_trend}>
+                <LineChart data={sampledAccuracyTrend}>
                   <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} />
                   <XAxis dataKey="date" tick={{ fontSize: 10, fill: palette.tick }} />
                   <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: palette.tick }} />
@@ -1045,6 +1084,8 @@ export const AnalyticsView: React.FC = () => {
                   <Line
                     type="monotone"
                     dataKey="accuracy"
+                    isAnimationActive={false}
+                    dot={false}
                     stroke={theme === "light" ? "#2B5B84" : "#5B9BD5"}
                     strokeWidth={1.75}
                   />
