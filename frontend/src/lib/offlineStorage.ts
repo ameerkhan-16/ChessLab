@@ -334,6 +334,28 @@ async function idbPut<T>(store: StoreName, item: T, keyHint?: string): Promise<v
   }
 }
 
+async function idbPutBatch<T>(store: StoreName, items: T[], keyHint?: (item: T) => string): Promise<void> {
+  if (!items.length) return;
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(store, "readwrite");
+      const os = tx.objectStore(store);
+      for (const item of items) {
+        os.put(item);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    for (const item of items) {
+      const rec = item as any;
+      const k = keyHint ? keyHint(item) : rec.id || rec.game_id || rec.puzzle_key;
+      if (k) memFallback[store].set(k, item);
+    }
+  }
+}
+
 async function idbDelete(store: StoreName, key: string): Promise<void> {
   try {
     const db = await openDb();
@@ -367,6 +389,7 @@ export const offlineStore = {
   getAllGames: () => idbGetAll<StoredOfflineGame>("games"),
   getGame: (id: string) => idbGet<StoredOfflineGame>("games", id),
   putGame: (g: StoredOfflineGame) => idbPut("games", g, g.id),
+  putGamesBatch: (games: StoredOfflineGame[]) => idbPutBatch("games", games, (g) => g.id),
   deleteGame: (id: string) => idbDelete("games", id),
 
   getAllCollections: () => idbGetAll<Collection>("collections"),

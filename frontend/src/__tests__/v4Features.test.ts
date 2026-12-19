@@ -161,4 +161,24 @@ describe("v4 features & fixes", () => {
     setHapticsEnabled(false);
     expect(isHapticsEnabled()).toBe(false);
   });
+
+  it("imports continuous back-to-back games vs same opponent when unique URLs differ", async () => {
+    const pgnA = `[Event "Live Chess"]\n[White "Ameerkhan16"]\n[Black "RematchBot"]\n[Result "1-0"]\n[Date "2026.12.19"]\n[StartTime "10:00:00"]\n[Link "https://www.chess.com/game/live/100001"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0`;
+    const pgnB = `[Event "Live Chess"]\n[White "Ameerkhan16"]\n[Black "RematchBot"]\n[Result "1-0"]\n[Date "2026.12.19"]\n[StartTime "10:02:00"]\n[Link "https://www.chess.com/game/live/100002"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0`;
+
+    const res1 = await handleOfflineApiRequest<any>("/api/games/import/pgn-paste", {
+      method: "POST",
+      body: JSON.stringify({ pgn: `${pgnA}\n\n${pgnB}`, skip_duplicates: true }),
+    });
+    expect(res1.imported_count).toBe(2);
+    expect(res1.duplicates_skipped).toBe(0);
+
+    // Re-importing game A should now be skipped cleanly
+    const res2 = await handleOfflineApiRequest<any>("/api/games/import/pgn-paste", {
+      method: "POST",
+      body: JSON.stringify({ pgn: pgnA, skip_duplicates: true }),
+    });
+    expect(res2.imported_count).toBe(0);
+    expect(res2.duplicates_skipped).toBe(1);
+  });
 });

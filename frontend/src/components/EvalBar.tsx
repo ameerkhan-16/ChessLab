@@ -22,7 +22,15 @@ export const EvalBar: React.FC<EvalBarProps> = ({
     whitePct = 50 + (50 * (2 / (1 + Math.exp(-0.004 * clamped)) - 1));
   }
 
-  const label = formatEvalScore(evalCp, mate);
+  const rawLabel = formatEvalScore(evalCp, mate, 1);
+  const label =
+    rawLabel === "-0.0"
+      ? "0.0"
+      : mate !== null && mate !== undefined
+      ? rawLabel
+      : Math.abs(evalCp ?? 0) >= 1000
+      ? `${(evalCp ?? 0) >= 0 ? "+" : "-"}${Math.round(Math.abs(evalCp ?? 0) / 100)}`
+      : rawLabel;
   const whiteWinning =
     (mate !== null && mate !== undefined && mate > 0) ||
     ((mate === null || mate === undefined) && (evalCp ?? 0) >= 0);
@@ -31,7 +39,7 @@ export const EvalBar: React.FC<EvalBarProps> = ({
 
   return (
     <div
-      className="w-5 rounded-sm overflow-hidden border border-[var(--cl-border)] bg-slate-900 relative flex flex-col justify-between select-none shrink-0 self-stretch"
+      className="w-7 rounded-sm overflow-hidden border border-[var(--cl-border)] bg-slate-900 relative flex flex-col justify-between select-none shrink-0 self-stretch"
       style={heightPx ? { height: heightPx, maxHeight: "100%" } : undefined}
       title={`Evaluation: ${formatEvalScore(evalCp, mate, 2)}`}
     >
@@ -54,7 +62,7 @@ export const EvalBar: React.FC<EvalBarProps> = ({
       )}
 
       <span
-        className={`absolute left-0 right-0 text-center text-[9.5px] font-mono font-semibold px-0.5 pointer-events-none ${
+        className={`absolute left-0 right-0 text-center text-[9.5px] font-mono font-bold tracking-tight tabular-nums whitespace-nowrap px-0.5 pointer-events-none ${
           whiteWinning
             ? orientation === "white"
               ? "bottom-1.5 text-slate-900"

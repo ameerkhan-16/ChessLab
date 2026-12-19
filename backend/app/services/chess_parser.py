@@ -40,14 +40,25 @@ def compute_dedup_hash(
     white_player: str = "",
     black_player: str = "",
     date_played: str = "",
+    unique_ref: str = "",
 ) -> str:
-    payload = "|".join([
-        initial_fen.strip(),
-        " ".join(uci_moves),
-        white_player.strip().lower(),
-        black_player.strip().lower(),
-        date_played.strip(),
-    ])
+    """Compute a deterministic dedup hash.
+
+    When a unique game URL / ID / exact timestamp is available (Chess.com Link/StartTime,
+    Lichess Site URL/UTCTime), we hash that strictly so multiple back-to-back rematches
+    against the exact same opponent are never dropped as duplicates.
+    """
+    ref = unique_ref.strip().lower()
+    if ref:
+        payload = f"ref|{ref}"
+    else:
+        payload = "|".join([
+            initial_fen.strip(),
+            " ".join(uci_moves),
+            white_player.strip().lower(),
+            black_player.strip().lower(),
+            date_played.strip(),
+        ])
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -135,6 +146,25 @@ def iter_parse_pgn_games(pgn_text: str, max_games: int = 5000):
         exporter = chess.pgn.StringExporter(headers=True, variations=True, comments=True)
         canonical_pgn = game.accept(exporter)
 
+        unique_ref = (
+            headers.get("Link")
+            or (headers.get("Site") if str(headers.get("Site", "")).startswith("https://lichess.org/") else "")
+            or (
+                f"{date_played}|{headers.get('StartTime') or headers.get('UTCTime')}"
+                if (headers.get("StartTime") or headers.get("UTCTime"))
+                else ""
+            )
+            or ""
+        )
+        dedup_hash = compute_dedup_hash(
+            initial_fen,
+            uci_list,
+            white,
+            black,
+            date_played,
+            unique_ref=unique_ref,
+        )
+
         count += 1
         yield {
             "white_player": white,
@@ -155,7 +185,7 @@ def iter_parse_pgn_games(pgn_text: str, max_games: int = 5000):
             "epds": epd_list,
             "headers": headers,
             "ply_count": len(moves_list),
-            "dedup_hash": compute_dedup_hash(initial_fen, uci_list, white, black, date_played),
+            "dedup_hash": dedup_hash,
         }
 
 

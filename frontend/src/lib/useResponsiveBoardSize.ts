@@ -11,8 +11,8 @@ export function useResponsiveBoardSize(maxWidth = 480, reservedHeight = 250): nu
     const vhCap = window.innerHeight - reservedHeight;
     const isSplitLayout = window.innerWidth >= 768;
     const vwCap = isSplitLayout
-      ? Math.floor(window.innerWidth * 0.45) - 44
-      : window.innerWidth - 52;
+      ? Math.floor(window.innerWidth * 0.45) - 48
+      : window.innerWidth - 60;
     return Math.max(220, Math.min(maxWidth, vhCap, vwCap));
   };
 

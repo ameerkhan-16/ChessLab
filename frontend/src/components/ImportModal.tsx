@@ -86,6 +86,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
     processed: number;
     imported: number;
     skipped: number;
+    target: number;
+    startedAtMs: number;
   } | null>(null);
 
   // PGN paste / upload
@@ -143,8 +145,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
     onClose();
   };
 
-  const runNdjsonStream = async (url: string, fetchInit: RequestInit) => {
+  const runNdjsonStream = async (url: string, fetchInit: RequestInit, targetFallback = 0) => {
     let finalRes: any = null;
+    const startedAtMs = Date.now();
     await runNdjsonStreamRequest(url, fetchInit, (ev) => {
       if (ev.type === "error") {
         throw new Error(ev.detail || "Import failed");
@@ -154,13 +157,21 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
           processed: prev?.processed || 0,
           imported: prev?.imported || 0,
           skipped: prev?.skipped || 0,
+          target: ev.target || prev?.target || targetFallback,
+          startedAtMs: prev?.startedAtMs || startedAtMs,
         }));
       } else if (ev.type === "progress") {
+        const tgt = ev.target || targetFallback || 0;
+        const scanningOlder = tgt > 0 && ev.imported < tgt && ev.skipped > 0;
         setStreamStatus({
-          message: `Importing... ${ev.processed} processed`,
+          message: scanningOlder
+            ? "Scanning older games to backfill skipped…"
+            : "Importing games…",
           processed: ev.processed,
           imported: ev.imported,
           skipped: ev.skipped,
+          target: tgt,
+          startedAtMs,
         });
       } else if (ev.type === "done") {
         finalRes = ev;
@@ -223,36 +234,46 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
         await handleSuccess(res);
       } else if (mode === "chesscom") {
         const cleanCc = ccUsername.trim();
+        const ccTarget = Math.max(1, Math.min(5000, ccMax));
         if (cleanCc) setSavedChesscomUsername(cleanCc);
-        await runNdjsonStream("/api/games/import/chesscom-stream", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            username: cleanCc,
-            max_games: Math.max(1, Math.min(5000, ccMax)),
-            year: ccYear ? Number(ccYear) : null,
-            month: ccMonth ? Number(ccMonth) : null,
-            months_back: ccMonthsBack ? Number(ccMonthsBack) : null,
-            collection_id: collectionId || null,
-            skip_duplicates: skipDuplicates,
-          }),
-        });
+        await runNdjsonStream(
+          "/api/games/import/chesscom-stream",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              username: cleanCc,
+              max_games: ccTarget,
+              year: ccYear ? Number(ccYear) : null,
+              month: ccMonth ? Number(ccMonth) : null,
+              months_back: ccMonthsBack ? Number(ccMonthsBack) : null,
+              collection_id: collectionId || null,
+              skip_duplicates: skipDuplicates,
+            }),
+          },
+          ccTarget
+        );
       } else if (mode === "lichess") {
         const cleanLc = lcUsername.trim();
+        const lcTarget = Math.max(1, Math.min(5000, lcMax));
         if (cleanLc) setSavedLichessUsername(cleanLc);
-        await runNdjsonStream("/api/games/import/lichess-stream", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            username: cleanLc,
-            max_games: Math.max(1, Math.min(5000, lcMax)),
-            perf_type: lcPerf || null,
-            rated: lcRated === "" ? null : lcRated === "true",
-            color: lcColor || null,
-            collection_id: collectionId || null,
-            skip_duplicates: skipDuplicates,
-          }),
-        });
+        await runNdjsonStream(
+          "/api/games/import/lichess-stream",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              username: cleanLc,
+              max_games: lcTarget,
+              perf_type: lcPerf || null,
+              rated: lcRated === "" ? null : lcRated === "true",
+              color: lcColor || null,
+              collection_id: collectionId || null,
+              skip_duplicates: skipDuplicates,
+            }),
+          },
+          lcTarget
+        );
       }
     } catch (err: any) {
       pushToast(err?.message || "Import failed", "error");
@@ -332,19 +353,37 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
             )}
           </div>
 
-          {streamStatus && (
-            <div className="p-3 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-xs space-y-1.5">
-              <div className="flex justify-between font-medium text-emerald-300">
-                <span>{streamStatus.message}</span>
-                <span className="font-mono">
-                  +{streamStatus.imported} imported • {streamStatus.skipped} skipped
-                </span>
+          {streamStatus && (() => {
+            const pct =
+              streamStatus.target > 0
+                ? Math.min(100, Math.round((streamStatus.imported / streamStatus.target) * 100))
+                : 35;
+            const elapsedMs = Date.now() - streamStatus.startedAtMs;
+            const rem = Math.max(0, streamStatus.target - streamStatus.imported);
+            const etaSec =
+              streamStatus.imported >= 5 && rem > 0
+                ? Math.max(1, Math.round(((elapsedMs / streamStatus.imported) * rem) / 1000))
+                : 0;
+            return (
+              <div className="p-3 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-xs space-y-1.5">
+                <div className="flex flex-wrap justify-between gap-1 font-medium text-emerald-300">
+                  <span>{streamStatus.message}</span>
+                  <span className="font-mono">
+                    Imported: {streamStatus.imported}
+                    {streamStatus.target > 0 ? ` / ${streamStatus.target}` : ""} | Skipped:{" "}
+                    {streamStatus.skipped}
+                    {etaSec > 0 ? ` | ~${etaSec}s left` : ""}
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded bg-slate-950 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 transition-all duration-200"
+                    style={{ width: `${Math.max(4, pct)}%` }}
+                  />
+                </div>
               </div>
-              <div className="w-full h-1.5 rounded bg-slate-950 overflow-hidden">
-                <div className="h-full bg-emerald-500 w-2/3 transition-all" />
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {mode === "pgn_paste" && (
             <div className="space-y-2">

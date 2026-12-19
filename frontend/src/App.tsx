@@ -580,8 +580,9 @@ export function App() {
 
   return (
     <div className="min-h-screen w-full max-w-[100vw] overflow-x-hidden cl-app-shell flex flex-col">
-      {/* Minimal Precision Top Bar */}
+      {/* Minimal Precision Top Bar — safe-area inset keeps header below Android status bar/notch */}
       <header
+        style={{ paddingTop: "max(env(safe-area-inset-top, 0px), 0px)" }}
         className={`sticky top-0 z-30 border-b ${
           isLight
             ? "bg-white border-zinc-200/80"

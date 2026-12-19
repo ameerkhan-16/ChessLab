@@ -549,6 +549,16 @@ async def import_chesscom_stream(
 ):
     async def gen():
         yield json.dumps({"type": "status", "message": f"Fetching Chess.com games for {payload.username}..."}) + "\n"
+        existing_ext_ids: set[str] = set()
+        if payload.skip_duplicates:
+            rows = (
+                await db.execute(
+                    select(Game.external_id).where(
+                        Game.user_id == current_user.id, Game.external_id.is_not(None)
+                    )
+                )
+            ).scalars().all()
+            existing_ext_ids = {r for r in rows if r}
         try:
             raw_games = await fetch_chesscom_games(
                 username=payload.username,
@@ -556,6 +566,7 @@ async def import_chesscom_stream(
                 year=payload.year,
                 month=payload.month,
                 months_back=payload.months_back,
+                skip_external_ids=existing_ext_ids,
             )
         except ImporterError as exc:
             yield json.dumps({"type": "error", "detail": str(exc)}) + "\n"
@@ -636,6 +647,16 @@ async def import_lichess_stream(
 ):
     async def gen():
         yield json.dumps({"type": "status", "message": f"Streaming Lichess games for {payload.username}..."}) + "\n"
+        existing_ext_ids: set[str] = set()
+        if payload.skip_duplicates:
+            rows = (
+                await db.execute(
+                    select(Game.external_id).where(
+                        Game.user_id == current_user.id, Game.external_id.is_not(None)
+                    )
+                )
+            ).scalars().all()
+            existing_ext_ids = {r for r in rows if r}
         try:
             raw_games = await fetch_lichess_games(
                 username=payload.username,
@@ -643,6 +664,7 @@ async def import_lichess_stream(
                 perf_type=payload.perf_type,
                 rated=payload.rated,
                 color=payload.color,
+                skip_external_ids=existing_ext_ids,
             )
         except ImporterError as exc:
             yield json.dumps({"type": "error", "detail": str(exc)}) + "\n"

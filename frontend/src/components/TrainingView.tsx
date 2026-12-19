@@ -142,6 +142,24 @@ export const TrainingView: React.FC = () => {
   // Simplified Tactical Puzzles (2 clean controls: Difficulty + Mode/Theme) — resumed locally
   const initialResume = useMemo(() => getPuzzleResumeState(), []);
   const [solvedIds, setSolvedIds] = useState<Set<string>>(() => getSolvedPuzzleIds());
+  const [puzzleStreak, setPuzzleStreak] = useState<number>(() => {
+    try {
+      return Math.max(0, Number(localStorage.getItem("chesslab_puzzle_streak") || 0));
+    } catch {
+      return 0;
+    }
+  });
+  const bumpStreak = (won: boolean) => {
+    setPuzzleStreak((prev) => {
+      const next = won ? prev + 1 : 0;
+      try {
+        localStorage.setItem("chesslab_puzzle_streak", String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
   const [generalPuzzles, setGeneralPuzzles] = useState<any[]>([]);
   const [genIdx, setGenIdx] = useState(initialResume?.genIdx ?? 0);
   const [genTier, setGenTier] = useState<string>(initialResume?.tier ?? "all");
@@ -502,10 +520,15 @@ export const TrainingView: React.FC = () => {
 
       if (!isCorrectMove) {
         playChessSound("puzzle_wrong");
+        bumpStreak(false);
+        const oppLabel = m.color === "w" ? "Black" : "White";
+        const nonSpoilerReason = chess.inCheck()
+          ? `That gives check, but ${oppLabel} has a safe escape or capture.`
+          : `That leaves ${oppLabel} a defense.`;
         setFb({
           solved: false,
-          headline: `Not ${m.san} — Try Again`,
-          text: formatWrongMoveCoachNote(activeBoardFen, uci, m.san, puzzle.theme),
+          headline: `Not quite — ${m.san}`,
+          text: `${nonSpoilerReason} Try checking forcing moves, captures, or mating threats first!`,
         });
         apiRequest<any>(`/api/training/general-puzzles/${puzzle.puzzle_key}/attempt`, {
           method: "POST",
@@ -534,8 +557,8 @@ export const TrainingView: React.FC = () => {
         setBusyFn(true);
         setFb({
           solved: false,
-          headline: `Good Move! ${m.san} (${currentMoveNum}/${totalMoves})`,
-          text: `${m.san} keeps the forcing sequence alive. Opponent is replying…`,
+          headline: `Nice! Move ${currentMoveNum}/${totalMoves} found (${m.san})`,
+          text: `Keep the pressure on — opponent is replying…`,
         });
         window.setTimeout(() => {
           try {
@@ -552,7 +575,7 @@ export const TrainingView: React.FC = () => {
               setFb({
                 solved: false,
                 headline: `Opponent played ${oppMove.san} — Move ${currentMoveNum + 1}/${totalMoves}`,
-                text: `Continue the ${puzzle.theme.replace(/_/g, " ")} sequence!`,
+                text: `Finish the ${(puzzle.theme || "tactical").replace(/_/g, " ")} sequence!`,
               });
             }
           } finally {
@@ -564,13 +587,17 @@ export const TrainingView: React.FC = () => {
 
       playChessSound("puzzle_correct");
       setSolvedFn(true);
-      if (puzzle.puzzle_key) {
-        setSolvedIds(markPuzzleIdSolved(puzzle.puzzle_key));
-      }
+      bumpStreak(true);
+      const nextStreak = puzzleStreak + 1;
+      const updatedSet = puzzle.puzzle_key ? markPuzzleIdSolved(puzzle.puzzle_key) : solvedIds;
+      if (puzzle.puzzle_key) setSolvedIds(updatedSet);
+      const patternLabel = puzzle.mate_in
+        ? `Mate in ${puzzle.mate_in}`
+        : (puzzle.theme || "Tactical Win").replace(/_/g, " ");
       setFb({
         solved: true,
-        headline: `Solved! ${m.san}`,
-        text: puzzle.explanation || `Clean finish with ${m.san}!`,
+        headline: `Solved! ${puzzle.title || patternLabel}`,
+        text: `${puzzle.explanation || `Clean finish with ${m.san}!`} Streak: ${nextStreak} • Solved: ${updatedSet.size}`,
       });
 
       apiRequest<any>(`/api/training/general-puzzles/${puzzle.puzzle_key}/attempt`, {
@@ -1071,6 +1098,7 @@ export const TrainingView: React.FC = () => {
             </div>
             <span className="text-xs font-mono text-slate-400">
               {generalPuzzles.length ? `Puzzle ${genIdx + 1} / ${generalPuzzles.length}` : "0 puzzles"}
+              {puzzleStreak > 0 ? ` • 🔥 ${puzzleStreak}` : ""}
             </span>
           </div>
 

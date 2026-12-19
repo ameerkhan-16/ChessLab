@@ -149,6 +149,18 @@ function parseSinglePgn(
   const blackElo = headers.BlackElo ? parseInt(headers.BlackElo, 10) || null : null;
   const tc = headers.TimeControl || "-";
 
+  const uniqueRef =
+    headers.Link ||
+    (headers.Site && headers.Site.startsWith("https://lichess.org/") ? headers.Site : "") ||
+    (headers.StartTime || headers.UTCTime
+      ? `${headers.Date || ""}|${headers.StartTime || headers.UTCTime}`
+      : "");
+  const dedupKey = uniqueRef
+    ? `ref|${uniqueRef.trim().toLowerCase()}`
+    : `${whitePlayer.toLowerCase()}|${blackPlayer.toLowerCase()}|${headers.Date || ""}|${moves
+        .map((m) => m.uci)
+        .join(" ")}`;
+
   return {
     source: "pgn_paste",
     white_player: whitePlayer,
@@ -176,9 +188,7 @@ function parseSinglePgn(
     moves_json: moves,
     headers_json: headers,
     notes: null,
-    dedup_hash: hashString(
-      `${whitePlayer}|${blackPlayer}|${headers.Date || ""}|${moves.map((m) => m.san).join(" ")}`
-    ),
+    dedup_hash: hashString(dedupKey),
     epds,
   };
 }
@@ -821,20 +831,41 @@ async function importParsedGamesLocally(
     skipDuplicates?: boolean;
     targetUsername?: string | null;
     includeInAnalytics?: boolean;
+    maxNewGames?: number;
+    existingHashes?: Set<string>;
+    onProgress?: (info: { processed: number; imported: number; skipped: number }) => void;
   }
 ) {
   const openings = await getOpeningsBundle();
-  const existing = await offlineStore.getAllGames();
-  const existingHashes = new Set(existing.map((g) => g.dedup_hash));
+  let existingHashes = opts.existingHashes;
+  if (!existingHashes) {
+    const existing = await offlineStore.getAllGames();
+    existingHashes = new Set(existing.map((g) => g.dedup_hash));
+  }
   let importedCount = 0;
   let duplicatesSkipped = 0;
+  let processed = 0;
   const importedGames: GameSummary[] = [];
   const skipDup = opts.skipDuplicates !== false;
   const tu = opts.targetUsername?.trim().toLowerCase() || null;
+  const maxNew = opts.maxNewGames ?? 5000;
+  const batch: StoredOfflineGame[] = [];
+
+  const flushBatch = async () => {
+    if (!batch.length) return;
+    await offlineStore.putGamesBatch(batch.splice(0, batch.length));
+    // Yield briefly so mobile WebView stays responsive on 1,000-5,000 game imports
+    await new Promise((r) => setTimeout(r, 0));
+  };
 
   for (const chunk of pgnChunks) {
+    if (importedCount >= maxNew) break;
+    processed++;
     const parsed = parseSinglePgn(chunk, openings.eco_by_epd);
-    if (!parsed) continue;
+    if (!parsed) {
+      duplicatesSkipped++;
+      continue;
+    }
     if (skipDup && existingHashes.has(parsed.dedup_hash)) {
       duplicatesSkipped++;
       continue;
@@ -860,10 +891,17 @@ async function importParsedGamesLocally(
           : !["engine_vs_engine", "bot", "vs_engine", "opening_bot"].includes(opts.source),
       created_at: new Date().toISOString(),
     };
-    await offlineStore.putGame(stored);
+    batch.push(stored);
     importedCount++;
     if (importedGames.length < 25) importedGames.push(toSummary(stored));
+
+    if (batch.length >= 60) {
+      await flushBatch();
+      opts.onProgress?.({ processed, imported: importedCount, skipped: duplicatesSkipped });
+    }
   }
+  await flushBatch();
+  opts.onProgress?.({ processed, imported: importedCount, skipped: duplicatesSkipped });
   return { imported_count: importedCount, duplicates_skipped: duplicatesSkipped, games: importedGames };
 }
 
@@ -1804,14 +1842,22 @@ export async function handleOfflineNdjsonImport(
     if (!file) throw new Error("Choose a .pgn file first");
     const collectionId = (fd.get("collection_id") as string) || null;
     const skipDuplicates = fd.get("skip_duplicates") !== "false";
-    onEvent({ type: "status", message: "Reading PGN file locally..." });
+    onEvent({ type: "status", message: "Reading PGN file locally (up to 5,000 games)..." });
     const text = await file.text();
-    const chunks = splitPgnGames(text);
-    onEvent({ type: "progress", processed: chunks.length, imported: 0, skipped: 0 });
+    const chunks = splitPgnGames(text).slice(0, 5000);
     const res = await importParsedGamesLocally(chunks, {
       source: "pgn_upload",
       collectionId,
       skipDuplicates,
+      maxNewGames: 5000,
+      onProgress: (info) =>
+        onEvent({
+          type: "progress",
+          processed: info.processed,
+          imported: info.imported,
+          skipped: info.skipped,
+          target: chunks.length,
+        }),
     });
     onEvent({ type: "done", ...res });
     return;
@@ -1823,7 +1869,8 @@ export async function handleOfflineNdjsonImport(
   if (pathname === "/api/games/import/chesscom-stream") {
     const username = String(body.username || "").trim().toLowerCase();
     if (!username) throw new Error("Enter a Chess.com username");
-    const maxGames = Math.min(500, Math.max(1, Number(body.max_games || 100)));
+    const targetCount = Math.min(5000, Math.max(1, Number(body.max_games || 100)));
+    const skipDup = body.skip_duplicates !== false;
     onEvent({ type: "status", message: `Fetching Chess.com archives for ${username}...` });
     const archResp = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(username)}/games/archives`);
     if (!archResp.ok) throw new Error(`Chess.com lookup failed (${archResp.status})`);
@@ -1836,60 +1883,262 @@ export async function handleOfflineNdjsonImport(
       archives = archives.slice(0, Number(body.months_back));
     }
 
-    const pgns: string[] = [];
-    for (const url of archives) {
-      if (pgns.length >= maxGames) break;
+    const existing = await offlineStore.getAllGames();
+    const existingHashes = new Set(existing.map((g) => g.dedup_hash));
+    const openings = await getOpeningsBundle();
+    const tu = username;
+    let totalImported = 0;
+    let totalSkipped = 0;
+    let totalProcessed = 0;
+    const sampleGames: GameSummary[] = [];
+    const batch: StoredOfflineGame[] = [];
+
+    for (let aIdx = 0; aIdx < archives.length; aIdx++) {
+      if (totalImported >= targetCount) break;
+      const url = archives[aIdx];
+      onEvent({
+        type: "status",
+        message:
+          aIdx === 0
+            ? `Scanning Chess.com games for ${username}…`
+            : `Scanning older archive (${aIdx + 1}/${archives.length})…`,
+        target: targetCount,
+      });
       const mResp = await fetch(url);
       if (!mResp.ok) continue;
       const mData = await mResp.json();
       const gamesArr = (mData.games || []).reverse();
+
       for (const item of gamesArr) {
-        if (item.pgn) pgns.push(item.pgn);
-        if (pgns.length >= maxGames) break;
+        if (totalImported >= targetCount) break;
+        totalProcessed++;
+        // Skip non-standard chess variants or missing PGN
+        if (!item.pgn || (item.rules && item.rules !== "chess")) {
+          totalSkipped++;
+          continue;
+        }
+        // Strict unique game URL/UUID key so continuous rematches vs same opponent never collide
+        const extRef = String(item.url || item.uuid || "").trim().toLowerCase();
+        const extHash = extRef ? hashString(`ref|${extRef}`) : "";
+        if (skipDup && extHash && existingHashes.has(extHash)) {
+          totalSkipped++;
+          continue;
+        }
+        const parsed = parseSinglePgn(item.pgn, openings.eco_by_epd);
+        if (!parsed) {
+          totalSkipped++;
+          continue;
+        }
+        const finalHash = extHash || parsed.dedup_hash;
+        if (skipDup && existingHashes.has(finalHash)) {
+          totalSkipped++;
+          continue;
+        }
+        existingHashes.add(finalHash);
+        let inferredColor: "white" | "black" | null = null;
+        if (parsed.white_player.toLowerCase() === tu) inferredColor = "white";
+        else if (parsed.black_player.toLowerCase() === tu) inferredColor = "black";
+
+        const stored: StoredOfflineGame = {
+          ...parsed,
+          dedup_hash: finalHash,
+          time_class: item.time_class || parsed.time_class,
+          id: makeId("gm"),
+          source: "chesscom",
+          collection_id: body.collection_id || null,
+          user_color: inferredColor,
+          tags: [],
+          is_reviewed: false,
+          is_public: false,
+          include_in_analytics: true,
+          created_at: new Date().toISOString(),
+        };
+        batch.push(stored);
+        totalImported++;
+        if (sampleGames.length < 25) sampleGames.push(toSummary(stored));
+
+        if (batch.length >= 60) {
+          await offlineStore.putGamesBatch(batch.splice(0, batch.length));
+          onEvent({
+            type: "progress",
+            processed: totalProcessed,
+            imported: totalImported,
+            skipped: totalSkipped,
+            target: targetCount,
+          });
+          await new Promise((r) => setTimeout(r, 0));
+        }
       }
-      onEvent({ type: "progress", processed: pgns.length, imported: pgns.length, skipped: 0 });
+      if (batch.length > 0) {
+        await offlineStore.putGamesBatch(batch.splice(0, batch.length));
+      }
+      onEvent({
+        type: "progress",
+        processed: totalProcessed,
+        imported: totalImported,
+        skipped: totalSkipped,
+        target: targetCount,
+      });
     }
-    const res = await importParsedGamesLocally(pgns, {
-      source: "chesscom",
-      collectionId: body.collection_id || null,
-      skipDuplicates: body.skip_duplicates,
-      targetUsername: username,
-    });
+
     const user = getDefaultOfflineUser();
     user.chesscom_username = username;
     saveOfflineUser(user);
     setSavedChesscomUsername(username);
-    onEvent({ type: "done", ...res });
+    onEvent({
+      type: "done",
+      imported_count: totalImported,
+      duplicates_skipped: totalSkipped,
+      games: sampleGames,
+    });
     return;
   }
 
   if (pathname === "/api/games/import/lichess-stream") {
     const username = String(body.username || "").trim();
     if (!username) throw new Error("Enter a Lichess username");
-    const maxGames = Math.min(500, Math.max(1, Number(body.max_games || 100)));
-    onEvent({ type: "status", message: `Downloading Lichess games for ${username}...` });
-    const qs = new URLSearchParams({ max: String(maxGames), opening: "true", clocks: "false" });
-    if (body.perf_type) qs.set("perfType", body.perf_type);
-    if (body.rated !== null && body.rated !== undefined) qs.set("rated", String(body.rated));
-    if (body.color) qs.set("color", body.color);
-    const resp = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(username)}?${qs.toString()}`, {
-      headers: { Accept: "application/x-chess-pgn" },
-    });
-    if (!resp.ok) throw new Error(`Lichess lookup failed (${resp.status})`);
-    const text = await resp.text();
-    const chunks = splitPgnGames(text);
-    onEvent({ type: "progress", processed: chunks.length, imported: chunks.length, skipped: 0 });
-    const res = await importParsedGamesLocally(chunks, {
-      source: "lichess",
-      collectionId: body.collection_id || null,
-      skipDuplicates: body.skip_duplicates,
-      targetUsername: username,
-    });
+    const targetCount = Math.min(5000, Math.max(1, Number(body.max_games || 100)));
+    const skipDup = body.skip_duplicates !== false;
+
+    const existing = await offlineStore.getAllGames();
+    const existingHashes = new Set(existing.map((g) => g.dedup_hash));
+    const openings = await getOpeningsBundle();
+    const tu = username.toLowerCase();
+
+    let totalImported = 0;
+    let totalSkipped = 0;
+    let totalProcessed = 0;
+    let untilMs: number | null = null;
+    const sampleGames: GameSummary[] = [];
+    const batch: StoredOfflineGame[] = [];
+    const maxPages = 15;
+
+    for (let page = 0; page < maxPages; page++) {
+      if (totalImported >= targetCount) break;
+      const remaining = targetCount - totalImported;
+      const fetchMax = Math.min(5000, Math.max(remaining, 100));
+      onEvent({
+        type: "status",
+        message:
+          page === 0
+            ? `Downloading Lichess games for ${username}…`
+            : `Scanning older Lichess games (page ${page + 1})…`,
+        target: targetCount,
+      });
+
+      const qs = new URLSearchParams({
+        max: String(fetchMax),
+        pgnInJson: "true",
+        opening: "true",
+        clocks: "false",
+      });
+      if (untilMs !== null) qs.set("until", String(untilMs));
+      if (body.perf_type) qs.set("perfType", body.perf_type);
+      if (body.rated !== null && body.rated !== undefined) qs.set("rated", String(body.rated));
+      if (body.color) qs.set("color", body.color);
+
+      const resp = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(username)}?${qs.toString()}`, {
+        headers: { Accept: "application/x-ndjson" },
+      });
+      if (!resp.ok) throw new Error(`Lichess lookup failed (${resp.status})`);
+      const text = await resp.text();
+      const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+      if (lines.length === 0) break;
+
+      let oldestTs: number | null = null;
+      for (const line of lines) {
+        if (totalImported >= targetCount) break;
+        let item: any = null;
+        try {
+          item = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (typeof item.createdAt === "number" && (oldestTs === null || item.createdAt < oldestTs)) {
+          oldestTs = item.createdAt;
+        }
+        totalProcessed++;
+        if (!item.pgn || (item.variant && item.variant !== "standard")) {
+          totalSkipped++;
+          continue;
+        }
+        const extRef = item.id ? `https://lichess.org/${item.id}`.toLowerCase() : "";
+        const extHash = extRef ? hashString(`ref|${extRef}`) : "";
+        if (skipDup && extHash && existingHashes.has(extHash)) {
+          totalSkipped++;
+          continue;
+        }
+        const parsed = parseSinglePgn(item.pgn, openings.eco_by_epd);
+        if (!parsed) {
+          totalSkipped++;
+          continue;
+        }
+        const finalHash = extHash || parsed.dedup_hash;
+        if (skipDup && existingHashes.has(finalHash)) {
+          totalSkipped++;
+          continue;
+        }
+        existingHashes.add(finalHash);
+        let inferredColor: "white" | "black" | null = null;
+        if (parsed.white_player.toLowerCase() === tu) inferredColor = "white";
+        else if (parsed.black_player.toLowerCase() === tu) inferredColor = "black";
+
+        const stored: StoredOfflineGame = {
+          ...parsed,
+          dedup_hash: finalHash,
+          time_class: item.speed || parsed.time_class,
+          id: makeId("gm"),
+          source: "lichess",
+          collection_id: body.collection_id || null,
+          user_color: inferredColor,
+          tags: [],
+          is_reviewed: false,
+          is_public: false,
+          include_in_analytics: true,
+          created_at: new Date().toISOString(),
+        };
+        batch.push(stored);
+        totalImported++;
+        if (sampleGames.length < 25) sampleGames.push(toSummary(stored));
+
+        if (batch.length >= 60) {
+          await offlineStore.putGamesBatch(batch.splice(0, batch.length));
+          onEvent({
+            type: "progress",
+            processed: totalProcessed,
+            imported: totalImported,
+            skipped: totalSkipped,
+            target: targetCount,
+          });
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      }
+
+      if (batch.length > 0) {
+        await offlineStore.putGamesBatch(batch.splice(0, batch.length));
+      }
+      onEvent({
+        type: "progress",
+        processed: totalProcessed,
+        imported: totalImported,
+        skipped: totalSkipped,
+        target: targetCount,
+      });
+
+      if (oldestTs === null || lines.length < fetchMax) break;
+      untilMs = oldestTs - 1;
+    }
+
     const user = getDefaultOfflineUser();
     user.lichess_username = username;
     saveOfflineUser(user);
     setSavedLichessUsername(username);
-    onEvent({ type: "done", ...res });
+    onEvent({
+      type: "done",
+      imported_count: totalImported,
+      duplicates_skipped: totalSkipped,
+      games: sampleGames,
+    });
     return;
   }
 

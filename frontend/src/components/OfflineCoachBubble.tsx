@@ -20,23 +20,15 @@ interface OfflineCoachBubbleProps {
 }
 
 /**
- * Condense verbose coaching notes into 1–2 short, punchy sentences
- * so the Coach Bubble stays crisp, non-scrollable, and never clips text.
+ * Keep explanations sharp & punchy (1–2 complete sentences, never cut mid-word)
+ * so the bubble shows full context cleanly without scrollbars or truncation.
  */
-function condenseExplanation(raw: string, maxChars = 148): string {
+function sharpenExplanation(raw: string): string {
   const clean = (raw || "").replace(/\s+/g, " ").trim();
   if (!clean) return "";
   const sentences = clean.split(/(?<=[.!?])\s+/).filter(Boolean);
-  let picked = sentences[0] || clean;
-  if (sentences[1] && picked.length + 1 + sentences[1].length <= maxChars) {
-    picked = `${picked} ${sentences[1]}`;
-  }
-  if (picked.length > maxChars) {
-    const cut = picked.slice(0, maxChars - 1);
-    const lastSpace = cut.lastIndexOf(" ");
-    picked = `${(lastSpace > 60 ? cut.slice(0, lastSpace) : cut).replace(/[.,;:—-]+$/, "")}…`;
-  }
-  return picked;
+  if (sentences.length <= 2) return clean;
+  return `${sentences[0]} ${sentences[1]}`;
 }
 
 export const OfflineCoachBubble: React.FC<OfflineCoachBubbleProps> = React.memo(
@@ -92,17 +84,17 @@ export const OfflineCoachBubble: React.FC<OfflineCoachBubbleProps> = React.memo(
       customMessage,
     ]);
 
-    const shortExplanation = useMemo(
-      () => condenseExplanation(info.explanation, 148),
+    const crispExplanation = useMemo(
+      () => sharpenExplanation(info.explanation),
       [info.explanation]
     );
 
     useEffect(() => {
       if (!voiceChannel || !voiceEnabled) return;
-      const text = `${info.headline}. ${shortExplanation}`;
+      const text = `${info.headline}. ${crispExplanation}`;
       const dedupKey = `${activeChannel}:${fenBefore}:${moveUci || ""}:${ply || 0}:${info.headline}`;
       speakText(text, activeChannel, dedupKey);
-    }, [voiceChannel, activeChannel, voiceEnabled, fenBefore, moveUci, ply, info.headline, shortExplanation]);
+    }, [voiceChannel, activeChannel, voiceEnabled, fenBefore, moveUci, ply, info.headline, crispExplanation]);
 
     const handleToggleVoice = () => {
       const next = !voiceEnabled;
@@ -112,21 +104,23 @@ export const OfflineCoachBubble: React.FC<OfflineCoachBubbleProps> = React.memo(
         setCoachVoiceEnabledPref(next);
       }
       if (next) {
-        speakText(`${info.headline}. ${shortExplanation}`, activeChannel, undefined, { force: true });
+        speakText(`${info.headline}. ${crispExplanation}`, activeChannel, undefined, { force: true });
       }
     };
 
+    const keyTag = info.tags?.[0]?.replace(/_/g, " ") || null;
+
     return (
-      <div className="w-full max-w-full min-w-0 flex items-start gap-2.5 px-3 py-2.5 rounded-lg bg-slate-900 border border-emerald-500/35 shadow-sm min-h-[92px]">
+      <div className="w-full max-w-full min-w-0 flex items-start gap-2.5 px-3 py-2.5 rounded-lg bg-slate-900 border border-emerald-500/35 shadow-sm min-h-[104px]">
         {/* Crisp Coach Avatar */}
         <div className="w-8 h-8 rounded-md bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center shrink-0 mt-0.5">
           <GraduationCap className="w-4 h-4 text-emerald-400" />
         </div>
 
-        {/* Non-scrollable, punchy highlighted coach note */}
-        <div className="flex-1 min-w-0 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+        {/* Full-sentence, highlighted, non-truncated coach note */}
+        <div className="flex-1 min-w-0 flex flex-col justify-between gap-1">
+          <div className="flex items-start justify-between gap-2 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
               {moveAnalysis && (
                 <ClassificationBadge
                   classification={moveAnalysis.classification}
@@ -134,12 +128,17 @@ export const OfflineCoachBubble: React.FC<OfflineCoachBubbleProps> = React.memo(
                   title={moveAnalysis.classification}
                 />
               )}
-              <span className="text-[14px] sm:text-[14.5px] font-bold text-white tracking-tight truncate">
+              <span className="text-[14px] sm:text-[15px] font-bold text-white tracking-tight">
                 {info.headline}
               </span>
               {info.opening_name && (
-                <span className="hidden sm:inline text-[10.5px] font-mono font-semibold px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-500/30 text-emerald-400 truncate max-w-[165px] shrink-0">
+                <span className="text-[10.5px] font-mono font-semibold px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-500/30 text-emerald-400 max-w-full truncate">
                   {info.opening_name}
+                </span>
+              )}
+              {keyTag && (
+                <span className="text-[10px] font-mono uppercase tracking-wide px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-amber-300 shrink-0">
+                  {keyTag}
                 </span>
               )}
             </div>
@@ -167,8 +166,8 @@ export const OfflineCoachBubble: React.FC<OfflineCoachBubbleProps> = React.memo(
             </button>
           </div>
 
-          <p className="text-[13px] sm:text-[13.5px] font-medium text-slate-200 mt-1 leading-snug line-clamp-2">
-            {shortExplanation}
+          <p className="text-[13px] sm:text-[13.5px] font-medium text-slate-100 leading-snug break-words">
+            {crispExplanation}
           </p>
         </div>
       </div>
