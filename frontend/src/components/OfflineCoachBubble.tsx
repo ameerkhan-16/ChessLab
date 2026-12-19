@@ -31,10 +31,8 @@ function sharpenExplanation(raw: string): string {
 }
 
 /**
- * Bottom-anchored Coach Bubble:
- * Sits inside a `min-h-[112px] flex flex-col justify-end` wrapper so whenever a coaching note
- * wraps to extra lines, the bubble expands UPWARD instead of pushing the chessboard down (Δy = 0px).
- * Full sentence is always readable with zero clipping or internal scrollbars.
+ * Crisp Coach Bubble rendered inside an `absolute bottom-[calc(100%+8px)]` upward-only slot
+ * anchored above the chessboard. Longer notes expand UPWARD with zero vertical board shift (Δy = 0px).
  */
 export const OfflineCoachBubble: React.FC<OfflineCoachBubbleProps> = React.memo(
   ({
@@ -114,61 +112,59 @@ export const OfflineCoachBubble: React.FC<OfflineCoachBubbleProps> = React.memo(
     };
 
     return (
-      <div className="w-full max-w-full min-w-0 min-h-[112px] flex flex-col justify-end">
-        <div
-          data-testid="coach-bubble"
-          className="w-full max-w-full min-w-0 flex items-start gap-2.5 px-3 py-2.5 rounded-lg bg-slate-900 border border-emerald-500/35 shadow-sm box-border"
-        >
-          {/* Crisp Coach Avatar */}
-          <div className="w-8 h-8 rounded-md bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center shrink-0 mt-0.5">
-            <GraduationCap className="w-4 h-4 text-emerald-400" />
-          </div>
+      <div
+        data-testid="coach-bubble"
+        className="w-full max-w-full min-w-0 flex items-start gap-2.5 px-3 py-2 rounded-lg bg-slate-900 border border-emerald-500/35 shadow-sm box-border"
+      >
+        {/* Crisp Coach Avatar */}
+        <div className="w-8 h-8 rounded-md bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center shrink-0 mt-0.5">
+          <GraduationCap className="w-4 h-4 text-emerald-400" />
+        </div>
 
-          {/* Single-line header row + full untruncated explanation that expands upward */}
-          <div className="flex-1 min-w-0 flex flex-col gap-1">
-            <div className="flex items-center gap-1.5 min-w-0 shrink-0 min-h-[26px]">
-              {moveAnalysis && (
-                <ClassificationBadge
-                  classification={moveAnalysis.classification}
-                  size="sm"
-                  title={moveAnalysis.classification}
-                />
-              )}
-              <span className="text-[13.5px] sm:text-[14.5px] font-bold text-white tracking-tight truncate min-w-0 flex-1">
-                {info.headline}
+        {/* Single-line header row + full untruncated explanation that expands upward */}
+        <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+          <div className="flex items-center gap-1.5 min-w-0 shrink-0 min-h-[26px]">
+            {moveAnalysis && (
+              <ClassificationBadge
+                classification={moveAnalysis.classification}
+                size="sm"
+                title={moveAnalysis.classification}
+              />
+            )}
+            <span className="text-[13.5px] sm:text-[14px] font-bold text-white tracking-tight truncate min-w-0 flex-1">
+              {info.headline}
+            </span>
+            {info.opening_name && (
+              <span className="hidden sm:inline-block text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-500/30 text-emerald-400 max-w-[140px] truncate shrink-0">
+                {info.opening_name}
               </span>
-              {info.opening_name && (
-                <span className="hidden sm:inline-block text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-500/30 text-emerald-400 max-w-[140px] truncate shrink-0">
-                  {info.opening_name}
-                </span>
+            )}
+            <button
+              type="button"
+              onClick={handleToggleVoice}
+              title={
+                voiceEnabled
+                  ? `Mute ${activeChannel === "opening" ? "Opening" : "Coach"} Voice`
+                  : `Read ${activeChannel === "opening" ? "Opening" : "Coach"} Bubble Aloud`
+              }
+              aria-label={voiceEnabled ? "Mute coach voice" : "Enable coach voice"}
+              className={`w-7 h-7 rounded-md border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                voiceEnabled
+                  ? "bg-emerald-600 border-emerald-500 text-white"
+                  : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
+              }`}
+            >
+              {voiceEnabled ? (
+                <Volume2 className="w-3.5 h-3.5" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5" />
               )}
-              <button
-                type="button"
-                onClick={handleToggleVoice}
-                title={
-                  voiceEnabled
-                    ? `Mute ${activeChannel === "opening" ? "Opening" : "Coach"} Voice`
-                    : `Read ${activeChannel === "opening" ? "Opening" : "Coach"} Bubble Aloud`
-                }
-                aria-label={voiceEnabled ? "Mute coach voice" : "Enable coach voice"}
-                className={`w-7 h-7 rounded-md border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                  voiceEnabled
-                    ? "bg-emerald-600 border-emerald-500 text-white"
-                    : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
-                }`}
-              >
-                {voiceEnabled ? (
-                  <Volume2 className="w-3.5 h-3.5" />
-                ) : (
-                  <VolumeX className="w-3.5 h-3.5" />
-                )}
-              </button>
-            </div>
-
-            <p className="text-[12.5px] sm:text-[13px] font-medium text-slate-100 leading-snug break-words">
-              {crispExplanation}
-            </p>
+            </button>
           </div>
+
+          <p className="text-[12.5px] sm:text-[13px] font-medium text-slate-100 leading-snug break-words">
+            {crispExplanation}
+          </p>
         </div>
       </div>
     );

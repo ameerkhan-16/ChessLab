@@ -19,6 +19,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
+import { getOrientationSides } from "../lib/material";
 import { explainMoveLocally } from "../lib/offlineCoach";
 import {
   getPendingPuzzleIds,
@@ -47,6 +48,7 @@ import { useResponsiveBoardSize } from "../lib/useResponsiveBoardSize";
 import { useAppStore } from "../store/useAppStore";
 import { TrainingPuzzle } from "../types/chess";
 import { AnalysisBoard } from "./AnalysisBoard";
+import { CapturedMaterialStrip } from "./CapturedMaterialStrip";
 import { EvalBar } from "./EvalBar";
 import { OfflineCoachBubble } from "./OfflineCoachBubble";
 import { WorkspaceSettingsSheet } from "./WorkspaceSettingsSheet";
@@ -1007,54 +1009,64 @@ export const TrainingView: React.FC = () => {
 
     return (
       <div className="grid md:grid-cols-[auto_1fr] gap-3.5 items-stretch w-full max-w-full min-w-0">
-        <div className="flex flex-col items-center gap-2 w-full max-w-full min-w-0">
-          {/* Strictly fixed-height Coach Bubble directly above the board — zero vertical jump (Δy = 0px) */}
-          <div style={{ maxWidth: boardSize }} className="w-full max-w-full min-w-0">
-            <OfflineCoachBubble
-              fenBefore={currentFen}
-              moveUci={opts.solved ? p?.best_move_uci : undefined}
-              customHeadline={coachHeadline}
-              customMessage={coachMessage}
-            />
-          </div>
+        <div className="pt-[152px] sm:pt-[136px] flex flex-col items-center gap-2 w-full max-w-full min-w-0">
+          {/* True upward-only Coach Bubble lock (Δy = 0px) + top/bottom captured material strips */}
+          <div style={{ maxWidth: boardSize }} className="relative w-full max-w-full min-w-0 space-y-1">
+            <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 z-10">
+              <OfflineCoachBubble
+                fenBefore={currentFen}
+                moveUci={opts.solved ? p?.best_move_uci : undefined}
+                customHeadline={coachHeadline}
+                customMessage={coachMessage}
+              />
+            </div>
 
-          <div style={{ maxWidth: boardSize }} className="w-full max-w-full min-w-0">
-            <AnalysisBoard
-              fen={currentFen}
-              orientation={p?.side_to_move || "white"}
-              boardThemeId={boardThemeId}
-              pieceThemeId={pieceThemeId}
-              interactive={Boolean(p) && !opts.solved && !opts.busy}
-              onMoveAttempt={(f, t, pr) =>
-                attemptCuratedPuzzle(
-                  p,
-                  opts.fen,
-                  opts.solved,
-                  opts.busy,
-                  opts.stepIdx,
-                  f,
-                  t,
-                  pr,
-                  opts.usedHint,
-                  opts.usedShowMove,
-                  opts.setFen,
-                  opts.setSolved,
-                  opts.setBusy,
-                  opts.setStepIdx,
-                  opts.setLastUci,
-                  opts.setArrows,
-                  opts.setHighlightSqs,
-                  opts.setFb
-                )
-              }
-              onFlip={() => {}}
-              onNavigate={() => {}}
-              arrows={opts.arrows}
-              highlightSquares={opts.highlightSqs}
-              lastMoveUci={opts.lastUci}
-              showPlayback={false}
-              boardWidth={boardSize}
-            />
+            {(() => {
+              const orient = (p?.side_to_move || "white") as "white" | "black";
+              const { topSide, bottomSide } = getOrientationSides(orient);
+              return (
+                <>
+                  <CapturedMaterialStrip fen={currentFen} side={topSide} label={topSide === "white" ? "White" : "Black"} />
+                  <AnalysisBoard
+                    fen={currentFen}
+                    orientation={orient}
+                    boardThemeId={boardThemeId}
+                    pieceThemeId={pieceThemeId}
+                    interactive={Boolean(p) && !opts.solved && !opts.busy}
+                    onMoveAttempt={(f, t, pr) =>
+                      attemptCuratedPuzzle(
+                        p,
+                        opts.fen,
+                        opts.solved,
+                        opts.busy,
+                        opts.stepIdx,
+                        f,
+                        t,
+                        pr,
+                        opts.usedHint,
+                        opts.usedShowMove,
+                        opts.setFen,
+                        opts.setSolved,
+                        opts.setBusy,
+                        opts.setStepIdx,
+                        opts.setLastUci,
+                        opts.setArrows,
+                        opts.setHighlightSqs,
+                        opts.setFb
+                      )
+                    }
+                    onFlip={() => {}}
+                    onNavigate={() => {}}
+                    arrows={opts.arrows}
+                    highlightSquares={opts.highlightSqs}
+                    lastMoveUci={opts.lastUci}
+                    showPlayback={false}
+                    boardWidth={boardSize}
+                  />
+                  <CapturedMaterialStrip fen={currentFen} side={bottomSide} label={bottomSide === "white" ? "White" : "Black"} />
+                </>
+              );
+            })()}
           </div>
 
           {/* Primary Controls Directly Under Board */}
@@ -1718,22 +1730,33 @@ export const TrainingView: React.FC = () => {
       {mode === "patterns" && (
         <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
           <div className="flex flex-col items-center gap-2">
-            <div style={{ width: boardSize }} className="max-w-full">
-              <AnalysisBoard
-                fen={patFen || currentPattern?.fen || new Chess().fen()}
-                orientation={(patFen || currentPattern?.fen)?.includes(" b ") ? "black" : "white"}
-                boardThemeId={boardThemeId}
-                pieceThemeId={pieceThemeId}
-                interactive={!patSolved && !patBusy}
-                onMoveAttempt={onPatternMove}
-                onFlip={() => {}}
-                onNavigate={() => {}}
-                arrows={patArrows}
-                highlightSquares={patHighlightSqs}
-                lastMoveUci={patLastUci}
-                showPlayback={false}
-                boardWidth={boardSize}
-              />
+            <div style={{ width: boardSize }} className="max-w-full space-y-1">
+              {(() => {
+                const patActiveFen = patFen || currentPattern?.fen || new Chess().fen();
+                const orient = patActiveFen.includes(" b ") ? "black" : "white";
+                const { topSide, bottomSide } = getOrientationSides(orient);
+                return (
+                  <>
+                    <CapturedMaterialStrip fen={patActiveFen} side={topSide} label={topSide === "white" ? "White" : "Black"} />
+                    <AnalysisBoard
+                      fen={patActiveFen}
+                      orientation={orient}
+                      boardThemeId={boardThemeId}
+                      pieceThemeId={pieceThemeId}
+                      interactive={!patSolved && !patBusy}
+                      onMoveAttempt={onPatternMove}
+                      onFlip={() => {}}
+                      onNavigate={() => {}}
+                      arrows={patArrows}
+                      highlightSquares={patHighlightSqs}
+                      lastMoveUci={patLastUci}
+                      showPlayback={false}
+                      boardWidth={boardSize}
+                    />
+                    <CapturedMaterialStrip fen={patActiveFen} side={bottomSide} label={bottomSide === "white" ? "White" : "Black"} />
+                  </>
+                );
+              })()}
             </div>
             {currentPattern && (
               <div className="w-full flex flex-wrap gap-1.5" style={{ maxWidth: boardSize }}>
@@ -1924,20 +1947,30 @@ export const TrainingView: React.FC = () => {
 
           <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
             <div className="flex flex-col items-center gap-2">
-              <div style={{ width: boardSize }} className="max-w-full">
-                <AnalysisBoard
-                  fen={boardFen}
-                  orientation={currentPuzzle?.side_to_move || "white"}
-                  boardThemeId={boardThemeId}
-                  pieceThemeId={pieceThemeId}
-                  onMoveAttempt={onPersonalPuzzleMove}
-                  onFlip={() => {}}
-                  onNavigate={() => {}}
-                  arrows={hintArrows}
-                  highlightSquares={personalHighlightSqs}
-                  showPlayback={false}
-                  boardWidth={boardSize}
-                />
+              <div style={{ width: boardSize }} className="max-w-full space-y-1">
+                {(() => {
+                  const orient = (currentPuzzle?.side_to_move || "white") as "white" | "black";
+                  const { topSide, bottomSide } = getOrientationSides(orient);
+                  return (
+                    <>
+                      <CapturedMaterialStrip fen={boardFen} side={topSide} label={topSide === "white" ? "White" : "Black"} />
+                      <AnalysisBoard
+                        fen={boardFen}
+                        orientation={orient}
+                        boardThemeId={boardThemeId}
+                        pieceThemeId={pieceThemeId}
+                        onMoveAttempt={onPersonalPuzzleMove}
+                        onFlip={() => {}}
+                        onNavigate={() => {}}
+                        arrows={hintArrows}
+                        highlightSquares={personalHighlightSqs}
+                        showPlayback={false}
+                        boardWidth={boardSize}
+                      />
+                      <CapturedMaterialStrip fen={boardFen} side={bottomSide} label={bottomSide === "white" ? "White" : "Black"} />
+                    </>
+                  );
+                })()}
               </div>
               {currentPuzzle && (
                 <div className="w-full flex flex-wrap gap-1.5" style={{ maxWidth: boardSize }}>
@@ -2108,18 +2141,28 @@ export const TrainingView: React.FC = () => {
       {/* 5. GUESS THE MOVE */}
       {mode === "guess_move" && (
         <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
-          <div style={{ width: boardSize }} className="max-w-full">
-            <AnalysisBoard
-              fen={currentGtmPrompt?.fen_before || new Chess().fen()}
-              orientation={gtmSide}
-              boardThemeId={boardThemeId}
-              pieceThemeId={pieceThemeId}
-              onMoveAttempt={onGtmMove}
-              onFlip={() => {}}
-              onNavigate={() => {}}
-              showPlayback={false}
-              boardWidth={boardSize}
-            />
+          <div style={{ width: boardSize }} className="max-w-full space-y-1">
+            {(() => {
+              const gtmFen = currentGtmPrompt?.fen_before || new Chess().fen();
+              const { topSide, bottomSide } = getOrientationSides(gtmSide);
+              return (
+                <>
+                  <CapturedMaterialStrip fen={gtmFen} side={topSide} label={topSide === "white" ? "White" : "Black"} />
+                  <AnalysisBoard
+                    fen={gtmFen}
+                    orientation={gtmSide}
+                    boardThemeId={boardThemeId}
+                    pieceThemeId={pieceThemeId}
+                    onMoveAttempt={onGtmMove}
+                    onFlip={() => {}}
+                    onNavigate={() => {}}
+                    showPlayback={false}
+                    boardWidth={boardSize}
+                  />
+                  <CapturedMaterialStrip fen={gtmFen} side={bottomSide} label={bottomSide === "white" ? "White" : "Black"} />
+                </>
+              );
+            })()}
           </div>
           <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3 min-w-0">
             <div className="flex items-center justify-between">
@@ -2216,30 +2259,34 @@ export const TrainingView: React.FC = () => {
       {/* 6. LIVE GAMES / LICHESS BROADCASTS */}
       {mode === "live" && (
         <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
-          <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
-            <EvalBar evalCp={liveEvalCp} mate={liveMate} orientation="white" heightPx={boardSize} />
-            <div style={{ maxWidth: boardSize }} className="flex-1 max-w-full min-w-0">
-              <AnalysisBoard
-                fen={activeLiveFen}
-                orientation="white"
-                boardThemeId={boardThemeId}
-                pieceThemeId={pieceThemeId}
-                onMoveAttempt={() => false}
-                onFlip={() => {}}
-                onNavigate={(dir) => {
-                  const max = activeLiveGame?.moves?.length || 0;
-                  if (dir === "first") setLiveMoveIdx(0);
-                  else if (dir === "prev") setLiveMoveIdx((i) => Math.max(0, i - 1));
-                  else if (dir === "next") setLiveMoveIdx((i) => Math.min(max, i + 1));
-                  else if (dir === "last") setLiveMoveIdx(max);
-                }}
-                lastMoveUci={
-                  liveMoveIdx > 0 ? activeLiveGame?.moves?.[liveMoveIdx - 1]?.uci : null
-                }
-                interactive={false}
-                boardWidth={boardSize}
-              />
+          <div className="space-y-1 w-full max-w-full min-w-0" style={{ maxWidth: boardSize + 36 }}>
+            <CapturedMaterialStrip fen={activeLiveFen} side="black" label={activeLiveGame?.black_player || "Black"} />
+            <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
+              <EvalBar evalCp={liveEvalCp} mate={liveMate} orientation="white" heightPx={boardSize} />
+              <div style={{ maxWidth: boardSize }} className="flex-1 max-w-full min-w-0">
+                <AnalysisBoard
+                  fen={activeLiveFen}
+                  orientation="white"
+                  boardThemeId={boardThemeId}
+                  pieceThemeId={pieceThemeId}
+                  onMoveAttempt={() => false}
+                  onFlip={() => {}}
+                  onNavigate={(dir) => {
+                    const max = activeLiveGame?.moves?.length || 0;
+                    if (dir === "first") setLiveMoveIdx(0);
+                    else if (dir === "prev") setLiveMoveIdx((i) => Math.max(0, i - 1));
+                    else if (dir === "next") setLiveMoveIdx((i) => Math.min(max, i + 1));
+                    else if (dir === "last") setLiveMoveIdx(max);
+                  }}
+                  lastMoveUci={
+                    liveMoveIdx > 0 ? activeLiveGame?.moves?.[liveMoveIdx - 1]?.uci : null
+                  }
+                  interactive={false}
+                  boardWidth={boardSize}
+                />
+              </div>
             </div>
+            <CapturedMaterialStrip fen={activeLiveFen} side="white" label={activeLiveGame?.white_player || "White"} />
           </div>
 
           <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3 min-w-0">

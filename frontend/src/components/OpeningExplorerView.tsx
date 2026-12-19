@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { explainMoveLocally } from "../lib/offlineCoach";
+import { getOrientationSides } from "../lib/material";
 import { classifyMoveSound, playChessSound } from "../lib/soundAndVoice";
 import { StockfishEngineClient, uciPvToSan } from "../lib/stockfishWorker";
 import { normalizeSearchText } from "../lib/textUtils";
@@ -32,6 +33,7 @@ import { formatEvalScore } from "../lib/themes";
 import { useResponsiveBoardSize } from "../lib/useResponsiveBoardSize";
 import { useAppStore } from "../store/useAppStore";
 import { AnalysisBoard } from "./AnalysisBoard";
+import { CapturedMaterialStrip } from "./CapturedMaterialStrip";
 import { EvalBar } from "./EvalBar";
 import { OfflineCoachBubble } from "./OfflineCoachBubble";
 import { OpeningTreeNodeData, OpeningTreePanel } from "./OpeningTreePanel";
@@ -967,48 +969,59 @@ export const OpeningExplorerView: React.FC = () => {
       {/* MODE 1: OPENING EXPLORER */}
       {mode === "explorer" && (
         <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
-          <div className="space-y-2 flex flex-col items-center w-full max-w-full min-w-0">
-            <div className="w-full max-w-full min-w-0" style={{ maxWidth: boardSize + 28 }}>
-              <OfflineCoachBubble
-                fenBefore={prevExplorerFen}
-                moveUci={uciHistory.length ? uciHistory[uciHistory.length - 1] : null}
-                moveSan={sanHistory.length ? sanHistory[sanHistory.length - 1] : null}
-                ply={sanHistory.length}
-                openingName={activeExplorerOpening}
-                voiceChannel="opening"
-              />
-            </div>
-            {renderEngineBar()}
-            <div className="w-full max-w-full min-w-0 flex items-start gap-2 justify-center">
-              <EvalBar
-                evalCp={liveEvalCp}
-                mate={liveMate}
-                orientation={orientation}
-                heightPx={boardSize}
-              />
-              <div style={{ maxWidth: boardSize }} className="flex-1 min-w-0 max-w-full">
-                <AnalysisBoard
-                  fen={currentFen}
-                  orientation={orientation}
-                  boardThemeId={boardThemeId}
-                  pieceThemeId={pieceThemeId}
-                  onMoveAttempt={onExplorerBoardMove}
-                  onFlip={() => setOrientation((o) => (o === "white" ? "black" : "white"))}
-                  onNavigate={(dir) => {
-                    if (dir === "prev" && fenHistory.length > 1) {
-                      setFenHistory((p) => p.slice(0, -1));
-                      setSanHistory((p) => p.slice(0, -1));
-                      setUciHistory((p) => p.slice(0, -1));
-                    } else if (dir === "first") {
-                      setFenHistory([new Chess().fen()]);
-                      setSanHistory([]);
-                      setUciHistory([]);
-                    }
-                  }}
-                  showPlayback={false}
-                  boardWidth={boardSize}
+          <div className="pt-[152px] sm:pt-[136px] space-y-2 flex flex-col items-center w-full max-w-full min-w-0">
+            <div className="relative w-full max-w-full min-w-0 space-y-1" style={{ maxWidth: boardSize + 36 }}>
+              <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 z-10">
+                <OfflineCoachBubble
+                  fenBefore={prevExplorerFen}
+                  moveUci={uciHistory.length ? uciHistory[uciHistory.length - 1] : null}
+                  moveSan={sanHistory.length ? sanHistory[sanHistory.length - 1] : null}
+                  ply={sanHistory.length}
+                  openingName={activeExplorerOpening}
+                  voiceChannel="opening"
                 />
               </div>
+              {renderEngineBar()}
+              {(() => {
+                const { topSide, bottomSide } = getOrientationSides(orientation);
+                return (
+                  <>
+                    <CapturedMaterialStrip fen={currentFen} side={topSide} label={topSide === "white" ? "White" : "Black"} />
+                    <div className="w-full max-w-full min-w-0 flex items-start gap-2 justify-center">
+                      <EvalBar
+                        evalCp={liveEvalCp}
+                        mate={liveMate}
+                        orientation={orientation}
+                        heightPx={boardSize}
+                      />
+                      <div style={{ maxWidth: boardSize }} className="flex-1 min-w-0 max-w-full">
+                        <AnalysisBoard
+                          fen={currentFen}
+                          orientation={orientation}
+                          boardThemeId={boardThemeId}
+                          pieceThemeId={pieceThemeId}
+                          onMoveAttempt={onExplorerBoardMove}
+                          onFlip={() => setOrientation((o) => (o === "white" ? "black" : "white"))}
+                          onNavigate={(dir) => {
+                            if (dir === "prev" && fenHistory.length > 1) {
+                              setFenHistory((p) => p.slice(0, -1));
+                              setSanHistory((p) => p.slice(0, -1));
+                              setUciHistory((p) => p.slice(0, -1));
+                            } else if (dir === "first") {
+                              setFenHistory([new Chess().fen()]);
+                              setSanHistory([]);
+                              setUciHistory([]);
+                            }
+                          }}
+                          showPlayback={false}
+                          boardWidth={boardSize}
+                        />
+                      </div>
+                    </div>
+                    <CapturedMaterialStrip fen={currentFen} side={bottomSide} label={bottomSide === "white" ? "White" : "Black"} />
+                  </>
+                );
+              })()}
             </div>
             <div
               className="w-full max-w-full min-w-0 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs"
@@ -1339,65 +1352,79 @@ export const OpeningExplorerView: React.FC = () => {
           </div>
 
           <div className="grid md:grid-cols-[auto_1fr] gap-3.5 items-stretch w-full max-w-full min-w-0">
-          {/* Left Column: Coach + Engine Bar + EvalBar + Board + Sticky Action Bar */}
-          <div className="space-y-2 flex flex-col items-center w-full max-w-full min-w-0">
-            <div className="w-full max-w-full min-w-0" style={{ maxWidth: boardSize + 28 }}>
-              <OfflineCoachBubble
-                fenBefore={learnPrevFen}
-                moveUci={activeNode && activeNode.ply > 0 ? activeNode.uci : null}
-                moveSan={activeNode && activeNode.ply > 0 ? activeNode.san : null}
-                ply={activeNode?.ply || 0}
-                voiceChannel="opening"
-                customHeadline={
-                  learnCoachNote?.title ||
-                  (activeNode?.ply ? `${activeNode.move_number}. ${activeNode.san}` : activeFamily?.name)
-                }
-                customMessage={
-                  learnCoachNote?.body ||
-                  "Select any Named Variation or click moves along the tree."
-                }
-                openingName={
-                  activeNode?.eco
-                    ? `${activeNode.eco} ${activeNode.opening_name || ""}`
-                    : activeFamily?.name || null
-                }
-              />
-            </div>
-
-            {evalEnabled && renderEngineBar()}
-
-            <div className="w-full max-w-full min-w-0 flex items-start gap-2 justify-center">
-              {evalEnabled && (
-                <EvalBar
-                  evalCp={liveEvalCp}
-                  mate={liveMate}
-                  orientation={orientation}
-                  heightPx={boardSize}
-                />
-              )}
-              <div style={{ maxWidth: boardSize }} className="flex-1 min-w-0 max-w-full">
-                <AnalysisBoard
-                  fen={learnFen}
-                  orientation={orientation}
-                  boardThemeId={boardThemeId}
-                  pieceThemeId={pieceThemeId}
-                  onMoveAttempt={onLearnerBoardMove}
-                  onFlip={() => setOrientation((o) => (o === "white" ? "black" : "white"))}
-                  onNavigate={(dir) => {
-                    if (dir === "prev" && activePath.length >= 2) {
-                      selectTreeNode(activePath[activePath.length - 2]);
-                    } else if (dir === "first") {
-                      restartLearner();
-                    } else if (dir === "next") {
-                      stepLearnerForward();
-                    }
-                  }}
-                  arrows={learnArrows}
-                  lastMoveUci={activeNode?.uci || null}
-                  showPlayback={false}
-                  boardWidth={boardSize}
+          {/* Left Column: True upward-only Coach Bubble + Material Strips + EvalBar + Board */}
+          <div className="pt-[152px] sm:pt-[136px] space-y-2 flex flex-col items-center w-full max-w-full min-w-0">
+            <div
+              className="relative w-full max-w-full min-w-0 space-y-1"
+              style={{ maxWidth: evalEnabled ? boardSize + 36 : boardSize }}
+            >
+              <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 z-10">
+                <OfflineCoachBubble
+                  fenBefore={learnPrevFen}
+                  moveUci={activeNode && activeNode.ply > 0 ? activeNode.uci : null}
+                  moveSan={activeNode && activeNode.ply > 0 ? activeNode.san : null}
+                  ply={activeNode?.ply || 0}
+                  voiceChannel="opening"
+                  customHeadline={
+                    learnCoachNote?.title ||
+                    (activeNode?.ply ? `${activeNode.move_number}. ${activeNode.san}` : activeFamily?.name)
+                  }
+                  customMessage={
+                    learnCoachNote?.body ||
+                    "Select any Named Variation or click moves along the tree."
+                  }
+                  openingName={
+                    activeNode?.eco
+                      ? `${activeNode.eco} ${activeNode.opening_name || ""}`
+                      : activeFamily?.name || null
+                  }
                 />
               </div>
+
+              {evalEnabled && renderEngineBar()}
+
+              {(() => {
+                const { topSide, bottomSide } = getOrientationSides(orientation);
+                return (
+                  <>
+                    <CapturedMaterialStrip fen={learnFen} side={topSide} label={topSide === "white" ? "White" : "Black"} />
+                    <div className="w-full max-w-full min-w-0 flex items-start gap-2 justify-center">
+                      {evalEnabled && (
+                        <EvalBar
+                          evalCp={liveEvalCp}
+                          mate={liveMate}
+                          orientation={orientation}
+                          heightPx={boardSize}
+                        />
+                      )}
+                      <div style={{ maxWidth: boardSize }} className="flex-1 min-w-0 max-w-full">
+                        <AnalysisBoard
+                          fen={learnFen}
+                          orientation={orientation}
+                          boardThemeId={boardThemeId}
+                          pieceThemeId={pieceThemeId}
+                          onMoveAttempt={onLearnerBoardMove}
+                          onFlip={() => setOrientation((o) => (o === "white" ? "black" : "white"))}
+                          onNavigate={(dir) => {
+                            if (dir === "prev" && activePath.length >= 2) {
+                              selectTreeNode(activePath[activePath.length - 2]);
+                            } else if (dir === "first") {
+                              restartLearner();
+                            } else if (dir === "next") {
+                              stepLearnerForward();
+                            }
+                          }}
+                          arrows={learnArrows}
+                          lastMoveUci={activeNode?.uci || null}
+                          showPlayback={false}
+                          boardWidth={boardSize}
+                        />
+                      </div>
+                    </div>
+                    <CapturedMaterialStrip fen={learnFen} side={bottomSide} label={bottomSide === "white" ? "White" : "Black"} />
+                  </>
+                );
+              })()}
             </div>
 
             {/* Compact Sticky Action Controls Right Beneath Board */}
@@ -1716,29 +1743,38 @@ export const OpeningExplorerView: React.FC = () => {
       {/* MODE 3: OPENING PRACTICE BOT */}
       {mode === "practice_bot" && (
         <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start w-full max-w-full min-w-0">
-          <div ref={practiceBoardRef} className="space-y-2 flex flex-col items-center w-full max-w-full min-w-0 scroll-mt-14">
-            <div className="w-full max-w-full min-w-0" style={{ maxWidth: boardSize + 28 }}>
-              <OfflineCoachBubble
-                fenBefore={practicePrevFen}
-                moveUci={practiceLastUci}
-                moveSan={practiceMoves.length ? practiceMoves[practiceMoves.length - 1] : null}
-                ply={practiceMoves.length}
-                openingName={activeFamily ? `${activeFamily.eco_min} ${activeFamily.name}` : null}
-                voiceChannel="opening"
-              />
-            </div>
-            <div className="w-full max-w-full min-w-0" style={{ maxWidth: boardSize }}>
-              <AnalysisBoard
-                fen={practiceFen}
-                orientation={practiceSide}
-                boardThemeId={boardThemeId}
-                pieceThemeId={pieceThemeId}
-                onMoveAttempt={onPracticeBotHumanMove}
-                onFlip={() => setPracticeSide((s) => (s === "white" ? "black" : "white"))}
-                onNavigate={() => {}}
-                showPlayback={false}
-                boardWidth={boardSize}
-              />
+          <div ref={practiceBoardRef} className="pt-[152px] sm:pt-[136px] space-y-2 flex flex-col items-center w-full max-w-full min-w-0 scroll-mt-14">
+            <div className="relative w-full max-w-full min-w-0 space-y-1" style={{ maxWidth: boardSize }}>
+              <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 z-10">
+                <OfflineCoachBubble
+                  fenBefore={practicePrevFen}
+                  moveUci={practiceLastUci}
+                  moveSan={practiceMoves.length ? practiceMoves[practiceMoves.length - 1] : null}
+                  ply={practiceMoves.length}
+                  openingName={activeFamily ? `${activeFamily.eco_min} ${activeFamily.name}` : null}
+                  voiceChannel="opening"
+                />
+              </div>
+              {(() => {
+                const { topSide, bottomSide } = getOrientationSides(practiceSide);
+                return (
+                  <>
+                    <CapturedMaterialStrip fen={practiceFen} side={topSide} label="Opening Bot" />
+                    <AnalysisBoard
+                      fen={practiceFen}
+                      orientation={practiceSide}
+                      boardThemeId={boardThemeId}
+                      pieceThemeId={pieceThemeId}
+                      onMoveAttempt={onPracticeBotHumanMove}
+                      onFlip={() => setPracticeSide((s) => (s === "white" ? "black" : "white"))}
+                      onNavigate={() => {}}
+                      showPlayback={false}
+                      boardWidth={boardSize}
+                    />
+                    <CapturedMaterialStrip fen={practiceFen} side={bottomSide} label="You" />
+                  </>
+                );
+              })()}
             </div>
           </div>
 

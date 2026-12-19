@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { apiRequest, downloadFileFromApi } from "./lib/api";
 import { classifyLiveMove, cpToWinProbWhite, scoreToCpWhite } from "./lib/liveClassifier";
+import { getOrientationSides } from "./lib/material";
 import { classifyMoveSound, playChessSound } from "./lib/soundAndVoice";
 import { sharedEngine } from "./lib/stockfishWorker";
 import { formatEtaLabel } from "./lib/textUtils";
@@ -42,6 +43,7 @@ import { EngineEvalResult, MoveAnalysis, SavedVariation } from "./types/chess";
 import { AnalysisBoard } from "./components/AnalysisBoard";
 import { AnalyticsView } from "./components/AnalyticsView";
 import { AuthView } from "./components/AuthView";
+import { CapturedMaterialStrip } from "./components/CapturedMaterialStrip";
 import { CoachSidebar } from "./components/CoachSidebar";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { EvalBar } from "./components/EvalBar";
@@ -931,58 +933,75 @@ export function App() {
               </div>
               )}
 
-              {/* Offline Coach Insight — crisp, non-scrollable, inline voice toggle */}
-              <div style={{ maxWidth: analysisBoardWidth + 28 }} className="w-full max-w-full min-w-0">
-                <OfflineCoachBubble
-                  fenBefore={activeFenBefore}
-                  moveUci={activeNode.id !== "root" ? activeNode.uci : null}
-                  moveSan={activeNode.id !== "root" ? activeNode.san : null}
-                  ply={activeNode.ply}
-                  moveAnalysis={activeMoveAnalysis}
-                  openingName={activeGame?.opening_name}
-                  bestMoveUci={liveEval?.best_move_uci}
-                  voiceChannel="coach"
-                />
-              </div>
-
-              <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
-                {showAnalysisEvalBar && (
-                  <EvalBar
-                    evalCp={liveEval?.eval_cp ?? activeMoveAnalysis?.eval_after_cp ?? 0}
-                    mate={liveEval?.mate ?? activeMoveAnalysis?.mate_after ?? null}
-                    orientation={boardOrientation}
-                    heightPx={analysisBoardWidth}
-                  />
-                )}
-                <div style={{ maxWidth: analysisBoardWidth }} className="flex-1 max-w-full min-w-0">
-                  <AnalysisBoard
-                    fen={activeFen}
-                    orientation={boardOrientation}
-                    boardThemeId={boardThemeId}
-                    pieceThemeId={pieceThemeId}
-                    onMoveAttempt={handleBoardMoveAttempt}
-                    onFlip={() =>
-                      setBoardOrientation(boardOrientation === "white" ? "black" : "white")
-                    }
-                    onNavigate={handleNavigate}
-                    onToggleEngine={handleToggleEngine}
-                    onHint={() => {
-                      if (liveEval?.best_move_uci) {
-                        setHintArrows([
-                          {
-                            startSquare: liveEval.best_move_uci.slice(0, 2),
-                            endSquare: liveEval.best_move_uci.slice(2, 4),
-                            color: "#f59e0b",
-                          },
-                        ]);
-                      }
-                    }}
-                    arrows={boardArrows}
-                    lastMoveUci={activeNode.uci}
-                    moveAnalysis={activeMoveAnalysis}
-                    activeNode={activeNode}
-                    boardWidth={analysisBoardWidth}
-                  />
+              {/* True upward-only Coach Bubble lock (Δy = 0px) + top/bottom captured material strips */}
+              <div className="pt-[152px] sm:pt-[136px] w-full max-w-full min-w-0 flex flex-col items-center">
+                <div
+                  className="relative w-full max-w-full min-w-0 space-y-1"
+                  style={{ maxWidth: showAnalysisEvalBar ? analysisBoardWidth + 36 : analysisBoardWidth }}
+                >
+                  <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 z-10">
+                    <OfflineCoachBubble
+                      fenBefore={activeFenBefore}
+                      moveUci={activeNode.id !== "root" ? activeNode.uci : null}
+                      moveSan={activeNode.id !== "root" ? activeNode.san : null}
+                      ply={activeNode.ply}
+                      moveAnalysis={activeMoveAnalysis}
+                      openingName={activeGame?.opening_name}
+                      bestMoveUci={liveEval?.best_move_uci}
+                      voiceChannel="coach"
+                    />
+                  </div>
+                  {(() => {
+                    const { topSide, bottomSide } = getOrientationSides(boardOrientation);
+                    const topName = topSide === "white" ? activeGame?.white_player : activeGame?.black_player;
+                    const bottomName = bottomSide === "white" ? activeGame?.white_player : activeGame?.black_player;
+                    return (
+                      <>
+                        <CapturedMaterialStrip fen={activeFen} side={topSide} label={topName} />
+                        <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
+                          {showAnalysisEvalBar && (
+                            <EvalBar
+                              evalCp={liveEval?.eval_cp ?? activeMoveAnalysis?.eval_after_cp ?? 0}
+                              mate={liveEval?.mate ?? activeMoveAnalysis?.mate_after ?? null}
+                              orientation={boardOrientation}
+                              heightPx={analysisBoardWidth}
+                            />
+                          )}
+                          <div style={{ maxWidth: analysisBoardWidth }} className="flex-1 max-w-full min-w-0">
+                            <AnalysisBoard
+                              fen={activeFen}
+                              orientation={boardOrientation}
+                              boardThemeId={boardThemeId}
+                              pieceThemeId={pieceThemeId}
+                              onMoveAttempt={handleBoardMoveAttempt}
+                              onFlip={() =>
+                                setBoardOrientation(boardOrientation === "white" ? "black" : "white")
+                              }
+                              onNavigate={handleNavigate}
+                              onToggleEngine={handleToggleEngine}
+                              onHint={() => {
+                                if (liveEval?.best_move_uci) {
+                                  setHintArrows([
+                                    {
+                                      startSquare: liveEval.best_move_uci.slice(0, 2),
+                                      endSquare: liveEval.best_move_uci.slice(2, 4),
+                                      color: "#f59e0b",
+                                    },
+                                  ]);
+                                }
+                              }}
+                              arrows={boardArrows}
+                              lastMoveUci={activeNode.uci}
+                              moveAnalysis={activeMoveAnalysis}
+                              activeNode={activeNode}
+                              boardWidth={analysisBoardWidth}
+                            />
+                          </div>
+                        </div>
+                        <CapturedMaterialStrip fen={activeFen} side={bottomSide} label={bottomName} />
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
               {/* Compact Bottom Action Bar for Review Board */}

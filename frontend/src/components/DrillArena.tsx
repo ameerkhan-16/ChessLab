@@ -11,12 +11,14 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { classifyLiveMove } from "../lib/liveClassifier";
+import { getOrientationSides } from "../lib/material";
 import { getCompletedDrillIds, markDrillCompleted } from "../lib/offlineStorage";
 import { StockfishEngineClient } from "../lib/stockfishWorker";
 import { formatEvalScore } from "../lib/themes";
 import { useResponsiveBoardSize } from "../lib/useResponsiveBoardSize";
 import { useAppStore } from "../store/useAppStore";
 import { AnalysisBoard } from "./AnalysisBoard";
+import { CapturedMaterialStrip } from "./CapturedMaterialStrip";
 import { EvalBar } from "./EvalBar";
 import { OfflineCoachBubble } from "./OfflineCoachBubble";
 
@@ -421,37 +423,50 @@ export const DrillArena: React.FC = () => {
 
   return (
     <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
-      {/* Left: EvalBar + Interactive Board + Coach Bubble + Controls */}
-      <div className="space-y-2.5 w-full" style={{ maxWidth: boardSize + 34 }}>
-        <OfflineCoachBubble
-          fenBefore={fen}
-          customHeadline={coachNote.headline}
-          customMessage={coachNote.body}
-        />
-
-        <div className="flex items-start gap-2 justify-center">
-          <EvalBar
-            evalCp={evalCp}
-            mate={mate}
-            orientation={activeDrill?.side_to_move || "white"}
-            heightPx={boardSize}
-          />
-          <div style={{ width: boardSize }} className="max-w-full min-w-0">
-            <AnalysisBoard
-              fen={fen}
-              orientation={activeDrill?.side_to_move || "white"}
-              boardThemeId={boardThemeId}
-              pieceThemeId={pieceThemeId}
-              onMoveAttempt={onDrillMove}
-              onFlip={() => {}}
-              onNavigate={() => {}}
-              arrows={arrows}
-              lastMoveUci={lastUci}
-              interactive={Boolean(activeDrill) && !thinking}
-              showPlayback={false}
-              boardWidth={boardSize}
+      {/* Left: True upward-only Coach Bubble + Material Strips + EvalBar + Board + Controls */}
+      <div className="pt-[152px] sm:pt-[136px] space-y-2 w-full" style={{ maxWidth: boardSize + 36 }}>
+        <div className="relative w-full space-y-1">
+          <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 z-10">
+            <OfflineCoachBubble
+              fenBefore={fen}
+              customHeadline={coachNote.headline}
+              customMessage={coachNote.body}
             />
           </div>
+          {(() => {
+            const orient = activeDrill?.side_to_move || "white";
+            const { topSide, bottomSide } = getOrientationSides(orient);
+            return (
+              <>
+                <CapturedMaterialStrip fen={fen} side={topSide} label={topSide === "white" ? "White" : "Black"} />
+                <div className="flex items-start gap-2 justify-center">
+                  <EvalBar
+                    evalCp={evalCp}
+                    mate={mate}
+                    orientation={orient}
+                    heightPx={boardSize}
+                  />
+                  <div style={{ width: boardSize }} className="max-w-full min-w-0">
+                    <AnalysisBoard
+                      fen={fen}
+                      orientation={orient}
+                      boardThemeId={boardThemeId}
+                      pieceThemeId={pieceThemeId}
+                      onMoveAttempt={onDrillMove}
+                      onFlip={() => {}}
+                      onNavigate={() => {}}
+                      arrows={arrows}
+                      lastMoveUci={lastUci}
+                      interactive={Boolean(activeDrill) && !thinking}
+                      showPlayback={false}
+                      boardWidth={boardSize}
+                    />
+                  </div>
+                </div>
+                <CapturedMaterialStrip fen={fen} side={bottomSide} label={bottomSide === "white" ? "White" : "Black"} />
+              </>
+            );
+          })()}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

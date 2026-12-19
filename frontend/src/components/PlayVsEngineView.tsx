@@ -38,6 +38,7 @@ import {
   saveBotDefaults,
   StarCount,
 } from "../lib/offlineStorage";
+import { getOrientationSides } from "../lib/material";
 import { classifyMoveSound, playChessSound, speakText } from "../lib/soundAndVoice";
 import { ENGINE_CATALOG, StockfishEngineClient, uciPvToSan } from "../lib/stockfishWorker";
 import {
@@ -49,6 +50,7 @@ import { useResponsiveBoardSize } from "../lib/useResponsiveBoardSize";
 import { useAppStore } from "../store/useAppStore";
 import { EngineId } from "../types/chess";
 import { AnalysisBoard } from "./AnalysisBoard";
+import { CapturedMaterialStrip } from "./CapturedMaterialStrip";
 import { EvalBar } from "./EvalBar";
 import { WorkspaceSettingsSheet } from "./WorkspaceSettingsSheet";
 
@@ -873,106 +875,120 @@ export const PlayVsEngineView: React.FC = () => {
 
         {/* Focused Match Grid — stretches cleanly to fill viewport without blank white voids */}
         <div className="grid md:grid-cols-[auto_1fr] gap-3.5 items-stretch w-full max-w-full min-w-0">
-          {/* Board Column */}
-          <div className="flex flex-col gap-2 items-center w-full max-w-full min-w-0">
-            {/* Compact Bubble-Style Bot Card directly above board (NO Coach Bubble in Bot Matches) */}
+          {/* Board Column — true upward-only bubble lock (Δy = 0px) + global captured material strips */}
+          <div className="pt-[142px] sm:pt-[126px] flex flex-col gap-2 items-center w-full max-w-full min-w-0">
             <div
-              className="w-full max-w-full min-w-0 min-h-[82px] flex flex-col justify-end"
-              style={{ maxWidth: showEvalBar ? boardSize + 28 : boardSize }}
+              className="relative w-full max-w-full min-w-0"
+              style={{ maxWidth: showEvalBar ? boardSize + 36 : boardSize }}
             >
-              {(() => {
-                const latestQuip =
-                  mode === "bots"
-                    ? chatLog[chatLog.length - 1]?.text || selectedBot.tagline
-                    : gameStatus;
-                const botAvatar = mode === "bots" ? selectedBot.avatar : "🤖";
-                const botName =
-                  mode === "bots"
-                    ? selectedBot.name
-                    : mode === "custom_engine"
-                    ? ENGINE_CATALOG.find((e) => e.id === selectedEngineId)?.shortName || "Engine"
-                    : "Engine vs Engine";
-                const botEloLabel =
-                  mode === "bots"
-                    ? String(selectedBot.elo)
-                    : mode === "custom_engine"
-                    ? `Lvl ${skillLevel}`
-                    : `${whiteBotSkill} vs ${blackBotSkill}`;
-                return (
-                  <div
-                    data-testid="bot-bubble-card"
-                    className="w-full flex items-start gap-2.5 px-3 py-2.5 rounded-lg bg-slate-900 border border-emerald-500/35 shadow-sm"
-                  >
-                    <div className="w-8 h-8 rounded-md bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center shrink-0 text-lg leading-none">
-                      {botAvatar}
-                    </div>
-                    <div className="flex-1 min-w-0 flex flex-col gap-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[13.5px] font-bold text-white truncate min-w-0">
-                          {botName}
-                        </span>
-                        <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 shrink-0">
-                          {botEloLabel}
-                        </span>
-                        {thinking && (
-                          <span className="text-[10px] font-mono text-amber-300 shrink-0">
-                            Thinking…
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = !coachVoiceEnabled;
-                            setCoachVoiceEnabledPref(next);
-                            if (next) {
-                              speakText(`${botName}. ${latestQuip}`, "coach", undefined, { force: true });
-                            }
-                          }}
-                          title={coachVoiceEnabled ? "Mute bot voice" : "Read bot quips aloud"}
-                          aria-label={coachVoiceEnabled ? "Mute bot voice" : "Enable bot voice"}
-                          className={`ml-auto w-7 h-7 rounded-md border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                            coachVoiceEnabled
-                              ? "bg-emerald-600 border-emerald-500 text-white"
-                              : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
-                          }`}
-                        >
-                          {coachVoiceEnabled ? (
-                            <Volume2 className="w-3.5 h-3.5" />
-                          ) : (
-                            <VolumeX className="w-3.5 h-3.5" />
-                          )}
-                        </button>
+              {/* Compact Bubble-Style Bot Card out of normal flow — grows strictly UPWARD */}
+              <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 z-10">
+                {(() => {
+                  const latestQuip =
+                    mode === "bots"
+                      ? chatLog[chatLog.length - 1]?.text || selectedBot.tagline
+                      : gameStatus;
+                  const botAvatar = mode === "bots" ? selectedBot.avatar : "🤖";
+                  const botName =
+                    mode === "bots"
+                      ? selectedBot.name
+                      : mode === "custom_engine"
+                      ? ENGINE_CATALOG.find((e) => e.id === selectedEngineId)?.shortName || "Engine"
+                      : "Engine vs Engine";
+                  const botEloLabel =
+                    mode === "bots"
+                      ? String(selectedBot.elo)
+                      : mode === "custom_engine"
+                      ? `Lvl ${skillLevel}`
+                      : `${whiteBotSkill} vs ${blackBotSkill}`;
+                  return (
+                    <div
+                      data-testid="bot-bubble-card"
+                      className="w-full flex items-start gap-2.5 px-3 py-2 rounded-lg bg-slate-900 border border-emerald-500/35 shadow-sm"
+                    >
+                      <div className="w-8 h-8 rounded-md bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center shrink-0 text-lg leading-none">
+                        {botAvatar}
                       </div>
-                      <p className="text-[12.5px] text-slate-200 leading-snug break-words">
-                        {latestQuip}
-                      </p>
+                      <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-[13.5px] font-bold text-white truncate min-w-0">
+                            {botName}
+                          </span>
+                          <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 shrink-0">
+                            {botEloLabel}
+                          </span>
+                          {thinking && (
+                            <span className="text-[10px] font-mono text-amber-300 shrink-0">
+                              Thinking…
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = !coachVoiceEnabled;
+                              setCoachVoiceEnabledPref(next);
+                              if (next) {
+                                speakText(`${botName}. ${latestQuip}`, "coach", undefined, { force: true });
+                              }
+                            }}
+                            title={coachVoiceEnabled ? "Mute bot voice" : "Read bot quips aloud"}
+                            aria-label={coachVoiceEnabled ? "Mute bot voice" : "Enable bot voice"}
+                            className={`ml-auto w-7 h-7 rounded-md border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                              coachVoiceEnabled
+                                ? "bg-emerald-600 border-emerald-500 text-white"
+                                : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
+                            }`}
+                          >
+                            {coachVoiceEnabled ? (
+                              <Volume2 className="w-3.5 h-3.5" />
+                            ) : (
+                              <VolumeX className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                        <p className="text-[12.5px] text-slate-200 leading-snug break-words">
+                          {latestQuip}
+                        </p>
+                      </div>
                     </div>
+                  );
+                })()}
+              </div>
+
+              {(() => {
+                const { topSide, bottomSide } = getOrientationSides(humanColor);
+                const oppLabel =
+                  mode === "bots" ? selectedBot.name : mode === "custom_engine" ? "Engine" : undefined;
+                const playerLabel = mode === "engine_vs_engine" ? undefined : user?.username || "You";
+                return (
+                  <div className="space-y-1">
+                    <CapturedMaterialStrip fen={fen} side={topSide} label={oppLabel} />
+                    <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
+                      {showEvalBar && (
+                        <EvalBar evalCp={evalCp} mate={mate} orientation={humanColor} heightPx={boardSize} />
+                      )}
+                      <div style={{ maxWidth: boardSize }} className="flex-1 max-w-full min-w-0">
+                        <AnalysisBoard
+                          fen={fen}
+                          orientation={humanColor}
+                          boardThemeId={boardThemeId}
+                          pieceThemeId={pieceThemeId}
+                          onMoveAttempt={onHumanMove}
+                          onFlip={() => setHumanColor((c) => (c === "white" ? "black" : "white"))}
+                          onNavigate={() => {}}
+                          arrows={hintArrows}
+                          highlightSquares={hintHighlightSqs}
+                          lastMoveUci={lastMoveUci}
+                          interactive={mode !== "engine_vs_engine" && !gameOver}
+                          showPlayback={false}
+                          boardWidth={boardSize}
+                        />
+                      </div>
+                    </div>
+                    <CapturedMaterialStrip fen={fen} side={bottomSide} label={playerLabel} />
                   </div>
                 );
               })()}
-            </div>
-
-            <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
-              {showEvalBar && (
-                <EvalBar evalCp={evalCp} mate={mate} orientation={humanColor} heightPx={boardSize} />
-              )}
-              <div style={{ maxWidth: boardSize }} className="flex-1 max-w-full min-w-0">
-                <AnalysisBoard
-                  fen={fen}
-                  orientation={humanColor}
-                  boardThemeId={boardThemeId}
-                  pieceThemeId={pieceThemeId}
-                  onMoveAttempt={onHumanMove}
-                  onFlip={() => setHumanColor((c) => (c === "white" ? "black" : "white"))}
-                  onNavigate={() => {}}
-                  arrows={hintArrows}
-                  highlightSquares={hintHighlightSqs}
-                  lastMoveUci={lastMoveUci}
-                  interactive={mode !== "engine_vs_engine" && !gameOver}
-                  showPlayback={false}
-                  boardWidth={boardSize}
-                />
-              </div>
             </div>
           </div>
 
