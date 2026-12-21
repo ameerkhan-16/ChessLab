@@ -42,8 +42,8 @@ const ALL_CLS: MoveClassification[] = [
   "good",
   "book",
   "inaccuracy",
-  "missed_win",
   "mistake",
+  "missed_win",
   "blunder",
 ];
 

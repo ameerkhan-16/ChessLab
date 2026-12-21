@@ -2237,7 +2237,7 @@ export const TrainingView: React.FC = () => {
           <div className="space-y-1 w-full max-w-full min-w-0" style={{ maxWidth: boardSize + 36 }}>
             <CapturedMaterialStrip fen={activeLiveFen} side="black" label={activeLiveGame?.black_player || "Black"} />
             <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
-              <EvalBar evalCp={liveEvalCp} mate={liveMate} orientation="white" heightPx={boardSize} />
+              <EvalBar evalCp={liveEvalCp} mate={liveMate} orientation="white" heightPx={boardSize} fen={activeLiveFen} />
               <div style={{ maxWidth: boardSize }} className="flex-1 max-w-full min-w-0">
                 <AnalysisBoard
                   fen={activeLiveFen}

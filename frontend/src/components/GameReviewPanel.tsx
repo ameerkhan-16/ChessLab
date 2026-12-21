@@ -35,8 +35,8 @@ const ORDERED_CLASSIFICATIONS: MoveClassification[] = [
   "good",
   "book",
   "inaccuracy",
-  "missed_win",
   "mistake",
+  "missed_win",
   "blunder",
 ];
 

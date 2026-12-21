@@ -64,7 +64,14 @@ export const DrillArena: React.FC = () => {
   const [drills, setDrills] = useState<DrillItem[]>([]);
   const [category, setCategory] = useState<"all" | "endgame" | "tactical" | "positional">("all");
   const [subFilter, setSubFilter] = useState<string>("all");
-  const [activeDrillId, setActiveDrillId] = useState<string>("");
+  const [activeDrillId, setActiveDrillId] = useState<string>(() => {
+    try {
+      return localStorage.getItem("chesslab_active_drill_id") || "";
+    } catch {
+      return "";
+    }
+  });
+  const [drillView, setDrillView] = useState<"list" | "board">("list");
   const [completedIds, setCompletedIds] = useState<Set<string>>(() => getCompletedDrillIds());
   const recordDrillDone = (id: string) => {
     setCompletedIds(markDrillCompleted(id));
@@ -91,8 +98,19 @@ export const DrillArena: React.FC = () => {
     apiRequest<DrillItem[]>("/api/training/drills")
       .then((list) => {
         setDrills(list);
-        if (list[0]) {
-          startDrill(list[0]);
+        if (list.length > 0) {
+          const done = getCompletedDrillIds();
+          let savedId = "";
+          try {
+            savedId = localStorage.getItem("chesslab_active_drill_id") || "";
+          } catch {
+            // ignore
+          }
+          const saved = list.find((d) => d.id === savedId);
+          const firstIncomplete = list.find((d) => !done.has(d.id));
+          const initial = saved || firstIncomplete || list[0];
+          setActiveDrillId(initial.id);
+          startDrill(initial);
         }
       })
       .catch(() => {});
@@ -496,8 +514,168 @@ export const DrillArena: React.FC = () => {
 
   const boardSize = useResponsiveBoardSize(460, 290);
 
+  const openDrill = (d: DrillItem) => {
+    try {
+      localStorage.setItem("chesslab_active_drill_id", d.id);
+    } catch {
+      // ignore
+    }
+    startDrill(d);
+    setDrillView("board");
+  };
+
+  const goNextDrill = () => {
+    const pool = filteredDrills.length > 0 ? filteredDrills : drills;
+    if (pool.length === 0) return;
+    const idx = pool.findIndex((d) => d.id === activeDrill?.id);
+    const next = pool[(idx + 1) % pool.length];
+    if (next) openDrill(next);
+  };
+
+  // Step 1: Isolated Drills Library List
+  if (drillView === "list") {
+    return (
+      <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Swords className="w-4 h-4 text-emerald-400" />
+              Interactive Drills vs Stockfish ({drills.length} Drills)
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              Pick any Endgame, Tactical, or Positional drill to open its focused Drill Board.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono text-emerald-400">
+              Completed: {completedIds.size}/{drills.length}
+            </span>
+            {activeDrill && (
+              <button
+                type="button"
+                onClick={() => openDrill(activeDrill)}
+                className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Play className="w-3 h-3" />
+                Resume Drill
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Category Pills */}
+        <div className="flex flex-wrap gap-1.5 text-xs">
+          {(
+            [
+              ["all", `All (${counts.all})`],
+              ["endgame", `Endgame (${counts.endgame})`],
+              ["tactical", `Tactical (${counts.tactical})`],
+              ["positional", `Positional (${counts.positional})`],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                setCategory(id);
+                setSubFilter("all");
+              }}
+              className={`px-3 py-1.5 rounded-lg border font-medium cursor-pointer ${
+                category === id
+                  ? "border-emerald-500 bg-emerald-600 text-white"
+                  : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* Subcategory filter */}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <select
+            value={subFilter}
+            onChange={(e) => setSubFilter(e.target.value)}
+            className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800"
+          >
+            <option value="all">All Subcategories ({filteredDrills.length})</option>
+            {subcategories.map((sc) => (
+              <option key={sc} value={sc}>
+                {sc}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Drill Cards */}
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 content-start">
+          {filteredDrills.map((d) => {
+            const isSelected = activeDrill?.id === d.id;
+            const isDone = completedIds.has(d.id);
+            return (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => openDrill(d)}
+                className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${
+                  isSelected
+                    ? "border-emerald-500 bg-emerald-500/10"
+                    : "border-slate-800 bg-slate-950 hover:border-slate-700"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+                    {d.category} • {d.subcategory}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {isDone && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                      {d.difficulty}
+                    </span>
+                  </div>
+                </div>
+                <div className="font-semibold text-white mt-1 flex items-center gap-1.5">
+                  <Play className="w-3 h-3 text-emerald-400 shrink-0" />
+                  <span className="truncate">{d.title}</span>
+                </div>
+                <div className="text-[11px] text-slate-400 mt-1 line-clamp-2">{d.coach_intro}</div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // Step 2: Isolated Focused Drill Board View
   return (
-    <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
+    <div className="space-y-3 w-full max-w-full min-w-0">
+      <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <button
+          type="button"
+          onClick={() => setDrillView("list")}
+          className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium inline-flex items-center gap-1 cursor-pointer"
+        >
+          ← Back to Drills
+        </button>
+        <div className="min-w-0 flex-1 text-center sm:text-left">
+          <div className="font-semibold text-white truncate">{activeDrill?.title || "Drill"}</div>
+          {activeDrill && (
+            <div className="text-[10.5px] text-slate-400 truncate">
+              {activeDrill.category} • {activeDrill.subcategory} • Goal: {GOAL_LABELS[activeDrill.goal_type]}
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={goNextDrill}
+          className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+        >
+          Next Drill →
+        </button>
+      </div>
+
+      <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
       {/* Left: True upward-only Coach Bubble + Material Strips + EvalBar + Board + Controls */}
       <div className="pt-[152px] sm:pt-[136px] space-y-2 w-full" style={{ maxWidth: boardSize + 36 }}>
         <div className="relative w-full space-y-1">
@@ -520,6 +698,7 @@ export const DrillArena: React.FC = () => {
                     mate={mate}
                     orientation={orient}
                     heightPx={boardSize}
+                    fen={fen}
                   />
                   <div style={{ width: boardSize }} className="max-w-full min-w-0">
                     <AnalysisBoard
@@ -718,12 +897,22 @@ export const DrillArena: React.FC = () => {
               : movesSan.map((s, i) => `${i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : ""}${s} `)}
           </div>
           {drillCompleted && (
-            <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold shrink-0">
-              <CheckCircle2 className="w-4 h-4" />
-              Completed
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                <CheckCircle2 className="w-4 h-4" />
+                Completed
+              </span>
+              <button
+                type="button"
+                onClick={goNextDrill}
+                className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+              >
+                Next Drill →
+              </button>
+            </div>
           )}
         </div>
+      </div>
       </div>
     </div>
   );

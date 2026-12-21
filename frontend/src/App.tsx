@@ -283,6 +283,18 @@ export function App() {
       }
     }
 
+    const prevNode = findParentById(variationTree, pending.nodeId);
+    const prevParent = prevNode ? findParentById(variationTree, prevNode.id) : null;
+    const prevAnalysis =
+      prevParent && prevNode
+        ? activeReview?.moves_analysis?.find((m) => m.ply === prevNode.ply) ||
+          customMoveAnalyses[prevNode.id] ||
+          null
+        : null;
+    const isOpeningPhaseBook =
+      Boolean(activeReview?.summary?.book_depth) &&
+      pending.ply <= (activeReview?.summary?.book_depth || 0);
+
     const analysis = classifyLiveMove({
       fenBefore: pending.fenBefore,
       fenAfter: pending.fenAfter,
@@ -298,6 +310,8 @@ export function App() {
       bestMoveUciBefore: beforeEval.best_move_uci,
       bestMoveSanBefore: bestSanBefore,
       secondLineWinGap: secondGap,
+      inBook: isOpeningPhaseBook,
+      prevOpponentClassification: prevAnalysis?.classification || null,
     });
     setCustomMoveAnalyses((prev) => ({ ...prev, [pending.nodeId]: analysis }));
   }, [liveEval]);
@@ -650,10 +664,7 @@ export function App() {
               : "bg-[#0c0e11] border-[var(--cl-border)]"
           }`}
         >
-        <div
-          style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}
-          className="max-w-[1600px] mx-auto px-2.5 sm:px-5 h-auto min-h-12 py-1.5 sm:py-0 flex items-center justify-between gap-2"
-        >
+        <div className="max-w-[1600px] mx-auto px-2.5 sm:px-5 h-12 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <div className="flex items-center gap-1.5 sm:gap-2 font-semibold text-sm tracking-tight shrink-0">
               <div className="w-7 h-7 rounded-md bg-emerald-600 text-white flex items-center justify-center shrink-0">
@@ -1029,6 +1040,7 @@ export function App() {
                               mate={liveEval?.mate ?? activeMoveAnalysis?.mate_after ?? null}
                               orientation={boardOrientation}
                               heightPx={analysisBoardWidth}
+                              fen={activeFen}
                             />
                           )}
                           <div style={{ maxWidth: analysisBoardWidth }} className="flex-1 max-w-full min-w-0">
@@ -1298,12 +1310,30 @@ export function App() {
                       Move-by-Move Review
                     </button>
                   </div>
-                  <div className="pt-2 border-t border-slate-800 flex justify-end">
+                  <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                      <span>Depth</span>
+                      <select
+                        value={engineSettings.depth}
+                        onChange={(e) =>
+                          useAppStore.getState().setEngineSettings({ depth: Number(e.target.value) })
+                        }
+                        title="Game Review search depth (up to 60)"
+                        className="h-8 px-2 rounded-md bg-slate-950 border border-slate-700 text-xs font-mono text-slate-200 cursor-pointer"
+                      >
+                        {[10, 12, 14, 16, 18, 20, 24, 30, 40, 50, 60].map((d) => (
+                          <option key={d} value={d}>
+                            Depth {d}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <button
                       type="button"
                       onClick={handleRunGameReview}
-                      className="h-7 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium cursor-pointer"
+                      className="h-8 px-3 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
                     >
+                      <Sparkles className="w-3.5 h-3.5" />
                       Re-run Review
                     </button>
                   </div>

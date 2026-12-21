@@ -25,6 +25,7 @@ Documented Classification Algorithm:
    - blunder: win_loss > 20.0.
 5. Per-move Accuracy:
    acc = clamp(103.1668 * exp(-0.04354 * win_loss) - 3.1669, 0, 100)
+   with an already-lost centipawn penalty when win_before <= 25% and cp_loss >= 80.
 """
 import math
 from typing import Any, Dict, List, Optional
@@ -58,8 +59,15 @@ def cp_to_win_prob_white(cp: int) -> float:
 def move_accuracy_from_win_loss(win_loss: float) -> float:
     if win_loss <= 0:
         return 100.0
-    raw = 103.1668 * math.exp(-0.068 * win_loss) - 3.1669
+    raw = 103.1668 * math.exp(-0.04354 * win_loss) - 3.1669
     return round(max(0.0, min(100.0, raw)), 2)
+
+
+def move_accuracy_with_context(win_loss: float, win_before: float, effective_cp_loss: int) -> float:
+    acc = move_accuracy_from_win_loss(win_loss)
+    if win_before <= 25.0 and effective_cp_loss >= 80:
+        acc = max(0.0, acc - min(55.0, (effective_cp_loss - 50) * 0.14))
+    return round(acc, 2)
 
 
 def _material_balance(board: chess.Board, color: chess.Color) -> int:
@@ -88,37 +96,55 @@ def _determine_phase(board: chess.Board, ply: int, in_book: bool) -> str:
     return "middlegame"
 
 
+def _compute_static_exchange_eval(fen_before: str, move_uci: str) -> int:
+    try:
+        board = chess.Board(fen_before)
+        move = chess.Move.from_uci(move_uci)
+        moving_piece = board.piece_at(move.from_square)
+        if moving_piece is None:
+            return 0
+        captured = board.piece_at(move.to_square)
+        target_val = PIECE_CP[chess.PAWN] if board.is_en_passant(move) else (PIECE_CP[captured.piece_type] if captured else 0)
+        gain = [target_val]
+        on_sq_val = PIECE_CP[move.promotion] if move.promotion else PIECE_CP[moving_piece.piece_type]
+        board.push(move)
+        for _ in range(16):
+            legal = [m for m in board.legal_moves if m.to_square == move.to_square]
+            if not legal:
+                break
+            legal.sort(key=lambda m: PIECE_CP[board.piece_at(m.from_square).piece_type])
+            best = legal[0]
+            nxt_val = PIECE_CP[best.promotion] if best.promotion else PIECE_CP[board.piece_at(best.from_square).piece_type]
+            gain.append(on_sq_val - gain[-1])
+            on_sq_val = nxt_val
+            board.push(best)
+        for i in range(len(gain) - 2, 0, -1):
+            gain[i - 1] = -max(-gain[i - 1], gain[i])
+        return gain[0]
+    except Exception:
+        return 0
+
+
 def _is_sacrifice_move(fen_before: str, move_uci: str) -> bool:
-    board = chess.Board(fen_before)
-    mover = board.turn
-    move = chess.Move.from_uci(move_uci)
-    moving_piece = board.piece_at(move.from_square)
-    if moving_piece is None or moving_piece.piece_type == chess.PAWN:
+    try:
+        see = _compute_static_exchange_eval(fen_before, move_uci)
+        if see <= -200:
+            return True
+        board = chess.Board(fen_before)
+        mover = board.turn
+        move = chess.Move.from_uci(move_uci)
+        moving_piece = board.piece_at(move.from_square)
+        if moving_piece is None or moving_piece.piece_type == chess.PAWN:
+            return False
+        captured = board.piece_at(move.to_square)
+        cap_val = PIECE_CP[captured.piece_type] if captured else 0
+        board.push(move)
+        moved_val = PIECE_CP[moving_piece.piece_type]
+        attacked_by_opp = board.attackers(not mover, move.to_square)
+        defended_by_me = board.attackers(mover, move.to_square)
+        return bool(attacked_by_opp and moved_val - cap_val >= 200 and not defended_by_me)
+    except Exception:
         return False
-
-    mat_before = _material_balance(board, mover) - _material_balance(board, not mover)
-    captured = board.piece_at(move.to_square)
-    cap_val = PIECE_CP[captured.piece_type] if captured else 0
-
-    board.push(move)
-    # Check if moved piece lands on a square attacked by opponent and worth more than capture,
-    # or leaves a higher-value piece undefended/attacked.
-    attacked_by_opp = board.attackers(not mover, move.to_square)
-    defended_by_me = board.attackers(mover, move.to_square)
-    moved_val = PIECE_CP[moving_piece.piece_type]
-
-    if attacked_by_opp and moved_val > cap_val + 100:
-        if not defended_by_me:
-            return True
-        min_opp_val = min(
-            PIECE_CP[board.piece_at(sq).piece_type]
-            for sq in attacked_by_opp
-            if board.piece_at(sq) is not None
-        )
-        if min_opp_val + 50 < moved_val:
-            return True
-    mat_after = _material_balance(board, mover) - _material_balance(board, not mover)
-    return mat_after < mat_before - 100
 
 
 def _uci_to_san(fen: str, uci: Optional[str]) -> Optional[str]:
@@ -143,23 +169,23 @@ def estimate_game_rating(
     mistake_rate: float = 0.0,
     blunder_rate: float = 0.0,
 ) -> int:
-    """Estimate single-game performance rating from accuracy, ACPL, blunder/mistake rates, length, and opponent Elo."""
+    """Estimate single-game performance rating (200-3000) matching offlineReviewEngine.ts."""
     acc = max(0.0, min(100.0, accuracy))
-    acc_score = 300.0 + ((acc / 100.0) ** 2.15) * 2350.0
-    acpl_score = 2550.0 - 390.0 * math.log1p(max(0.0, acpl) / 2.2)
-    perf = 0.58 * acc_score + 0.42 * acpl_score
-    perf -= min(320.0, blunder_rate * 950.0 + mistake_rate * 280.0)
+    acc_score = 100.0 + ((acc / 100.0) ** 2.35) * 2650.0
+    acpl_score = 2500.0 - 540.0 * math.log1p(max(0.0, acpl) / 3.5)
+    perf = 0.62 * acc_score + 0.38 * acpl_score
+    perf -= min(700.0, blunder_rate * 1400.0 + mistake_rate * 380.0)
 
-    if opponent_elo and 400 <= opponent_elo <= 3200:
-        res_bonus = 75.0 if result_for_side == "win" else -65.0 if result_for_side == "loss" else 5.0
-        perf = 0.78 * perf + 0.22 * (opponent_elo + res_bonus)
+    if opponent_elo and 200 <= opponent_elo <= 3200:
+        res_bonus = 90.0 if result_for_side == "win" else -80.0 if result_for_side == "loss" else 5.0
+        perf = 0.85 * perf + 0.15 * (opponent_elo + res_bonus)
 
-    if move_count < 15:
-        weight = max(0.25, move_count / 15.0)
-        baseline = float(opponent_elo) if (opponent_elo and 400 <= opponent_elo <= 3200) else 1200.0
+    if move_count < 10 and accuracy >= 60.0:
+        weight = max(0.45, move_count / 10.0)
+        baseline = float(opponent_elo) if (opponent_elo and 200 <= opponent_elo <= 3200) else 1200.0
         perf = weight * perf + (1.0 - weight) * baseline
 
-    return int(max(400, min(3000, round(perf / 10.0) * 10)))
+    return int(max(200, min(3000, round(perf / 10.0) * 10)))
 
 
 def analyze_game_review(
@@ -279,8 +305,8 @@ def analyze_game_review(
         prev_opp_blunder_or_mistake = prev_cls in ("mistake", "blunder")
 
         # Book moves run first after checkmate: ALWAYS `book` (never miss/inaccuracy/mistake),
-        # unless the engine finds a catastrophic blunder (> 18% win% drop, e.g. hanging a piece/mate).
-        is_book_move = in_book and win_loss <= 18.0
+        # only stripping book status on extreme blunders (> 30% win% drop).
+        is_book_move = in_book and win_loss <= 30.0
         effective_win_loss = 0.0 if (is_best_played or is_checkmate_after or is_book_move) else win_loss
         effective_cp_loss = 0 if (is_best_played or is_checkmate_after or is_book_move) else capped_cp_loss
 
@@ -293,25 +319,20 @@ def analyze_game_review(
             classification = "brilliant"
         elif (is_best_played or effective_win_loss <= 1.5) and win_mover_before <= 85.0 and second_best_gap >= 8.0:
             classification = "great"
-        elif is_best_played or effective_win_loss <= 1.5:
+        elif is_best_played or effective_win_loss <= 1.0:
             classification = "best"
         elif (
             (is_forced_mate_before and not is_forced_mate_after and win_mover_after >= 40.0)
-            or (
-                prev_opp_blunder_or_mistake
-                and win_mover_before >= 82.0
-                and effective_win_loss >= 18.0
-                and win_mover_after >= 45.0
-            )
+            or (win_mover_before >= 68.0 and effective_win_loss >= 15.0 and win_mover_after >= 40.0)
         ):
             classification = "missed_win"
-        elif effective_win_loss <= 4.0:
+        elif effective_win_loss <= 2.5:
             classification = "excellent"
-        elif effective_win_loss <= 8.0:
+        elif effective_win_loss <= 5.5:
             classification = "good"
-        elif effective_win_loss <= 14.0:
+        elif effective_win_loss <= 10.5:
             classification = "inaccuracy"
-        elif effective_win_loss <= 24.0:
+        elif effective_win_loss <= 20.0:
             classification = "mistake"
         else:
             classification = "blunder"
@@ -319,10 +340,11 @@ def analyze_game_review(
         if is_best_played and classification not in ("book", "brilliant", "great"):
             classification = "best"
 
-        acc = move_accuracy_from_win_loss(effective_win_loss)
+        acc = move_accuracy_with_context(effective_win_loss, win_mover_before, effective_cp_loss)
         counts[color][classification] += 1
         accuracies[color].append(acc)
-        cpls[color].append(effective_cp_loss)
+        if classification != "book":
+            cpls[color].append(effective_cp_loss)
         phase_acc[color][phase].append(acc)
 
         move_record = {
@@ -336,7 +358,7 @@ def analyze_game_review(
             "phase": phase,
             "classification": classification,
             "accuracy": acc,
-            "cp_loss": capped_cp_loss,
+            "cp_loss": effective_cp_loss,
             "win_loss": round(win_loss, 2),
             "win_prob_before": round(win_mover_before, 2),
             "win_prob_after": round(win_mover_after, 2),
@@ -355,7 +377,7 @@ def analyze_game_review(
             "label": f"{move_item['move_number']}{'.' if color == 'white' else '...'} {move_item['san']}",
             "eval_cp": max(-1200, min(1200, cp_white_after)),
             "raw_cp": cp_white_after,
-            "mate": ev_after.get("mate"),
+            "mate": effective_mate_after,
             "win_prob_white": round(win_white_after, 2),
             "classification": classification,
         })
@@ -363,9 +385,9 @@ def analyze_game_review(
     def _avg(vals: List[float]) -> float:
         return round(sum(vals) / len(vals), 2) if vals else 0.0
 
-    # Critical moments: top 5 highest win_loss or swing moves
+    # Critical moments: top 5 highest win_loss or swing moves (excluding checkmating moves)
     critical_candidates = sorted(
-        analyzed_moves,
+        [m for m in analyzed_moves if not str(m.get("san") or "").endswith("#")],
         key=lambda m: abs(m["win_prob_after"] - m["win_prob_before"]) + (10 if m["classification"] in ("blunder", "missed_win", "brilliant", "great") else 0),
         reverse=True,
     )[:5]
@@ -390,8 +412,42 @@ def analyze_game_review(
     w_strongest, w_weakest = _pick_extremes("white")
     b_strongest, b_weakest = _pick_extremes("black")
 
-    w_acc = _avg(accuracies["white"])
-    b_acc = _avg(accuracies["black"])
+    # Lichess-style game accuracy over the FULL ply-by-ply win% series (excluding book moves)
+    full_win_series = [
+        m["win_prob_after"] if m["color"] == "white" else 100.0 - m["win_prob_after"]
+        for m in analyzed_moves
+    ]
+    full_win_size = max(2, min(8, round(len(full_win_series) / 10)))
+    ply_weights = []
+    for i in range(len(full_win_series)):
+        start = max(0, i - full_win_size // 2)
+        end = min(len(full_win_series), start + full_win_size)
+        sl = full_win_series[start:end]
+        if len(sl) < 2:
+            ply_weights.append(1.0)
+        else:
+            mean = sum(sl) / len(sl)
+            var = sum((x - mean) ** 2 for x in sl) / len(sl)
+            ply_weights.append(max(0.5, min(12.0, math.sqrt(var))))
+
+    def _lichess_side_acc(side: str) -> float:
+        accs = []
+        ws = []
+        for i, m in enumerate(analyzed_moves):
+            if m["color"] != side or m["classification"] == "book":
+                continue
+            accs.append(max(0.0, min(100.0, m["accuracy"])))
+            ws.append(ply_weights[i])
+        if not accs:
+            return 100.0
+        tw = sum(ws)
+        vw = sum(a * w for a, w in zip(accs, ws)) / tw if tw > 0 else sum(accs) / len(accs)
+        hs = sum(1.0 / max(0.1, a) for a in accs)
+        hm = len(accs) / hs
+        return round(max(0.0, min(100.0, (vw + hm) / 2.0)), 2)
+
+    w_acc = _lichess_side_acc("white")
+    b_acc = _lichess_side_acc("black")
     w_acpl = _avg(cpls["white"])
     b_acpl = _avg(cpls["black"])
     w_res = "win" if result == "1-0" else "loss" if result == "0-1" else "draw" if result == "1/2-1/2" else None
@@ -454,8 +510,9 @@ def analyze_game_review(
         "eval_series": eval_series,
         "algorithm_notes": (
             "Classifications use logistic Win Probability W(cp)=50+50*(2/(1+exp(-0.00368208*cp))-1), "
-            "per-move accuracy 103.1668*exp(-0.04354*win_loss)-3.1669, ECO book matching, "
-            "and python-chess sacrifice detection."
+            "per-move accuracy 103.1668*exp(-0.04354*win_loss)-3.1669 (with already-lost cp penalty), "
+            "Lichess-style full-series volatility + harmonic mean game accuracy (book excluded), "
+            "ECO book matching, and SEE (>=200cp) sacrifice detection."
         ),
     }
 

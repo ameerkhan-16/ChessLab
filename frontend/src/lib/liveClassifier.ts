@@ -1,20 +1,22 @@
 import { Chess } from "chess.js";
 import { MoveAnalysis, MoveClassification } from "../types/chess";
+import { isSacrificeMove } from "./offlineReviewEngine";
 
 export function scoreToCpWhite(evalCp: number | null | undefined, mate: number | null | undefined): number {
   if (mate !== null && mate !== undefined) {
-    return mate > 0 ? 10000 - Math.min(900, Math.abs(mate) * 10) : -10000 + Math.min(900, Math.abs(mate) * 10);
+    return mate > 0 ? 10000 : -10000;
   }
   return evalCp ?? 0;
 }
 
 export function cpToWinProbWhite(cpWhite: number): number {
-  const clamped = Math.max(-1500, Math.min(1500, cpWhite));
+  const clamped = Math.max(-3000, Math.min(3000, cpWhite));
   return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
 }
 
 export function moveAccuracyFromWinLoss(winLoss: number): number {
-  const acc = 103.1668 * Math.exp(-0.068 * Math.max(0, winLoss)) - 3.1669;
+  if (winLoss <= 0) return 100;
+  const acc = 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669;
   return Math.round(Math.max(0, Math.min(100, acc)) * 10) / 10;
 }
 
@@ -29,7 +31,7 @@ export function estimateGameRatingClient(
 ): number {
   const acc = Math.max(0, Math.min(100, accuracy));
   const accScore = 100 + Math.pow(acc / 100, 2.35) * 2650;
-  const acplScore = 2600 - 460 * Math.log1p(Math.max(0, acpl) / 2.0);
+  const acplScore = 2500 - 540 * Math.log1p(Math.max(0, acpl) / 3.5);
   let perf = 0.62 * accScore + 0.38 * acplScore;
 
   perf -= Math.min(700, blunderRate * 1400 + mistakeRate * 380);
@@ -119,31 +121,41 @@ export function classifyLiveMove(params: {
   let classification: MoveClassification;
   if (isCheckmateAfter) {
     classification = "best";
-  } else if (params.inBook) {
+  } else if (params.inBook && winLoss <= 30.0) {
     classification = "book";
+  } else if (
+    (isBest || effectiveWinLoss <= 1.5) &&
+    winMoverBefore < 95.0 &&
+    winMoverAfter >= 45.0 &&
+    isSacrificeMove(params.fenBefore, params.moveUci)
+  ) {
+    classification = "brilliant";
   } else if ((isBest || effectiveWinLoss <= 1.5) && winMoverBefore <= 85 && secondGap >= 8.0) {
     classification = "great";
-  } else if (isBest || effectiveWinLoss <= 1.5) {
+  } else if (isBest || effectiveWinLoss <= 1.0) {
     classification = "best";
   } else if (
     (isForcedMateBefore && !isForcedMateAfter && winMoverAfter >= 40.0) ||
-    (prevOppWasBlunderOrMistake &&
-      winMoverBefore >= 82.0 &&
-      effectiveWinLoss >= 18.0 &&
-      winMoverAfter >= 45.0)
+    (winMoverBefore >= 68.0 && effectiveWinLoss >= 15.0 && winMoverAfter >= 40.0)
   ) {
     classification = "missed_win";
-  } else if (effectiveWinLoss <= 4.0) {
+  } else if (effectiveWinLoss <= 2.5) {
     classification = "excellent";
-  } else if (effectiveWinLoss <= 8.0) {
+  } else if (effectiveWinLoss <= 5.5) {
     classification = "good";
-  } else if (effectiveWinLoss <= 14.0) {
+  } else if (effectiveWinLoss <= 10.5) {
     classification = "inaccuracy";
-  } else if (effectiveWinLoss <= 24.0) {
+  } else if (effectiveWinLoss <= 20.0) {
     classification = "mistake";
   } else {
     classification = "blunder";
   }
+
+  let acc = moveAccuracyFromWinLoss(effectiveWinLoss);
+  if (winMoverBefore <= 25.0 && effectiveCpLoss >= 80) {
+    acc = Math.max(0, acc - Math.min(55, (effectiveCpLoss - 50) * 0.14));
+  }
+  acc = Math.round(acc * 10) / 10;
 
   return {
     ply: params.ply,
@@ -155,7 +167,7 @@ export function classifyLiveMove(params: {
     fen_after: params.fenAfter,
     phase: params.ply <= 16 ? "opening" : params.ply <= 56 ? "middlegame" : "endgame",
     classification,
-    accuracy: moveAccuracyFromWinLoss(effectiveWinLoss),
+    accuracy: acc,
     cp_loss: effectiveCpLoss,
     win_loss: Math.round(effectiveWinLoss * 100) / 100,
     win_prob_before: Math.round(winMoverBefore * 100) / 100,

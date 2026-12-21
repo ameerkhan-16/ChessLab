@@ -230,7 +230,7 @@ def detect_opening(moves_san: List[str], epds: Optional[List[str]] = None) -> tu
         for idx in range(min(len(epds), 24), 0, -1):
             if epds[idx - 1] in _BY_EPD:
                 best_entry = _BY_EPD[epds[idx - 1]]
-                best_depth = idx - 1
+                best_depth = idx
                 break
 
     if best_entry:

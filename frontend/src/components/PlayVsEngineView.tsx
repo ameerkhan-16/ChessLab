@@ -1064,7 +1064,7 @@ export const PlayVsEngineView: React.FC = () => {
                     </div>
                     <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
                       {showEvalBar && (
-                        <EvalBar evalCp={evalCp} mate={mate} orientation={humanColor} heightPx={boardSize} />
+                        <EvalBar evalCp={evalCp} mate={mate} orientation={humanColor} heightPx={boardSize} fen={displayedPosition.fen} />
                       )}
                       <div style={{ maxWidth: boardSize }} className="flex-1 max-w-full min-w-0">
                         <AnalysisBoard

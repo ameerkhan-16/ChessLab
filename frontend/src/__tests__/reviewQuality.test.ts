@@ -210,6 +210,44 @@ describe("Phase 3 game review quality", () => {
     expect(live.cp_loss).toBe(0);
   });
 
+  it("missing a free piece (~75% winBefore, >= 15% drop, >= 40% winAfter) classifies as missed_win, not mistake", () => {
+    const missedFreePiece = classifyLiveMove({
+      fenBefore: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1",
+      fenAfter: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      moveUci: "d2d4",
+      moveSan: "d4",
+      ply: 10,
+      moveNumber: 5,
+      color: "white",
+      evalBeforeCp: 310, // ~75.8% win
+      mateBefore: null,
+      evalAfterCp: 90, // ~58.2% win -> ~17.6% drop, >= 40% winAfter
+      mateAfter: null,
+      bestMoveUciBefore: "e2e4",
+      bestMoveSanBefore: "e4",
+    });
+    expect(missedFreePiece.classification).toBe("missed_win");
+  });
+
+  it("scores already-lost blunders with cp penalty so accuracy isn't falsely inflated", () => {
+    const lostSlip = classifyLiveMove({
+      fenBefore: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1",
+      fenAfter: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      moveUci: "h2h3",
+      moveSan: "h3",
+      ply: 20,
+      moveNumber: 10,
+      color: "white",
+      evalBeforeCp: -400, // ~18.6% win (already lost)
+      mateBefore: null,
+      evalAfterCp: -700, // ~7.1% win (huge 300cp drop)
+      mateAfter: null,
+      bestMoveUciBefore: "e2e4",
+      bestMoveSanBefore: "e4",
+    });
+    expect(lostSlip.accuracy).toBeLessThan(70);
+  });
+
   it("scores blunder-heavy games with low accuracy (< 60%) and low Game Performance (< 800)", () => {
     // 10-move blunder-heavy side with frequent 15–30% win% drops
     const moveAccs = [92, 42, 18, 25, 85, 22, 15, 30, 75, 20];
@@ -217,13 +255,14 @@ describe("Phase 3 game review quality", () => {
     const gameAcc = computeLichessGameAccuracy(moveAccs, winProbs);
     expect(gameAcc).toBeLessThan(60);
 
-    // Individual big blunder drop (~25% win loss) pulls accuracy down sharply
-    expect(moveAccuracyFromWinLoss(25)).toBeLessThan(20);
+    // Standard Lichess -0.04354 decay: 25% drop -> ~31.5% (no longer crushed to ~3%)
+    expect(moveAccuracyFromWinLoss(25)).toBeGreaterThan(25);
+    expect(moveAccuracyFromWinLoss(25)).toBeLessThan(40);
 
     const weakRating = estimateGameRating(49.4, 180, 20, 1200, "loss", 0.25, 0.3);
     const strongRating = estimateGameRating(75, 55, 20, 1200, "win", 0.05, 0.0);
     expect(weakRating).toBeLessThan(800);
     expect(strongRating - weakRating).toBeGreaterThan(500);
-    expect(estimateGameRatingClient(49.4, 180, 20, 1200, "loss", 0.25, 0.3)).toBeLessThan(800);
+    expect(estimateGameRatingClient(49.4, 180, 20, 1200, "loss", 0.25, 0.3)).toBe(weakRating);
   });
 });

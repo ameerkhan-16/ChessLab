@@ -1,4 +1,5 @@
 import React from "react";
+import { Chess } from "chess.js";
 import { formatEvalScore } from "../lib/themes";
 
 interface EvalBarProps {
@@ -6,6 +7,7 @@ interface EvalBarProps {
   mate: number | null | undefined;
   orientation: "white" | "black";
   heightPx?: number;
+  fen?: string | null;
 }
 
 export const EvalBar: React.FC<EvalBarProps> = ({
@@ -13,9 +15,24 @@ export const EvalBar: React.FC<EvalBarProps> = ({
   mate,
   orientation,
   heightPx = 520,
+  fen,
 }) => {
+  let checkmateWinner: "white" | "black" | null = null;
+  if (fen) {
+    try {
+      const c = new Chess(fen);
+      if (c.isCheckmate()) {
+        checkmateWinner = c.turn() === "w" ? "black" : "white";
+      }
+    } catch {
+      // ignore invalid fen
+    }
+  }
+
   let whitePct = 50;
-  if (mate !== null && mate !== undefined) {
+  if (checkmateWinner) {
+    whitePct = checkmateWinner === "white" ? 100 : 0;
+  } else if (mate !== null && mate !== undefined) {
     whitePct = mate === 0 ? 50 : mate > 0 ? 100 : 0;
   } else if (evalCp !== null && evalCp !== undefined) {
     if (evalCp >= 9900) whitePct = 100;
@@ -27,25 +44,31 @@ export const EvalBar: React.FC<EvalBarProps> = ({
   }
 
   const rawLabel = formatEvalScore(evalCp, mate, 1);
-  const label =
-    mate !== null && mate !== undefined && mate === 0
-      ? "#"
-      : rawLabel === "-0.0"
-      ? "0.0"
-      : mate !== null && mate !== undefined
-      ? rawLabel
-      : (evalCp ?? 0) >= 9900
+  const label = checkmateWinner
+    ? checkmateWinner === "white"
       ? "1-0"
-      : (evalCp ?? 0) <= -9900
-      ? "0-1"
-      : Math.abs(evalCp ?? 0) >= 1000
-      ? `${(evalCp ?? 0) >= 0 ? "+" : "-"}${Math.round(Math.abs(evalCp ?? 0) / 100)}`
-      : rawLabel;
-  const whiteWinning =
-    (mate !== null && mate !== undefined && mate > 0) ||
-    ((mate === null || mate === undefined) && (evalCp ?? 0) >= 0);
+      : "0-1"
+    : mate !== null && mate !== undefined && mate === 0
+    ? "#"
+    : rawLabel === "-0.0"
+    ? "0.0"
+    : mate !== null && mate !== undefined
+    ? rawLabel
+    : (evalCp ?? 0) >= 9900
+    ? "1-0"
+    : (evalCp ?? 0) <= -9900
+    ? "0-1"
+    : Math.abs(evalCp ?? 0) >= 1000
+    ? `${(evalCp ?? 0) >= 0 ? "+" : "-"}${Math.round(Math.abs(evalCp ?? 0) / 100)}`
+    : rawLabel;
+  const whiteWinning = checkmateWinner
+    ? checkmateWinner === "white"
+    : (mate !== null && mate !== undefined && mate > 0) ||
+      ((mate === null || mate === undefined) && (evalCp ?? 0) >= 0);
 
-  const whiteHeight = `${Math.max(4, Math.min(96, whitePct))}%`;
+  const whiteHeight = checkmateWinner
+    ? `${whitePct}%`
+    : `${Math.max(4, Math.min(96, whitePct))}%`;
 
   return (
     <div

@@ -1052,6 +1052,7 @@ export const OpeningExplorerView: React.FC = () => {
                         mate={liveMate}
                         orientation={orientation}
                         heightPx={boardSize}
+                        fen={currentFen}
                       />
                       <div style={{ maxWidth: boardSize }} className="flex-1 min-w-0 max-w-full">
                         <AnalysisBoard
@@ -1480,6 +1481,7 @@ export const OpeningExplorerView: React.FC = () => {
                           mate={liveMate}
                           orientation={orientation}
                           heightPx={boardSize}
+                          fen={learnFen}
                         />
                       )}
                       <div style={{ maxWidth: boardSize }} className="flex-1 min-w-0 max-w-full">
