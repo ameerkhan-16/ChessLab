@@ -413,6 +413,38 @@ export function getServerUrl(): string {
   return base.replace(/\/+$/, "");
 }
 
+export function validateServerUrl(raw: string): { valid: boolean; normalized: string; error?: string } {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!trimmed) {
+    return { valid: true, normalized: "" };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return {
+      valid: false,
+      normalized: "",
+      error: "Please enter a valid http:// or https:// address (e.g. http://192.168.1.50:8000).",
+    };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return {
+      valid: false,
+      normalized: "",
+      error: "Server URL must start with http:// or https://.",
+    };
+  }
+  if (!parsed.hostname) {
+    return {
+      valid: false,
+      normalized: "",
+      error: "Server URL must include a valid host or IP address.",
+    };
+  }
+  return { valid: true, normalized: parsed.origin + parsed.pathname.replace(/\/+$/, "") };
+}
+
 export function setServerUrl(url: string) {
   const clean = url.trim().replace(/\/+$/, "");
   if (!clean) {

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { apiRequest, setAuthToken } from "../lib/api";
+import { ApiError, apiRequest, ensureArray, setAuthToken } from "../lib/api";
 import {
   flushMirroredPersistenceToIdb,
   getDefaultOfflineUser,
@@ -404,6 +404,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     setAuthToken(token);
     try {
       const user = await apiRequest<User>("/api/auth/me");
+      if (!user || typeof user !== "object" || typeof user.id !== "string") {
+        throw new Error("Invalid server response");
+      }
       const localAppTheme = localStorage.getItem("chesslab_app_theme") as AppThemeId | null;
       const localTheme = localStorage.getItem("chesslab_theme") as "dark" | "light" | null;
       const prefAppTheme =
@@ -419,9 +422,14 @@ export const useAppStore = create<AppState>((set, get) => ({
         pieceThemeId: localStorage.getItem("chesslab_piece_theme") || user.preferences?.piece_theme || get().pieceThemeId,
       });
       await Promise.all([get().fetchCollections(), get().fetchGames()]);
-    } catch {
-      setAuthToken(null);
-      set({ user: null, authChecked: true });
+    } catch (err) {
+      // Only clear credentials on explicit auth rejection; keep local session safe on network errors.
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        setAuthToken(null);
+        set({ user: null, authChecked: true });
+      } else {
+        set({ authChecked: true });
+      }
     }
   },
 
@@ -535,20 +543,28 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   fetchCollections: async () => {
-    const collections = await apiRequest<Collection[]>("/api/collections");
-    set({ collections });
+    try {
+      const collections = ensureArray<Collection>(await apiRequest<Collection[]>("/api/collections"));
+      set({ collections });
+    } catch {
+      set({ collections: [] });
+    }
   },
 
   fetchGames: async (params) => {
-    const merged = { limit: "10000", ...(params || {}) };
-    const qs = `?${new URLSearchParams(merged).toString()}`;
-    const games = await apiRequest<GameSummary[]>(`/api/games${qs}`);
-    set({ games });
-    const currentActive = get().activeGame;
-    if (!currentActive && games.length > 0) {
-      await get().selectGame(games[0].id);
-    } else if (currentActive) {
-      await get().refreshActiveReview(currentActive.id);
+    try {
+      const merged = { limit: "10000", ...(params || {}) };
+      const qs = `?${new URLSearchParams(merged).toString()}`;
+      const games = ensureArray<GameSummary>(await apiRequest<GameSummary[]>(`/api/games${qs}`));
+      set({ games });
+      const currentActive = get().activeGame;
+      if (!currentActive && games.length > 0) {
+        await get().selectGame(games[0].id);
+      } else if (currentActive) {
+        await get().refreshActiveReview(currentActive.id);
+      }
+    } catch {
+      set({ games: [] });
     }
   },
 
@@ -586,7 +602,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   refreshSavedVariations: async (gameId: string) => {
     try {
-      const vars = await apiRequest<SavedVariation[]>(`/api/variations/${gameId}`);
+      const vars = ensureArray<SavedVariation>(
+        await apiRequest<SavedVariation[]>(`/api/variations/${gameId}`)
+      );
       set({ savedVariations: vars });
     } catch {
       set({ savedVariations: [] });

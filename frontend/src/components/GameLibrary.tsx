@@ -49,12 +49,20 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
 
   const isBotGame = (g: GameSummary) =>
     ["bot", "vs_engine", "engine_vs_engine", "opening_bot"].includes(g.source) ||
-    (g.tags || []).some((t) => t.toLowerCase() === "bot");
+    (Array.isArray(g.tags) ? g.tags : []).some((t) => String(t).toLowerCase() === "bot");
+
+  const safeGames = Array.isArray(games) ? games : [];
+  const safeCollections = Array.isArray(collections) ? collections : [];
 
   const [newColName, setNewColName] = useState("");
   const [editingGame, setEditingGame] = useState<GameSummary | null>(null);
   const [tagsDraft, setTagsDraft] = useState("");
   const [colDraft, setColDraft] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<{
+    kind: "game" | "collection";
+    id: string;
+    label: string;
+  } | null>(null);
 
   const applyFilters = async (
     colOverride?: string,
@@ -76,12 +84,12 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
   };
 
   const filteredGames = useMemo(() => {
-    let base = games;
+    let base = safeGames;
     if (unreviewedOnly) base = base.filter((g) => !g.is_reviewed);
     if (reviewedOnly) base = base.filter((g) => g.is_reviewed);
     if (botGamesOnly) base = base.filter(isBotGame);
     return base;
-  }, [games, unreviewedOnly, reviewedOnly, botGamesOnly]);
+  }, [safeGames, unreviewedOnly, reviewedOnly, botGamesOnly]);
 
   const visibleGames = useMemo(() => {
     return filteredGames.slice(0, visibleLimit);
@@ -180,7 +188,7 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
             </span>
           </button>
 
-          {collections.map((c) => (
+          {safeCollections.map((c) => (
             <div
               key={c.id}
               className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs transition ${
@@ -205,7 +213,9 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
               </button>
               <button
                 type="button"
-                onClick={() => deleteCollection(c.id)}
+                onClick={() =>
+                  setConfirmDelete({ kind: "collection", id: c.id, label: c.name })
+                }
                 className="ml-2 text-slate-500 hover:text-rose-400 cursor-pointer"
                 title="Delete folder"
               >
@@ -322,7 +332,7 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
               }}
               className="accent-amber-500"
             />
-            Unanalyzed ({games.filter((g) => !g.is_reviewed).length})
+            Unanalyzed ({safeGames.filter((g) => !g.is_reviewed).length})
           </label>
           <label className="flex items-center gap-1.5 text-xs text-sky-300 px-1.5 cursor-pointer">
             <input
@@ -334,7 +344,7 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
               }}
               className="accent-sky-500"
             />
-            Bot Games ({games.filter(isBotGame).length})
+            Bot Games ({safeGames.filter(isBotGame).length})
           </label>
           <button
             type="button"
@@ -366,7 +376,7 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
               className="px-2 py-1 rounded bg-slate-900 border border-slate-800"
             >
               <option value="">No Folder</option>
-              {collections.map((c) => (
+              {safeCollections.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
@@ -397,7 +407,7 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
         )}
 
         <div className="space-y-2">
-          {games.length === 0 ? (
+          {safeGames.length === 0 ? (
             <div className="text-center py-12 text-sm text-slate-400">
               No games match your filters. Click <strong className="text-emerald-400">+ Import</strong> to add PGNs, FENs, Chess.com, or Lichess games.
             </div>
@@ -449,7 +459,7 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
                     </span>
                     <span>•</span>
                     <span className="font-mono">{Math.ceil(g.ply_count / 2)} moves</span>
-                    {g.tags?.map((t) => (
+                    {(Array.isArray(g.tags) ? g.tags : []).map((t) => (
                       <span
                         key={t}
                         className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-sky-300"
@@ -510,7 +520,13 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteGame(g.id)}
+                    onClick={() =>
+                      setConfirmDelete({
+                        kind: "game",
+                        id: g.id,
+                        label: `${g.white_player} vs ${g.black_player}`,
+                      })
+                    }
                     title="Delete game"
                     className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-600/30 text-slate-400 hover:text-rose-300 cursor-pointer"
                   >
@@ -522,18 +538,66 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
           )}
         </div>
 
-        {visibleLimit < games.length && (
+        {visibleLimit < filteredGames.length && (
           <div className="flex justify-center pt-2">
             <button
               type="button"
               onClick={() => setVisibleLimit((v) => v + PAGE_STEP)}
               className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer"
             >
-              Show More ({games.length - visibleLimit} remaining)
+              Show More ({filteredGames.length - visibleLimit} remaining)
             </button>
           </div>
         )}
       </div>
+
+      {confirmDelete && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-delete-title"
+        >
+          <div className="w-full max-w-sm rounded-xl bg-slate-900 border border-slate-700 p-5 space-y-4 shadow-xl">
+            <div className="space-y-1.5">
+              <h4 id="confirm-delete-title" className="text-sm font-semibold text-white">
+                {confirmDelete.kind === "game"
+                  ? "Delete this game? This can't be undone."
+                  : "Delete this folder?"}
+              </h4>
+              <p className="text-xs text-slate-400 break-words">
+                {confirmDelete.kind === "game"
+                  ? confirmDelete.label
+                  : `Folder "${confirmDelete.label}" will be removed. Games inside it will be kept.`}
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(null)}
+                className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = confirmDelete;
+                  setConfirmDelete(null);
+                  if (target.kind === "game") {
+                    await deleteGame(target.id);
+                  } else {
+                    await deleteCollection(target.id);
+                  }
+                }}
+                className="h-8 px-3 rounded-md bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

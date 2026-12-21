@@ -13,6 +13,7 @@ import {
   Trash2,
   CheckCircle2,
 } from "lucide-react";
+import { pingServerHealth } from "../lib/api";
 import { ENGINE_CATALOG } from "../lib/stockfishWorker";
 import {
   getStoredGeminiApiKey,
@@ -25,6 +26,7 @@ import {
   isOfflineStandaloneMode,
   setOfflineStandaloneMode,
   setServerUrl,
+  validateServerUrl,
 } from "../lib/offlineStorage";
 import { APP_THEMES, BOARD_THEMES, PIECE_THEMES } from "../lib/themes";
 import { useAppStore } from "../store/useAppStore";
@@ -65,6 +67,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
   } = useAppStore();
   const [offlineEnabled, setOfflineEnabled] = useState(() => isOfflineStandaloneMode());
   const [serverUrlInput, setServerUrlInput] = useState(() => getServerUrl());
+  const [serverUrlError, setServerUrlError] = useState<string | null>(null);
+  const [serverUrlChecking, setServerUrlChecking] = useState(false);
   const [geminiKeyInput, setGeminiKeyInput] = useState(() => getStoredGeminiApiKey());
   const [geminiTestStatus, setGeminiTestStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [geminiTesting, setGeminiTesting] = useState(false);
@@ -612,6 +616,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                   checked={offlineEnabled}
                   onChange={async (e) => {
                     const next = e.target.checked;
+                    setServerUrlError(null);
+                    if (!next) {
+                      const check = validateServerUrl(serverUrlInput);
+                      if (!check.valid) {
+                        setServerUrlError(check.error || "Invalid server URL.");
+                        return;
+                      }
+                      if (check.normalized) {
+                        setServerUrlChecking(true);
+                        const ping = await pingServerHealth(check.normalized, 4000);
+                        setServerUrlChecking(false);
+                        if (!ping.ok) {
+                          setServerUrlError(ping.error || "Can't reach that server");
+                          setOfflineEnabled(true);
+                          setOfflineStandaloneMode(true);
+                          return;
+                        }
+                        setServerUrl(check.normalized);
+                      }
+                    }
                     setOfflineEnabled(next);
                     setOfflineStandaloneMode(next);
                     await bootstrapAuth();
@@ -622,29 +646,61 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                   }}
                 />
               </label>
-              <div className="flex gap-2 items-center pt-1">
-                <input
-                  type="url"
-                  value={serverUrlInput}
-                  onChange={(e) => setServerUrlInput(e.target.value)}
-                  placeholder="Optional Server URL (e.g. http://192.168.1.50:8000)"
-                  className="flex-1 h-8 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setServerUrl(serverUrlInput);
-                    if (serverUrlInput.trim()) {
+              <div className="space-y-1.5 pt-1">
+                <div className="flex gap-2 items-center">
+                  <input
+                    type="url"
+                    value={serverUrlInput}
+                    onChange={(e) => {
+                      setServerUrlInput(e.target.value);
+                      if (serverUrlError) setServerUrlError(null);
+                    }}
+                    placeholder="Optional Server URL (e.g. http://192.168.1.50:8000)"
+                    className="flex-1 h-8 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={serverUrlChecking}
+                    onClick={async () => {
+                      setServerUrlError(null);
+                      const check = validateServerUrl(serverUrlInput);
+                      if (!check.valid) {
+                        setServerUrlError(check.error || "Invalid server URL.");
+                        return;
+                      }
+                      if (!check.normalized) {
+                        setServerUrl("");
+                        setOfflineEnabled(true);
+                        setOfflineStandaloneMode(true);
+                        await bootstrapAuth();
+                        pushToast("Server URL cleared — staying in Offline Mode", "info");
+                        return;
+                      }
+                      setServerUrlChecking(true);
+                      const ping = await pingServerHealth(check.normalized, 4000);
+                      setServerUrlChecking(false);
+                      if (!ping.ok) {
+                        setServerUrlError("Can't reach that server");
+                        setOfflineEnabled(true);
+                        setOfflineStandaloneMode(true);
+                        return;
+                      }
+                      setServerUrl(check.normalized);
                       setOfflineEnabled(false);
                       setOfflineStandaloneMode(false);
-                    }
-                    await bootstrapAuth();
-                    pushToast("Connection settings saved", "success");
-                  }}
-                  className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium cursor-pointer"
-                >
-                  Apply
-                </button>
+                      await bootstrapAuth();
+                      pushToast("Connected to server", "success");
+                    }}
+                    className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs font-medium cursor-pointer"
+                  >
+                    {serverUrlChecking ? "Checking…" : "Apply"}
+                  </button>
+                </div>
+                {serverUrlError && (
+                  <div className="text-[11px] text-rose-400" role="alert">
+                    {serverUrlError}
+                  </div>
+                )}
               </div>
             </div>
           </div>

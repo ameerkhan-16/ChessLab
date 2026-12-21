@@ -20,6 +20,42 @@ export function getAuthToken(): string | null {
   return authToken;
 }
 
+export function ensureArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
+export async function pingServerHealth(
+  baseUrl: string,
+  timeoutMs = 4000
+): Promise<{ ok: boolean; error?: string }> {
+  const clean = baseUrl.trim().replace(/\/+$/, "");
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${clean}/api/health`, {
+      method: "GET",
+      signal: controller.signal,
+      headers: { Accept: "application/json" },
+    });
+    if (!resp.ok) {
+      return { ok: false, error: `Server responded with HTTP ${resp.status}.` };
+    }
+    const contentType = resp.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      return { ok: false, error: "Can't reach that server" };
+    }
+    const data = await resp.json().catch(() => null);
+    if (!data || typeof data !== "object") {
+      return { ok: false, error: "Can't reach that server" };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Can't reach that server" };
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
