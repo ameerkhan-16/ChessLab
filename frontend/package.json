@@ -1,14 +1,15 @@
 {
   "name": "chesslab-frontend",
   "private": true,
-  "version": "4.9.0",
+  "version": "4.9.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",
@@ -29,6 +30,7 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.1.4",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",

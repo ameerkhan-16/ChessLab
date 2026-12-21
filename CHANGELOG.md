@@ -1,5 +1,30 @@
 # ChessLab Changelog
 
+## v4.9.1 (2026-12-21)
+
+### 1. LAN Server Regression & Android Security Messaging (`7585048`)
+- Kept `network_security_config.xml` strictly valid XML (HTTPS-only for internet, cleartext permitted only for `localhost`, `127.0.0.1`, `10.0.2.2` — no invalid wildcard IP ranges).
+- Updated `SettingsModal.tsx` so when an `http://` non-loopback LAN URL fails to connect, a clear inline message explains that Android blocks cleartext `http://` to arbitrary LAN IPs and instructs switching to `https://` or adding that specific IP to `network_security_config.xml` for local builds.
+
+### 2. Missed v4.9 UI Items (`7585048`)
+- **Analysis Reset**: Added `onReset` prop to `AnalysisBoard.tsx` and wired it in `App.tsx` to clear the move list and start a fresh board (with confirmation when moves exist).
+- **Login Screen**: Cleared username/email/phone/password fields on switching between Sign In and Server Account so typing in one never leaks into the other.
+- **Compact Phone Login**: Shortened welcome copy and hid desktop-only feature cards on small screens so the Local Profile form and Continue as Guest fit without scrolling at `412x915`.
+- **Board Coordinates**: Styled `darkSquareNotationStyle` / `lightSquareNotationStyle` (`9px`, tight padding) tucked into square corners to avoid overlapping edge pieces.
+- **Coach Line Fix**: Fixed `sharpenExplanation()` regex in `OfflineCoachBubble.tsx` so chess move numbers like `"1. e4"` never truncate sentences mid-line.
+- **Mobile Tab Scroll Hint**: Added a right-edge gradient fade and chevron (`›`) on the horizontally scrollable mobile tab row in `App.tsx`.
+- **Turn Indicator Dot**: Replaced the static checkbox-like square on `CapturedMaterialStrip.tsx` with a live emerald turn-indicator dot showing whose turn it is to move.
+
+### 3. Native Capacitor Plugins (`3edc6b4`)
+- Installed and synced `@capacitor/preferences@9.0.2` and `@capacitor/share@9.0.2` (`npm install` + `npx cap sync android`).
+- Updated `geminiClient.ts` to use typed `Preferences` directly on Android with boot-time hydration in `useAppStore.ts`.
+- Updated `GameLibrary.tsx` to use typed `Share.share()` directly on Android for sharing game PGNs.
+
+### 4. Playwright E2E Tests & CI Job
+- Added `@playwright/test` devDependency, `frontend/playwright.config.ts`, `frontend/e2e/chesslab.spec.ts` (testing guest entry, PGN import, Game Review, Play vs Bot + resign, Training puzzles, and Settings reload persistence at `412x915` and `1440x900`).
+- Added `test:e2e` script to `frontend/package.json`.
+- Added `e2e-playwright` job to `.github/workflows/build-apk.yml` running `npx playwright install --with-deps chromium` on Ubuntu before executing `npm run test:e2e`.
+
 ## v4.9 (2026-12-21)
 
 ### Phase 1: Crashes and Data Safety (`68b280f`)
