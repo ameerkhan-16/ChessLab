@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Arrow } from "react-chessboard";
 import {
@@ -41,25 +41,44 @@ import {
 import { AppTab, useAppStore } from "./store/useAppStore";
 import { EngineEvalResult, MoveAnalysis, SavedVariation } from "./types/chess";
 import { AnalysisBoard } from "./components/AnalysisBoard";
-import { AnalyticsView } from "./components/AnalyticsView";
 import { AuthView } from "./components/AuthView";
 import { CapturedMaterialStrip } from "./components/CapturedMaterialStrip";
 import { CoachSidebar } from "./components/CoachSidebar";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { EvalBar } from "./components/EvalBar";
-import { GameLibrary } from "./components/GameLibrary";
 import { GameReviewPanel } from "./components/GameReviewPanel";
 import { ImportModal } from "./components/ImportModal";
 import { MoveListAndVariations } from "./components/MoveListAndVariations";
 import { OfflineCoachBubble } from "./components/OfflineCoachBubble";
-import { OpeningExplorerView } from "./components/OpeningExplorerView";
-import { PlayVsEngineView } from "./components/PlayVsEngineView";
 import { ProfileModal } from "./components/ProfileModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { SharedAnalysisView } from "./components/SharedAnalysisView";
-import { ToolsAndCompareView } from "./components/ToolsAndCompareView";
-import { TrainingView } from "./components/TrainingView";
 import { WorkspaceSettingsSheet } from "./components/WorkspaceSettingsSheet";
+
+const GameLibrary = lazy(() =>
+  import("./components/GameLibrary").then((m) => ({ default: m.GameLibrary }))
+);
+const PlayVsEngineView = lazy(() =>
+  import("./components/PlayVsEngineView").then((m) => ({ default: m.PlayVsEngineView }))
+);
+const OpeningExplorerView = lazy(() =>
+  import("./components/OpeningExplorerView").then((m) => ({ default: m.OpeningExplorerView }))
+);
+const AnalyticsView = lazy(() =>
+  import("./components/AnalyticsView").then((m) => ({ default: m.AnalyticsView }))
+);
+const TrainingView = lazy(() =>
+  import("./components/TrainingView").then((m) => ({ default: m.TrainingView }))
+);
+const ToolsAndCompareView = lazy(() =>
+  import("./components/ToolsAndCompareView").then((m) => ({ default: m.ToolsAndCompareView }))
+);
+
+const TabLoadingFallback: React.FC = () => (
+  <div className="rounded-lg bg-slate-900 border border-slate-800 p-8 text-center text-xs text-slate-400">
+    Loading view…
+  </div>
+);
 
 export function App() {
   const {
@@ -1243,32 +1262,44 @@ export function App() {
 
         {activeTab === "library" && (
           <ErrorBoundary sectionName="Game Library">
-            <GameLibrary onOpenImport={() => setImportOpen(true)} />
+            <Suspense fallback={<TabLoadingFallback />}>
+              <GameLibrary onOpenImport={() => setImportOpen(true)} />
+            </Suspense>
           </ErrorBoundary>
         )}
         {activeTab === "play" && (
           <ErrorBoundary sectionName="Play vs Engine">
-            <PlayVsEngineView />
+            <Suspense fallback={<TabLoadingFallback />}>
+              <PlayVsEngineView />
+            </Suspense>
           </ErrorBoundary>
         )}
         {activeTab === "explorer" && (
           <ErrorBoundary sectionName="Openings Explorer">
-            <OpeningExplorerView />
+            <Suspense fallback={<TabLoadingFallback />}>
+              <OpeningExplorerView />
+            </Suspense>
           </ErrorBoundary>
         )}
         {activeTab === "analytics" && (
           <ErrorBoundary sectionName="Analytics Dashboard">
-            <AnalyticsView />
+            <Suspense fallback={<TabLoadingFallback />}>
+              <AnalyticsView />
+            </Suspense>
           </ErrorBoundary>
         )}
         {activeTab === "training" && (
           <ErrorBoundary sectionName="Training & Puzzles">
-            <TrainingView />
+            <Suspense fallback={<TabLoadingFallback />}>
+              <TrainingView />
+            </Suspense>
           </ErrorBoundary>
         )}
         {activeTab === "tools" && (
           <ErrorBoundary sectionName="Tools & Position Compare">
-            <ToolsAndCompareView />
+            <Suspense fallback={<TabLoadingFallback />}>
+              <ToolsAndCompareView />
+            </Suspense>
           </ErrorBoundary>
         )}
       </main>
