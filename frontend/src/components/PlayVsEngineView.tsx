@@ -1527,7 +1527,7 @@ export const PlayVsEngineView: React.FC = () => {
 
       {mode === "bots" && (
         <div className="space-y-3.5">
-          {/* Tier Tabs */}
+          {/* Tier Tabs — clean wrap on mobile & desktop, zero horizontal clip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
             {(Object.keys(TIER_LABELS) as BotTier[]).map((tier) => (
               <button
@@ -1538,7 +1538,7 @@ export const PlayVsEngineView: React.FC = () => {
                   const first = BOT_ROSTER.find((b) => b.tier === tier);
                   if (first) setSelectedBot(first);
                 }}
-                className={`px-2 py-2 rounded-lg border text-[11px] font-medium cursor-pointer text-center ${
+                className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer text-center leading-tight break-words ${
                   selectedTier === tier
                     ? "bg-emerald-600/20 border-emerald-500 text-emerald-300"
                     : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
@@ -1549,8 +1549,8 @@ export const PlayVsEngineView: React.FC = () => {
             ))}
           </div>
 
-          {/* Compact Chess.com-style Bot Picker Grid */}
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2">
+          {/* Compact Bot Picker Grid with stable min-height so switching tiers never jumps the Play bar */}
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-1.5 min-h-[196px] sm:min-h-[188px] content-start">
             {botsInTier.map((bot) => {
               const rec = botStarsMap[bot.id];
               const isSelected = selectedBot.id === bot.id;
@@ -1559,20 +1559,20 @@ export const PlayVsEngineView: React.FC = () => {
                   key={bot.id}
                   type="button"
                   onClick={() => setSelectedBot(bot)}
-                  className={`p-2 rounded-lg border text-center transition cursor-pointer min-w-0 flex flex-col items-center gap-1 ${
+                  className={`p-1.5 rounded-lg border text-center transition cursor-pointer min-w-0 flex flex-col items-center gap-0.5 ${
                     isSelected
                       ? "border-emerald-500 bg-emerald-500/15 ring-1 ring-emerald-500/40"
                       : "border-slate-800 bg-slate-950 hover:border-slate-700"
                   }`}
                 >
-                  <span className="w-10 h-10 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-xl leading-none">
+                  <span className="w-8 h-8 rounded-md bg-slate-900 border border-slate-800 flex items-center justify-center text-lg leading-none shrink-0">
                     {bot.avatar}
                   </span>
-                  <div className="font-semibold text-[11px] text-white truncate w-full">
+                  <div className="font-semibold text-[10.5px] leading-tight text-white break-words line-clamp-2 w-full">
                     {bot.name}
                   </div>
-                  <div className="flex items-center justify-center gap-1">
-                    <span className="font-mono text-[10px] px-1 py-0.25 rounded bg-slate-800 text-emerald-300">
+                  <div className="flex items-center justify-center gap-1 mt-auto pt-0.5">
+                    <span className="font-mono text-[9.5px] px-1 py-0 rounded bg-slate-800 text-emerald-300">
                       {bot.elo}
                     </span>
                     <BotStarsRow count={rec?.stars || 0} size="xs" />
@@ -1584,20 +1584,20 @@ export const PlayVsEngineView: React.FC = () => {
 
           {/* Selected Bot Compact Strip + Direct Play + Collapsible Settings */}
           <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex flex-wrap items-start sm:items-center justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
                 <span className="w-10 h-10 rounded-lg bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-xl shrink-0">
                   {selectedBot.avatar}
                 </span>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-semibold text-white truncate">{selectedBot.name}</span>
-                    <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300">
+                    <span className="text-sm font-semibold text-white break-words">{selectedBot.name}</span>
+                    <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 shrink-0">
                       {selectedBot.elo}
                     </span>
                     <BotStarsRow count={botStarsMap[selectedBot.id]?.stars || 0} size="xs" />
                   </div>
-                  <div className="text-[11px] text-slate-400 truncate">
+                  <div className="text-[11px] text-slate-400 leading-snug break-words mt-0.5">
                     {selectedBot.openingPreference} • {selectedBot.tagline}
                   </div>
                 </div>

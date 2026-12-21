@@ -117,8 +117,15 @@ function updateSharedBatchState(patch: Partial<BatchStatusState> | ((s: BatchSta
   for (const fn of sharedBatchListeners) fn(sharedBatchState);
 }
 
+// Module-level analytics cache so tab switches render instantly (0ms loading flash)
+const analyticsResponseCache = new Map<string, any>();
+
+export function clearAnalyticsCache(): void {
+  analyticsResponseCache.clear();
+}
+
 export const AnalyticsView: React.FC = () => {
-  const { theme, engineSettings, fetchGames, selectGame, setActiveTab, pushToast } = useAppStore();
+  const { theme, games, engineSettings, fetchGames, selectGame, setActiveTab, pushToast } = useAppStore();
   const [analyticsTab, setAnalyticsTab] = useState<"account" | "bots">("account");
   const [timeClass, setTimeClass] = useState("all");
   const [color, setColor] = useState("all");
@@ -132,7 +139,14 @@ export const AnalyticsView: React.FC = () => {
   const [manageOpen, setManageOpen] = useState(false);
   const [manageQuery, setManageQuery] = useState("");
   const [ratingMode, setRatingMode] = useState<"combined" | "split">("split");
-  const [data, setData] = useState<any>(null);
+
+  const safeGamesCount = Array.isArray(games) ? games.length : 0;
+  const safeReviewedCount = Array.isArray(games)
+    ? games.filter((g) => g.is_reviewed).length
+    : 0;
+  const cacheKey = `${timeClass}|${color}|${playerFilter}|${safeGamesCount}|${safeReviewedCount}`;
+
+  const [data, setData] = useState<any>(() => analyticsResponseCache.get(cacheKey) ?? null);
 
   // Batch Multi-Game Analysis Queue (persists across tab switches via singleton above)
   const [batchLimit, setBatchLimit] = useState<number>(10);
@@ -150,7 +164,12 @@ export const AnalyticsView: React.FC = () => {
     };
   }, []);
 
-  const loadAnalytics = async () => {
+  const loadAnalytics = async (forceRefresh = false) => {
+    if (!forceRefresh && analyticsResponseCache.has(cacheKey)) {
+      const cached = analyticsResponseCache.get(cacheKey);
+      setData((prev: any) => (prev === cached ? prev : cached));
+      return;
+    }
     try {
       const qs = new URLSearchParams({
         time_class: timeClass,
@@ -158,6 +177,7 @@ export const AnalyticsView: React.FC = () => {
         player: playerFilter,
       });
       const res = await apiRequest(`/api/analytics/player?${qs.toString()}`);
+      analyticsResponseCache.set(cacheKey, res);
       setData(res);
     } catch {
       // ignore
@@ -165,8 +185,8 @@ export const AnalyticsView: React.FC = () => {
   };
 
   useEffect(() => {
-    loadAnalytics();
-  }, [timeClass, color, playerFilter]);
+    loadAnalytics(false);
+  }, [cacheKey]);
 
   const toggleGameInclusion = async (gameId: string, nextValue: boolean) => {
     try {
@@ -174,7 +194,8 @@ export const AnalyticsView: React.FC = () => {
         method: "PATCH",
         body: JSON.stringify({ include_in_analytics: nextValue }),
       });
-      await Promise.all([loadAnalytics(), fetchGames()]);
+      analyticsResponseCache.clear();
+      await Promise.all([loadAnalytics(true), fetchGames()]);
     } catch (err: any) {
       pushToast(err?.message || "Failed to update game analytics flag", "error");
     }
@@ -187,7 +208,8 @@ export const AnalyticsView: React.FC = () => {
         method: "POST",
         body: JSON.stringify({ game_ids: gameIds, include_in_analytics: include }),
       });
-      await Promise.all([loadAnalytics(), fetchGames()]);
+      analyticsResponseCache.clear();
+      await Promise.all([loadAnalytics(true), fetchGames()]);
       pushToast(
         `${include ? "Included" : "Excluded"} ${gameIds.length} game(s) in Analytics`,
         "success"
