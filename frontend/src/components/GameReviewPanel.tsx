@@ -12,6 +12,7 @@ import {
 import { Activity, Award, Download, PlayCircle, Sparkles } from "lucide-react";
 import { CLASSIFICATION_META, getChartPalette } from "../lib/themes";
 import { estimateGameRatingClient } from "../lib/liveClassifier";
+import { formatGamePerformanceRange } from "../lib/offlineReviewEngine";
 import { formatEtaLabel } from "../lib/textUtils";
 import { useAppStore } from "../store/useAppStore";
 import { GameDetail, GameReview, MoveClassification } from "../types/chess";
@@ -187,9 +188,11 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                         {summary.white_accuracy.toFixed(1)}%
                       </div>
                     </div>
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-800/70 text-[11px]">
-                      <span className="text-slate-400">Est. Rating</span>
-                      <span className="font-mono font-semibold text-emerald-400 tabular-nums">{whiteEst}</span>
+                    <div className="flex items-center justify-between pt-1 border-t border-slate-800/70 text-[11px] gap-2">
+                      <span className="text-slate-400">Game Performance</span>
+                      <span className="font-mono font-semibold text-emerald-400 tabular-nums whitespace-nowrap">
+                        {formatGamePerformanceRange(whiteEst, totalMovesHalf)}
+                      </span>
                     </div>
                   </div>
 
@@ -212,9 +215,11 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                         {summary.black_accuracy.toFixed(1)}%
                       </div>
                     </div>
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-800/70 text-[11px]">
-                      <span className="text-slate-400">Est. Rating</span>
-                      <span className="font-mono font-semibold text-emerald-400 tabular-nums">{blackEst}</span>
+                    <div className="flex items-center justify-between pt-1 border-t border-slate-800/70 text-[11px] gap-2">
+                      <span className="text-slate-400">Game Performance</span>
+                      <span className="font-mono font-semibold text-emerald-400 tabular-nums whitespace-nowrap">
+                        {formatGamePerformanceRange(blackEst, totalMovesHalf)}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -304,20 +309,30 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
             </div>
           )}
 
-          {/* Phase Breakdown */}
-          <div className="grid grid-cols-3 gap-2">
-            {(["opening", "middlegame", "endgame"] as const).map((ph) => (
-              <div key={ph} className="p-2.5 rounded-md bg-slate-950 border border-slate-800 text-xs">
-                <div className="capitalize font-semibold text-slate-300">{ph}</div>
-                <div className="mt-1 text-[11px] text-slate-400">
-                  W: <span className="text-white font-mono">{summary.phase_breakdown.white[ph]?.accuracy ?? 0}%</span>
-                </div>
-                <div className="text-[11px] text-slate-400">
-                  B: <span className="text-white font-mono">{summary.phase_breakdown.black[ph]?.accuracy ?? 0}%</span>
-                </div>
+          {/* Phase Breakdown (hide phases with 0 moves, e.g. no endgame) */}
+          {(() => {
+            const visiblePhases = (["opening", "middlegame", "endgame"] as const).filter((ph) => {
+              const wMoves = summary.phase_breakdown.white[ph]?.moves ?? 0;
+              const bMoves = summary.phase_breakdown.black[ph]?.moves ?? 0;
+              if (ph === "endgame") return wMoves > 0 || bMoves > 0;
+              return true;
+            });
+            return (
+              <div className={`grid gap-2 ${visiblePhases.length === 2 ? "grid-cols-2" : "grid-cols-3"}`}>
+                {visiblePhases.map((ph) => (
+                  <div key={ph} className="p-2.5 rounded-md bg-slate-950 border border-slate-800 text-xs">
+                    <div className="capitalize font-semibold text-slate-300">{ph}</div>
+                    <div className="mt-1 text-[11px] text-slate-400">
+                      W: <span className="text-white font-mono">{summary.phase_breakdown.white[ph]?.accuracy ?? 0}%</span>
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      B: <span className="text-white font-mono">{summary.phase_breakdown.black[ph]?.accuracy ?? 0}%</span>
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            );
+          })()}
 
           {/* Critical Moments */}
           {summary.critical_moments.length > 0 && (

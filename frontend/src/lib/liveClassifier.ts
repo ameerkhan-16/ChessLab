@@ -93,6 +93,8 @@ export function classifyLiveMove(params: {
     classification = "good";
   } else if (winMoverBefore >= 75 && winMoverAfter < 60 && effectiveWinLoss >= 12.0) {
     classification = "missed_win";
+  } else if (winMoverBefore >= 70 && effectiveWinLoss >= 8.0 && effectiveWinLoss <= 15.0 && !isBest) {
+    classification = "missed_opportunity";
   } else if (effectiveWinLoss <= 10.0) {
     classification = "inaccuracy";
   } else if (effectiveWinLoss <= 20.0) {

@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { StockfishEngineClient } from "../lib/stockfishWorker";
+import { estimateGameRatingClient } from "../lib/liveClassifier";
 import { formatEtaLabel } from "../lib/textUtils";
 import { CLASSIFICATION_META, getChartPalette } from "../lib/themes";
 import { useAppStore } from "../store/useAppStore";
@@ -867,14 +868,60 @@ export const AnalyticsView: React.FC = () => {
       </div>
 
       {/* Top KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
-          <div className="text-[11px] font-medium text-slate-400">Games &amp; Win Rate</div>
-          <div className="text-xl font-mono font-semibold text-white mt-1 tabular-nums">{data.win_rate}%</div>
-          <div className="text-[11px] font-mono text-slate-400 mt-1">
-            {totals.wins}W / {totals.draws}D / {totals.losses}L ({totals.games})
-          </div>
-        </div>
+      {(() => {
+        const reviewedPlayerGames = (Array.isArray(analytics_games) ? analytics_games : [])
+          .filter((g: any) => g.is_reviewed && g.include_in_analytics !== false)
+          .filter((g: any) => {
+            if (!playerFilter || playerFilter === "all") return true;
+            const target = playerFilter.toLowerCase();
+            return (
+              String(g.white_player || "").toLowerCase() === target ||
+              String(g.black_player || "").toLowerCase() === target
+            );
+          })
+          .sort((a: any, b: any) => String(b.date_played || "").localeCompare(String(a.date_played || "")))
+          .slice(0, 20);
+        const perfs: number[] = [];
+        for (const g of reviewedPlayerGames) {
+          const isBlack =
+            playerFilter && playerFilter !== "all"
+              ? String(g.black_player || "").toLowerCase() === playerFilter.toLowerCase()
+              : g.user_color === "black";
+          const acc = isBlack ? g.black_accuracy : g.white_accuracy;
+          const oppElo = isBlack ? g.white_elo : g.black_elo;
+          const moveCount = Math.max(1, Math.ceil((g.ply_count || 30) / 2));
+          if (typeof acc === "number" && acc > 0) {
+            const acpl = Math.max(0, (100 - acc) * 2.2);
+            const resForSide =
+              g.result === "1/2-1/2"
+                ? "draw"
+                : (g.result === "1-0" && !isBlack) || (g.result === "0-1" && isBlack)
+                ? "win"
+                : "loss";
+            perfs.push(estimateGameRatingClient(acc, acpl, moveCount, oppElo, resForSide));
+          }
+        }
+        const estimatedStrength = perfs.length
+          ? Math.round(perfs.reduce((a, b) => a + b, 0) / perfs.length / 10) * 10
+          : null;
+        return (
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div className="text-[11px] font-medium text-slate-400">Estimated strength</div>
+              <div className="text-xl font-mono font-semibold text-emerald-400 mt-1 tabular-nums">
+                {estimatedStrength !== null ? estimatedStrength : "—"}
+              </div>
+              <div className="text-[11px] font-mono text-slate-400 mt-1">
+                {perfs.length > 0 ? `Avg of last ${perfs.length} reviewed` : "Review games to estimate"}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div className="text-[11px] font-medium text-slate-400">Games &amp; Win Rate</div>
+              <div className="text-xl font-mono font-semibold text-white mt-1 tabular-nums">{data.win_rate}%</div>
+              <div className="text-[11px] font-mono text-slate-400 mt-1">
+                {totals.wins}W / {totals.draws}D / {totals.losses}L ({totals.games})
+              </div>
+            </div>
 
         <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
           <div className="text-[11px] font-medium text-slate-400">White vs Black</div>
@@ -908,6 +955,8 @@ export const AnalyticsView: React.FC = () => {
           </div>
         </div>
       </div>
+        );
+      })()}
 
       {/* Full Move Classification Tally */}
       <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3">

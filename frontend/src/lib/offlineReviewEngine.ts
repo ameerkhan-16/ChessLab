@@ -77,7 +77,65 @@ function determinePhase(board: Chess, ply: number, inBook: boolean): "opening" |
   return "middlegame";
 }
 
-function isSacrificeMove(fenBefore: string, moveUci: string): boolean {
+/**
+ * Static Exchange Evaluation (SEE) for a move on its destination square.
+ * Returns net material gain/loss (in centipawns) from the mover's perspective
+ * after playing `moveUci` and assuming optimal recaptures on the target square.
+ * A sacrifice gives up >= 200 cp (2+ pawns).
+ */
+export function computeStaticExchangeEval(fenBefore: string, moveUci: string): number {
+  try {
+    const board = new Chess(fenBefore);
+    const mover = board.turn();
+    const from = moveUci.slice(0, 2) as Square;
+    const to = moveUci.slice(2, 4) as Square;
+    const promo = moveUci.length > 4 ? moveUci[4] : undefined;
+    const movingPiece = board.get(from);
+    if (!movingPiece) return 0;
+
+    const captured = board.get(to);
+    const gain: number[] = [];
+    // Initial capture gain (en passant counts as capturing a pawn)
+    let targetVal = captured ? PIECE_CP[captured.type] || 0 : 0;
+    const moveObj = board.move({ from, to, promotion: promo });
+    if (!moveObj) return 0;
+    if (moveObj.flags.includes("e")) targetVal = PIECE_CP.p;
+    gain.push(targetVal);
+
+    let onSquareVal = promo ? PIECE_CP[promo] || PIECE_CP[movingPiece.type] : PIECE_CP[movingPiece.type] || 0;
+
+    // Simulate alternating least-valuable recaptures on `to`
+    const sim = new Chess(board.fen());
+    const maxPlies = 16;
+    for (let d = 0; d < maxPlies; d++) {
+      const legal = sim.moves({ verbose: true }).filter((m) => m.to === to);
+      if (legal.length === 0) break;
+      // Pick least valuable attacker (skip moving king if square stays defended? chess.js handles legality)
+      legal.sort((a, b) => (PIECE_CP[a.piece] || 0) - (PIECE_CP[b.piece] || 0));
+      const bestRecap = legal[0];
+      const nextVal = bestRecap.promotion
+        ? PIECE_CP[bestRecap.promotion] || PIECE_CP[bestRecap.piece]
+        : PIECE_CP[bestRecap.piece] || 0;
+      gain.push(onSquareVal - gain[gain.length - 1]);
+      onSquareVal = nextVal;
+      sim.move(bestRecap);
+      // Avoid infinite loop / keep sanity
+      if (sim.turn() === mover && gain[gain.length - 1] < 0) {
+        // mover still gets to decide via negamax below
+      }
+    }
+
+    // Negamax fold from the back
+    for (let i = gain.length - 2; i >= 1; i--) {
+      gain[i - 1] = -Math.max(-gain[i - 1], gain[i]);
+    }
+    return gain[0];
+  } catch {
+    return 0;
+  }
+}
+
+export function isSacrificeMove(fenBefore: string, moveUci: string): boolean {
   try {
     const board = new Chess(fenBefore);
     const mover = board.turn();
@@ -86,9 +144,14 @@ function isSacrificeMove(fenBefore: string, moveUci: string): boolean {
     const to = moveUci.slice(2, 4) as Square;
     const promo = moveUci.length > 4 ? moveUci[4] : undefined;
     const movingPiece = board.get(from);
-    if (!movingPiece || movingPiece.type === "p") return false;
+    if (!movingPiece) return false;
 
-    const matBefore = materialBalance(board, mover) - materialBalance(board, opp);
+    // Primary check: Static Exchange Evaluation gives up at least 2 pawns (>= 200 cp),
+    // even when the square is defended (e.g. 10.Nxb5 in Morphy's Opera Game).
+    const see = computeStaticExchangeEval(fenBefore, moveUci);
+    if (see <= -200) return true;
+
+    if (movingPiece.type === "p") return false;
     const captured = board.get(to);
     const capVal = captured ? PIECE_CP[captured.type] || 0 : 0;
 
@@ -96,15 +159,70 @@ function isSacrificeMove(fenBefore: string, moveUci: string): boolean {
     const movedVal = PIECE_CP[movingPiece.type] || 0;
     const attackedByOpp = board.isAttacked(to, opp);
     const defendedByMe = board.isAttacked(to, mover);
-
-    if (attackedByOpp && movedVal > capVal + 100 && !defendedByMe) {
-      return true;
-    }
-    const matAfter = materialBalance(board, mover) - materialBalance(board, opp);
-    return matAfter < matBefore - 100;
+    return attackedByOpp && movedVal - capVal >= 200 && !defendedByMe;
   } catch {
     return false;
   }
+}
+
+/**
+ * Lichess-style game accuracy:
+ * mean of (volatility-weighted average of move accuracies, harmonic mean of move accuracies).
+ * Book moves are excluded.
+ */
+export function computeLichessGameAccuracy(
+  moveAccuracies: number[],
+  winProbsWhite: number[],
+  isBookFlags?: boolean[]
+): number {
+  const n = moveAccuracies.length;
+  if (n === 0) return 0.0;
+
+  const nonBookAccs: number[] = [];
+  const weights: number[] = [];
+  const windowSize = Math.max(2, Math.min(8, Math.round(winProbsWhite.length / 10)));
+
+  for (let i = 0; i < n; i++) {
+    if (isBookFlags?.[i]) continue;
+    const acc = Math.max(0.0, Math.min(100.0, moveAccuracies[i]));
+    nonBookAccs.push(acc);
+
+    // Volatility weight = clamped stddev of win% over sliding window
+    const start = Math.max(0, i - Math.floor(windowSize / 2));
+    const end = Math.min(winProbsWhite.length, start + windowSize);
+    const slice = winProbsWhite.slice(start, end);
+    let stddev = 1.0;
+    if (slice.length >= 2) {
+      const mean = slice.reduce((a, b) => a + b, 0) / slice.length;
+      const variance = slice.reduce((sum, x) => sum + (x - mean) * (x - mean), 0) / slice.length;
+      stddev = Math.sqrt(variance);
+    }
+    const w = Math.max(0.5, Math.min(12.0, stddev));
+    weights.push(w);
+  }
+
+  if (nonBookAccs.length === 0) {
+    // If every move was a book move, report 100%
+    return 100.0;
+  }
+
+  const totalWeight = weights.reduce((a, b) => a + b, 0);
+  const volatilityWeightedAvg =
+    totalWeight > 0
+      ? nonBookAccs.reduce((sum, a, idx) => sum + a * weights[idx], 0) / totalWeight
+      : nonBookAccs.reduce((a, b) => a + b, 0) / nonBookAccs.length;
+
+  // Harmonic mean (clamp tiny floor to avoid division by zero)
+  const harmonicSum = nonBookAccs.reduce((sum, a) => sum + 1.0 / Math.max(0.1, a), 0);
+  const harmonicMean = nonBookAccs.length / harmonicSum;
+
+  const combined = (volatilityWeightedAvg + harmonicMean) / 2.0;
+  return Math.round(Math.max(0.0, Math.min(100.0, combined)) * 100) / 100;
+}
+
+export function formatGamePerformanceRange(rating: number, moveCount: number): string {
+  const spread = moveCount < 25 ? 200 : 125;
+  return `${Math.round(rating)} ± ${spread}`;
 }
 
 function uciToSan(fen: string, uci: string | null | undefined): string | null {
@@ -331,7 +449,7 @@ export function analyzeGameReviewLocal(
       classification = "book";
     } else if (
       (isBestPlayed || effectiveWinLoss <= 1.5) &&
-      winMoverBefore < 88.0 &&
+      winMoverBefore < 95.0 &&
       winMoverAfter >= 45.0 &&
       isSacrificeMove(fenBefore, moveItem.uci)
     ) {
@@ -346,7 +464,13 @@ export function analyzeGameReviewLocal(
       classification = "good";
     } else if (winMoverBefore >= 75.0 && winMoverAfter < 60.0 && effectiveWinLoss >= 12.0) {
       classification = "missed_win";
-    } else if (effectiveWinLoss >= 8.0 && effectiveWinLoss <= 15.0 && winMoverAfter >= 35.0 && bestUci && !isBestPlayed) {
+    } else if (
+      winMoverBefore >= 70.0 &&
+      effectiveWinLoss >= 8.0 &&
+      effectiveWinLoss <= 15.0 &&
+      bestUci &&
+      !isBestPlayed
+    ) {
       classification = "missed_opportunity";
     } else if (effectiveWinLoss <= 10.0) {
       classification = "inaccuracy";
@@ -405,8 +529,19 @@ export function analyzeGameReviewLocal(
   const avg = (vals: number[]) =>
     vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : 0.0;
 
-  const wAcc = avg(accuracies.white);
-  const bAcc = avg(accuracies.black);
+  const whiteMoves = analyzedMoves.filter((m) => m.color === "white");
+  const blackMoves = analyzedMoves.filter((m) => m.color === "black");
+
+  const wAcc = computeLichessGameAccuracy(
+    whiteMoves.map((m) => m.accuracy),
+    whiteMoves.map((m) => (m.color === "white" ? m.win_prob_after : 100 - m.win_prob_after)),
+    whiteMoves.map((m) => m.classification === "book")
+  );
+  const bAcc = computeLichessGameAccuracy(
+    blackMoves.map((m) => m.accuracy),
+    blackMoves.map((m) => (m.color === "white" ? m.win_prob_after : 100 - m.win_prob_after)),
+    blackMoves.map((m) => m.classification === "book")
+  );
   const wAcpl = avg(cpls.white);
   const bAcpl = avg(cpls.black);
   const wRes =
@@ -414,7 +549,17 @@ export function analyzeGameReviewLocal(
   const bRes =
     opts.result === "0-1" ? "win" : opts.result === "1-0" ? "loss" : opts.result === "1/2-1/2" ? "draw" : null;
 
+  const isCheckmateMove = (m: MoveAnalysis) => m.san.endsWith("#");
+
   const critical = [...analyzedMoves]
+    .filter((m) => {
+      // Never list a checkmating move (e.g. 17.Rd8#) as a Critical Moment mistake
+      if (isCheckmateMove(m) && ["blunder", "mistake", "missed_win", "missed_opportunity", "inaccuracy"].includes(m.classification)) {
+        return false;
+      }
+      if (isCheckmateMove(m)) return false;
+      return true;
+    })
     .sort((a, b) => {
       const sa =
         Math.abs(a.win_prob_after - a.win_prob_before) +
@@ -440,12 +585,14 @@ export function analyzeGameReviewLocal(
     const sideMoves = analyzedMoves.filter((m) => m.color === side);
     const rank: Record<string, number> = { brilliant: 4, great: 3, best: 2, excellent: 1 };
     const strongest = sideMoves
-      .filter((m) => ["brilliant", "great", "best", "excellent"].includes(m.classification))
+      .filter((m) => ["brilliant", "great", "best", "excellent"].includes(m.classification) || isCheckmateMove(m))
       .sort((a, b) => (rank[b.classification] || 0) - (rank[a.classification] || 0) || b.accuracy - a.accuracy)
       .slice(0, 3);
     const weakest = sideMoves
-      .filter((m) =>
-        ["blunder", "missed_win", "mistake", "missed_opportunity", "inaccuracy"].includes(m.classification)
+      .filter(
+        (m) =>
+          !isCheckmateMove(m) &&
+          ["blunder", "missed_win", "mistake", "missed_opportunity", "inaccuracy"].includes(m.classification)
       )
       .sort((a, b) => b.win_loss - a.win_loss)
       .slice(0, 3);

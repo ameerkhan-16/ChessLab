@@ -220,7 +220,7 @@ export function App() {
 
     const pending = pendingWhatIfRef.current;
     if (!pending || liveEval.fen !== pending.fenAfter) return;
-    if (liveEval.depth < 6) return;
+    if (liveEval.depth < 14) return;
 
     const beforeEval = evalCacheRef.current.get(pending.fenBefore);
     if (!beforeEval) return;
