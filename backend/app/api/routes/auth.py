@@ -85,7 +85,7 @@ def _deliver_code(purpose: str, target: str, code: str) -> tuple[str, Optional[s
     banner = f"[ChessLab DEV {purpose.upper()}] Target={target} | Code={code} (expires in 15 min)"
     logger.warning(banner)
     print(banner, flush=True)
-    dev_code = code if settings.environment.lower() != "production" else None
+    dev_code = code if settings.environment.lower() == "development" else None
     return "dev_console", dev_code
 
 

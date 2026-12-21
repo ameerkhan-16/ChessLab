@@ -6,7 +6,7 @@ import {
   hydratePersistenceFromIdb,
   isOfflineStandaloneMode,
   saveOfflineUser,
-  setLocalPin,
+  setLocalPinAsync,
   setOfflineStandaloneMode,
   writePersistedValue,
 } from "../lib/offlineStorage";
@@ -440,7 +440,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       saveOfflineUser(offlineUser);
     }
     if (profile && !profile.skipPinUpdate && profile.pin !== undefined) {
-      setLocalPin(profile.pin);
+      await setLocalPinAsync(profile.pin);
     }
     if (profile?.geminiApiKey !== undefined && profile.geminiApiKey.trim()) {
       setStoredGeminiApiKey(profile.geminiApiKey.trim());

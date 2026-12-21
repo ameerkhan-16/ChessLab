@@ -6,6 +6,7 @@ import {
   getLocalPinHash,
   saveOfflineUser,
   setLocalPin,
+  setLocalPinAsync,
 } from "../lib/offlineStorage";
 import { useAppStore } from "../store/useAppStore";
 
@@ -39,7 +40,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
     offline.username = clean;
     saveOfflineUser(offline);
     if (newPin.trim()) {
-      setLocalPin(newPin.trim());
+      await setLocalPinAsync(newPin.trim());
       setHasPin(true);
     }
     await enterOfflineMode({

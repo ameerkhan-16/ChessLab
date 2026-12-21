@@ -113,6 +113,61 @@ export function getLocalPinHash(): string {
   return safeLsGet(STORAGE_KEYS.OFFLINE_PIN) || "";
 }
 
+const PBKDF2_ITERATIONS = 100_000;
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const clean = hex.length % 2 === 0 ? hex : `0${hex}`;
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function derivePbkdf2Hex(pin: string, salt: Uint8Array, iterations: number): Promise<string> {
+  const enc = new TextEncoder();
+  const keyMaterial = await globalThis.crypto.subtle.importKey(
+    "raw",
+    enc.encode(pin),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const derived = await globalThis.crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt: salt as unknown as BufferSource,
+      iterations,
+      hash: "SHA-256",
+    },
+    keyMaterial,
+    256
+  );
+  return bytesToHex(new Uint8Array(derived));
+}
+
+export async function hashLocalPinPbkdf2(pin: string): Promise<string> {
+  const salt = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(salt);
+  const hashHex = await derivePbkdf2Hex(pin, salt, PBKDF2_ITERATIONS);
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${bytesToHex(salt)}$${hashHex}`;
+}
+
 export function hashLocalPin(pin: string): string {
   let h = 2166136261;
   const salted = `chesslab_local_pin_v4::${pin}`;
@@ -121,6 +176,20 @@ export function hashLocalPin(pin: string): string {
     h = Math.imul(h, 16777619);
   }
   return `p_${(h >>> 0).toString(16)}`;
+}
+
+export async function setLocalPinAsync(pin: string): Promise<void> {
+  const clean = pin.trim();
+  if (!clean) {
+    safeLsRemove(STORAGE_KEYS.OFFLINE_PIN);
+    return;
+  }
+  if (globalThis.crypto?.subtle) {
+    const hashed = await hashLocalPinPbkdf2(clean);
+    safeLsSet(STORAGE_KEYS.OFFLINE_PIN, hashed);
+    return;
+  }
+  safeLsSet(STORAGE_KEYS.OFFLINE_PIN, hashLocalPin(clean));
 }
 
 export function setLocalPin(pin: string): void {
@@ -132,9 +201,36 @@ export function setLocalPin(pin: string): void {
   }
 }
 
+export async function verifyLocalPinAsync(pin: string): Promise<boolean> {
+  const stored = getLocalPinHash();
+  if (!stored) return true;
+  const clean = pin.trim();
+  if (stored.startsWith("pbkdf2$") && globalThis.crypto?.subtle) {
+    const parts = stored.split("$");
+    if (parts.length !== 4) return false;
+    const iterations = Number(parts[1]);
+    if (!Number.isFinite(iterations) || iterations < 10_000) return false;
+    const salt = hexToBytes(parts[2]);
+    const expected = parts[3];
+    const actual = await derivePbkdf2Hex(clean, salt, iterations);
+    return timingSafeEqualStr(actual, expected);
+  }
+  // Legacy FNV-1a verification + automatic upgrade to PBKDF2 on success
+  const ok = hashLocalPin(clean) === stored;
+  if (ok && globalThis.crypto?.subtle) {
+    const upgraded = await hashLocalPinPbkdf2(clean);
+    safeLsSet(STORAGE_KEYS.OFFLINE_PIN, upgraded);
+  }
+  return ok;
+}
+
 export function verifyLocalPin(pin: string): boolean {
   const stored = getLocalPinHash();
   if (!stored) return true;
+  if (stored.startsWith("pbkdf2$")) {
+    // Callers with PBKDF2 hashes must use verifyLocalPinAsync
+    return false;
+  }
   return hashLocalPin(pin.trim()) === stored;
 }
 

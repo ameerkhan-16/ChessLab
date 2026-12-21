@@ -61,6 +61,15 @@ class Settings(BaseSettings):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
 
+    def validate_production_security(self) -> None:
+        if (
+            self.environment.lower() == "production"
+            and self.secret_key == "chesslab-dev-secret-key-change-in-production"
+        ):
+            raise RuntimeError(
+                "SECRET_KEY must be set to a strong non-default value when ENVIRONMENT=production."
+            )
+
     @property
     def is_postgres(self) -> bool:
         return self.database_url.startswith("postgresql")
@@ -68,4 +77,6 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    cfg = Settings()
+    cfg.validate_production_security()
+    return cfg

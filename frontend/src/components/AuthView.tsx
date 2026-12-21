@@ -19,7 +19,7 @@ import {
   getServerUrl,
   isCapacitorNative,
   setServerUrl,
-  verifyLocalPin,
+  verifyLocalPinAsync,
 } from "../lib/offlineStorage";
 import { getStoredGeminiApiKey } from "../lib/geminiClient";
 import { useAppStore } from "../store/useAppStore";
@@ -79,7 +79,7 @@ export const AuthView: React.FC = () => {
     setSubmitting(true);
     try {
       if (mode === "local") {
-        if (hasExistingLocalPin && !verifyLocalPin(localPin)) {
+        if (hasExistingLocalPin && !(await verifyLocalPinAsync(localPin))) {
           setError("Incorrect local PIN/password for this device profile.");
           setSubmitting(false);
           return;

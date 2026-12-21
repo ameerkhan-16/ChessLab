@@ -1,13 +1,46 @@
 /**
  * Optional client-side Gemini API key helpers.
  * Key is stored strictly in local device storage and never hardcoded or committed.
+ * Sent in the `x-goog-api-key` header (never in query URLs).
  */
 
-import { writePersistedValue } from "./offlineStorage";
+import { isCapacitorNative, writePersistedValue } from "./offlineStorage";
 
 export const GEMINI_STORAGE_KEY = "chesslab_gemini_api_key";
 
+let cachedNativeKey: string | null = null;
+
+function getCapacitorPreferences():
+  | {
+      get: (opts: { key: string }) => Promise<{ value: string | null }>;
+      set: (opts: { key: string; value: string }) => Promise<void>;
+      remove: (opts: { key: string }) => Promise<void>;
+    }
+  | null {
+  if (typeof window === "undefined") return null;
+  const prefs = (window as any)?.Capacitor?.Plugins?.Preferences;
+  if (prefs && typeof prefs.get === "function" && typeof prefs.set === "function") {
+    return prefs;
+  }
+  return null;
+}
+
+export async function hydrateStoredGeminiApiKey(): Promise<string> {
+  const prefs = getCapacitorPreferences();
+  if (isCapacitorNative() && prefs) {
+    try {
+      const res = await prefs.get({ key: GEMINI_STORAGE_KEY });
+      cachedNativeKey = (res?.value || "").trim();
+      return cachedNativeKey;
+    } catch {
+      // fall through to localStorage
+    }
+  }
+  return getStoredGeminiApiKey();
+}
+
 export function getStoredGeminiApiKey(): string {
+  if (cachedNativeKey !== null) return cachedNativeKey;
   if (typeof window === "undefined") return "";
   try {
     return (localStorage.getItem(GEMINI_STORAGE_KEY) || "").trim();
@@ -19,6 +52,15 @@ export function getStoredGeminiApiKey(): string {
 export function setStoredGeminiApiKey(key: string): void {
   if (typeof window === "undefined") return;
   const clean = key.trim();
+  cachedNativeKey = clean;
+  const prefs = getCapacitorPreferences();
+  if (isCapacitorNative() && prefs) {
+    if (clean) {
+      prefs.set({ key: GEMINI_STORAGE_KEY, value: clean }).catch(() => {});
+    } else {
+      prefs.remove?.({ key: GEMINI_STORAGE_KEY }).catch(() => {});
+    }
+  }
   writePersistedValue(GEMINI_STORAGE_KEY, clean ? clean : null);
 }
 
@@ -30,9 +72,12 @@ export async function testGeminiApiKey(apiKey: string): Promise<{ ok: boolean; m
   const clean = apiKey.trim();
   if (!clean) return { ok: false, message: "Enter a Gemini API key first." };
   try {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(clean)}`
-    );
+    const resp = await fetch("https://generativelanguage.googleapis.com/v1beta/models", {
+      method: "GET",
+      headers: {
+        "x-goog-api-key": clean,
+      },
+    });
     if (resp.ok) {
       return { ok: true, message: "Gemini API key verified and ready." };
     }
@@ -86,10 +131,13 @@ export async function askGeminiDirect(params: {
 
   const model = "gemini-2.0-flash";
   const resp = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey.trim(),
+      },
       body: JSON.stringify({
         system_instruction: { parts: [{ text: sysPrompt }] },
         contents: [{ role: "user", parts: [{ text: contextLines }] }],

@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
 import { askGeminiDirect, getStoredGeminiApiKey, hasLocalGeminiApiKey } from "../lib/geminiClient";
+import { isOfflineStandaloneMode } from "../lib/offlineStorage";
 import { speakText } from "../lib/soundAndVoice";
 import { formatEvalScore } from "../lib/themes";
 import { useAppStore } from "../store/useAppStore";
@@ -84,7 +85,7 @@ export const CoachSidebar: React.FC<CoachSidebarProps> = ({
     setQuestion("");
 
     try {
-      const localKey = getStoredGeminiApiKey();
+      const localKey = isOfflineStandaloneMode() ? getStoredGeminiApiKey() : "";
       if (localKey) {
         const reply = await askGeminiDirect({
           apiKey: localKey,
