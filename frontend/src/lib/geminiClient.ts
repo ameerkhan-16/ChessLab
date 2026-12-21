@@ -4,32 +4,17 @@
  * Sent in the `x-goog-api-key` header (never in query URLs).
  */
 
+import { Preferences } from "@capacitor/preferences";
 import { isCapacitorNative, writePersistedValue } from "./offlineStorage";
 
 export const GEMINI_STORAGE_KEY = "chesslab_gemini_api_key";
 
 let cachedNativeKey: string | null = null;
 
-function getCapacitorPreferences():
-  | {
-      get: (opts: { key: string }) => Promise<{ value: string | null }>;
-      set: (opts: { key: string; value: string }) => Promise<void>;
-      remove: (opts: { key: string }) => Promise<void>;
-    }
-  | null {
-  if (typeof window === "undefined") return null;
-  const prefs = (window as any)?.Capacitor?.Plugins?.Preferences;
-  if (prefs && typeof prefs.get === "function" && typeof prefs.set === "function") {
-    return prefs;
-  }
-  return null;
-}
-
 export async function hydrateStoredGeminiApiKey(): Promise<string> {
-  const prefs = getCapacitorPreferences();
-  if (isCapacitorNative() && prefs) {
+  if (isCapacitorNative()) {
     try {
-      const res = await prefs.get({ key: GEMINI_STORAGE_KEY });
+      const res = await Preferences.get({ key: GEMINI_STORAGE_KEY });
       cachedNativeKey = (res?.value || "").trim();
       return cachedNativeKey;
     } catch {
@@ -53,12 +38,11 @@ export function setStoredGeminiApiKey(key: string): void {
   if (typeof window === "undefined") return;
   const clean = key.trim();
   cachedNativeKey = clean;
-  const prefs = getCapacitorPreferences();
-  if (isCapacitorNative() && prefs) {
+  if (isCapacitorNative()) {
     if (clean) {
-      prefs.set({ key: GEMINI_STORAGE_KEY, value: clean }).catch(() => {});
+      Preferences.set({ key: GEMINI_STORAGE_KEY, value: clean }).catch(() => {});
     } else {
-      prefs.remove?.({ key: GEMINI_STORAGE_KEY }).catch(() => {});
+      Preferences.remove({ key: GEMINI_STORAGE_KEY }).catch(() => {});
     }
   }
   writePersistedValue(GEMINI_STORAGE_KEY, clean ? clean : null);

@@ -10,7 +10,7 @@ import {
   setOfflineStandaloneMode,
   writePersistedValue,
 } from "../lib/offlineStorage";
-import { setStoredGeminiApiKey } from "../lib/geminiClient";
+import { hydrateStoredGeminiApiKey, setStoredGeminiApiKey } from "../lib/geminiClient";
 import {
   getSoundVolume,
   getVoiceVolume,
@@ -352,8 +352,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   setActiveReview: (activeReview) => set({ activeReview }),
 
   bootstrapAuth: async () => {
-    // Restore any missing persisted preferences/progress from IndexedDB before reading state
+    // Restore any missing persisted preferences/progress from IndexedDB & native Preferences
     await hydratePersistenceFromIdb();
+    await hydrateStoredGeminiApiKey();
 
     const localAppTheme = localStorage.getItem("chesslab_app_theme") as AppThemeId | null;
     const localTheme = localStorage.getItem("chesslab_theme") as "dark" | "light" | null;

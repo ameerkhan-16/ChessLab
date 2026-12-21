@@ -11,8 +11,9 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
+import { Share } from "@capacitor/share";
 import { apiRequest, downloadFileFromApi } from "../lib/api";
-import { isOfflineStandaloneMode } from "../lib/offlineStorage";
+import { isCapacitorNative, isOfflineStandaloneMode } from "../lib/offlineStorage";
 import { useAppStore } from "../store/useAppStore";
 import { GameSummary } from "../types/chess";
 
@@ -134,9 +135,8 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
         const detail = await apiRequest<{ pgn?: string }>(`/api/games/${game.id}`);
         const pgnText = detail?.pgn || "";
         const title = `${game.white_player} vs ${game.black_player}`;
-        const capShare = (window as any)?.Capacitor?.Plugins?.Share;
-        if (capShare && typeof capShare.share === "function") {
-          await capShare.share({ title, text: pgnText, dialogTitle: "Share Game PGN" });
+        if (isCapacitorNative()) {
+          await Share.share({ title, text: pgnText, dialogTitle: "Share Game PGN" });
           return;
         }
         if (typeof navigator !== "undefined" && typeof (navigator as any).share === "function") {
