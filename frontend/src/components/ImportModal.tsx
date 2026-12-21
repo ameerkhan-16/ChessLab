@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Chess } from "chess.js";
 import { Chessboard, ChessboardProvider, SparePiece } from "react-chessboard";
 import { FileUp, Globe, Grid3x3, ClipboardPaste, X, Check } from "lucide-react";
@@ -81,6 +81,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
   const [collectionId, setCollectionId] = useState<string>("");
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
   const [streamStatus, setStreamStatus] = useState<{
     message: string;
     processed: number;
@@ -124,25 +125,46 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
   const [lcRated, setLcRated] = useState<string>("");
   const [lcColor, setLcColor] = useState<string>("");
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const handleSuccess = async (res: {
     imported_count: number;
     duplicates_skipped: number;
+    failed_count?: number;
     games?: Array<{ id: string }>;
   }) => {
+    setImportError(null);
     await Promise.all([fetchGames(), fetchCollections()]);
     if (res.games && res.games.length > 0) {
       await selectGame(res.games[0].id);
       setActiveTab("analysis");
     }
-    pushToast(
-      `Imported ${res.imported_count} game(s)` +
-        (res.duplicates_skipped ? ` (${res.duplicates_skipped} duplicate(s) skipped)` : ""),
-      "success"
-    );
+    const failedCount = res.failed_count || 0;
+    const parts = [`Imported ${res.imported_count} game(s)`];
+    if (res.duplicates_skipped) parts.push(`${res.duplicates_skipped} duplicate(s) skipped`);
+    if (failedCount) parts.push(`${failedCount} game(s) couldn't be read`);
+    const toastType =
+      res.imported_count === 0 && failedCount > 0
+        ? "error"
+        : res.imported_count > 0
+        ? "success"
+        : "info";
+    pushToast(parts.join(" • "), toastType);
     setStreamStatus(null);
-    onClose();
+    if (res.imported_count > 0 || failedCount === 0) {
+      onClose();
+    } else {
+      setImportError(`${failedCount} game(s) couldn't be read. Please check the PGN format.`);
+    }
   };
 
   const runNdjsonStream = async (url: string, fetchInit: RequestInit, targetFallback = 0) => {
@@ -185,6 +207,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
 
   const runImport = async () => {
     setBusy(true);
+    setImportError(null);
     setStreamStatus(null);
     try {
       if (mode === "pgn_paste") {
@@ -208,7 +231,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
           body: fd,
         });
       } else if (mode === "fen") {
-        new Chess(fenInput.trim());
+        try {
+          new Chess(fenInput.trim());
+        } catch {
+          throw new Error("That doesn't look like a FEN");
+        }
         const res = await apiRequest("/api/games/import/fen", {
           method: "POST",
           body: JSON.stringify({
@@ -276,15 +303,26 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
         );
       }
     } catch (err: any) {
-      pushToast(err?.message || "Import failed", "error");
+      setStreamStatus(null);
+      const raw = String(err?.message || "Import failed");
+      const friendly =
+        mode === "fen" && /fen|castling|piece|rank|king|turn/i.test(raw)
+          ? "That doesn't look like a FEN"
+          : /failed to fetch|networkerror/i.test(raw)
+          ? "Couldn't reach the server to fetch games. Check your connection and username."
+          : raw;
+      setImportError(friendly);
+      pushToast(friendly, "error");
     } finally {
       setBusy(false);
     }
   };
 
+  const IMPORT_LIMIT_LABEL = "10,000";
+
   const tabs: Array<{ id: ImportMode; label: string; icon: React.ReactNode }> = [
     { id: "pgn_paste", label: "Paste PGN", icon: <ClipboardPaste className="w-3.5 h-3.5" /> },
-    { id: "pgn_file", label: "Bulk .PGN (10k)", icon: <FileUp className="w-3.5 h-3.5" /> },
+    { id: "pgn_file", label: `Bulk .PGN (${IMPORT_LIMIT_LABEL})`, icon: <FileUp className="w-3.5 h-3.5" /> },
     { id: "fen", label: "FEN", icon: <Grid3x3 className="w-3.5 h-3.5" /> },
     { id: "manual", label: "Board Setup", icon: <Grid3x3 className="w-3.5 h-3.5" /> },
     { id: "chesscom", label: "Chess.com", icon: <Globe className="w-3.5 h-3.5" /> },
@@ -295,7 +333,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
     <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
       <div className="w-full max-w-3xl bg-slate-900 border border-slate-800 rounded-lg overflow-hidden max-h-[90vh] flex flex-col">
         <div className="flex items-center justify-between px-5 py-3 border-b border-slate-800">
-          <h2 className="text-sm font-semibold text-white">Import Games or Position (Up to 5,000)</h2>
+          <h2 className="text-sm font-semibold text-white">
+            Import Games or Position (Up to {IMPORT_LIMIT_LABEL})
+          </h2>
           <button
             type="button"
             onClick={onClose}
@@ -310,7 +350,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
             <button
               key={t.id}
               type="button"
-              onClick={() => setMode(t.id)}
+              onClick={() => {
+                setMode(t.id);
+                setImportError(null);
+                setStreamStatus(null);
+              }}
               className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
                 mode === t.id
                   ? "bg-emerald-600 text-white"
@@ -324,6 +368,14 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
         </div>
 
         <div className="p-5 overflow-y-auto space-y-4 flex-1">
+          {importError && (
+            <div
+              role="alert"
+              className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/35 text-xs text-rose-200"
+            >
+              {importError}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <label className="text-xs text-slate-400">Target Collection:</label>

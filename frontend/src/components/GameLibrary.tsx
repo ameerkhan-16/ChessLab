@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownUp,
   CheckCircle2,
@@ -12,6 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { apiRequest, downloadFileFromApi } from "../lib/api";
+import { isOfflineStandaloneMode } from "../lib/offlineStorage";
 import { useAppStore } from "../store/useAppStore";
 import { GameSummary } from "../types/chess";
 
@@ -63,6 +64,19 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
     id: string;
     label: string;
   } | null>(null);
+  const searchMountedRef = useRef(false);
+
+  // Debounced live search as user types
+  useEffect(() => {
+    if (!searchMountedRef.current) {
+      searchMountedRef.current = true;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void applyFilters();
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   const applyFilters = async (
     colOverride?: string,
@@ -115,6 +129,29 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
   };
 
   const togglePublicShare = async (game: GameSummary) => {
+    if (isOfflineStandaloneMode()) {
+      try {
+        const detail = await apiRequest<{ pgn?: string }>(`/api/games/${game.id}`);
+        const pgnText = detail?.pgn || "";
+        const title = `${game.white_player} vs ${game.black_player}`;
+        const capShare = (window as any)?.Capacitor?.Plugins?.Share;
+        if (capShare && typeof capShare.share === "function") {
+          await capShare.share({ title, text: pgnText, dialogTitle: "Share Game PGN" });
+          return;
+        }
+        if (typeof navigator !== "undefined" && typeof (navigator as any).share === "function") {
+          await (navigator as any).share({ title, text: pgnText });
+          return;
+        }
+        await navigator.clipboard?.writeText(pgnText);
+        pushToast("PGN copied to clipboard", "success");
+      } catch (err: any) {
+        if (err?.name !== "AbortError") {
+          pushToast("Couldn't share game PGN", "error");
+        }
+      }
+      return;
+    }
     const updated = await apiRequest<GameSummary>(`/api/games/${game.id}`, {
       method: "PATCH",
       body: JSON.stringify({ is_public: !game.is_public }),
