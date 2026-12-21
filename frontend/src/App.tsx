@@ -133,6 +133,10 @@ export function App() {
     return params.get("share");
   });
   const [importOpen, setImportOpen] = useState(false);
+  const [analyticsVisited, setAnalyticsVisited] = useState(() => activeTab === "analytics");
+  useEffect(() => {
+    if (activeTab === "analytics") setAnalyticsVisited(true);
+  }, [activeTab]);
   const [analysisSubTab, setAnalysisSubTab] = useState<"moves" | "review">("moves");
   const [reviewStep, setReviewStep] = useState<"none" | "summary" | "board">("none");
   const reviewBoardTopRef = useRef<HTMLDivElement | null>(null);
@@ -635,13 +639,18 @@ export function App() {
               : "bg-[#0c0e11] border-[var(--cl-border)]"
           }`}
         >
-        <div className="max-w-[1600px] mx-auto px-3 sm:px-5 h-12 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex items-center gap-2 font-semibold text-sm tracking-tight shrink-0">
-              <div className="w-7 h-7 rounded-md bg-emerald-600 text-white flex items-center justify-center">
+        <div
+          style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}
+          className="max-w-[1600px] mx-auto px-2.5 sm:px-5 h-auto min-h-12 py-1.5 sm:py-0 flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 font-semibold text-sm tracking-tight shrink-0">
+              <div className="w-7 h-7 rounded-md bg-emerald-600 text-white flex items-center justify-center shrink-0">
                 <Crown className="w-3.5 h-3.5" />
               </div>
-              <span className={isLight ? "text-zinc-900" : "text-[#eceae4]"}>ChessLab</span>
+              <span className={`whitespace-nowrap ${isLight ? "text-zinc-900" : "text-[#eceae4]"}`}>
+                ChessLab
+              </span>
             </div>
 
             <nav className="hidden md:flex items-center gap-1 ml-1">
@@ -1306,12 +1315,15 @@ export function App() {
             </Suspense>
           </ErrorBoundary>
         )}
-        {activeTab === "analytics" && (
-          <ErrorBoundary sectionName="Analytics Dashboard">
-            <Suspense fallback={<TabLoadingFallback />}>
-              <AnalyticsView />
-            </Suspense>
-          </ErrorBoundary>
+        {/* Keep Analytics mounted once visited so switching back is truly 0ms instant */}
+        {analyticsVisited && (
+          <div className={activeTab === "analytics" ? "w-full" : "hidden"}>
+            <ErrorBoundary sectionName="Analytics Dashboard">
+              <Suspense fallback={<TabLoadingFallback />}>
+                <AnalyticsView />
+              </Suspense>
+            </ErrorBoundary>
+          </div>
         )}
         {activeTab === "training" && (
           <ErrorBoundary sectionName="Training & Puzzles">

@@ -1549,8 +1549,8 @@ export const PlayVsEngineView: React.FC = () => {
             ))}
           </div>
 
-          {/* Compact Bot Picker Grid with stable min-height so switching tiers never jumps the Play bar */}
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-1.5 min-h-[196px] sm:min-h-[188px] content-start">
+          {/* Fixed-height Bot Picker Grid so switching tiers NEVER shifts the Play bar vertically */}
+          <div className="h-[224px] sm:h-[212px] overflow-y-auto pr-0.5 grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-1.5 content-start">
             {botsInTier.map((bot) => {
               const rec = botStarsMap[bot.id];
               const isSelected = selectedBot.id === bot.id;
@@ -1582,9 +1582,9 @@ export const PlayVsEngineView: React.FC = () => {
             })}
           </div>
 
-          {/* Selected Bot Compact Strip + Direct Play + Collapsible Settings */}
+          {/* Dedicated Pinned Footer below the fixed-height grid — Settings & Play never shift */}
           <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-3">
-            <div className="flex flex-wrap items-start sm:items-center justify-between gap-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-h-[56px]">
               <div className="flex items-start gap-2.5 min-w-0 flex-1">
                 <span className="w-10 h-10 rounded-lg bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-xl shrink-0">
                   {selectedBot.avatar}
@@ -1602,11 +1602,11 @@ export const PlayVsEngineView: React.FC = () => {
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                 <button
                   type="button"
                   onClick={() => setLobbySettingsOpen((o) => !o)}
-                  className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
+                  className={`h-9 w-[96px] justify-center rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
                     lobbySettingsOpen
                       ? "bg-slate-800 border-emerald-500/40 text-emerald-300"
                       : "bg-slate-900 border-slate-700 text-slate-300 hover:text-white"
@@ -1618,7 +1618,7 @@ export const PlayVsEngineView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => startWithSidePreference(sidePreference, "bots", selectedBot)}
-                  className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+                  className="h-9 w-[88px] justify-center rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-sm shrink-0"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   Play

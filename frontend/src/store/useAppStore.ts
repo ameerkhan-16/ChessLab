@@ -189,11 +189,34 @@ const INITIAL_MODE =
   (localStorage.getItem("chesslab_theme") as "dark" | "light") ||
   getAppTheme(INITIAL_APP_THEME).mode;
 
+const VALID_APP_TABS: AppTab[] = [
+  "analysis",
+  "library",
+  "play",
+  "explorer",
+  "analytics",
+  "training",
+  "tools",
+];
+
+function getInitialActiveTab(): AppTab {
+  if (typeof window === "undefined") return "analysis";
+  try {
+    const hashTab = window.location.hash.replace(/^#\/?/, "").trim() as AppTab;
+    if (VALID_APP_TABS.includes(hashTab)) return hashTab;
+    const saved = localStorage.getItem("chesslab_active_tab") as AppTab | null;
+    if (saved && VALID_APP_TABS.includes(saved)) return saved;
+  } catch {
+    // ignore
+  }
+  return "analysis";
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   user: null,
   authChecked: false,
   pendingVerification: null,
-  activeTab: "analysis",
+  activeTab: getInitialActiveTab(),
   theme: INITIAL_MODE,
   appThemeId: INITIAL_APP_THEME,
   boardThemeId: localStorage.getItem("chesslab_board_theme") || "walnut",
@@ -253,6 +276,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setActiveTab: (activeTab) => {
     if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("chesslab_active_tab", activeTab);
+        if (window.location.hash !== `#/${activeTab}`) {
+          window.history.replaceState(null, "", `#/${activeTab}`);
+        }
+      } catch {
+        // ignore
+      }
       window.scrollTo({ top: 0, behavior: "auto" });
     }
     set({ activeTab, inWorkspace: false });

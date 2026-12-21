@@ -117,11 +117,46 @@ function updateSharedBatchState(patch: Partial<BatchStatusState> | ((s: BatchSta
   for (const fn of sharedBatchListeners) fn(sharedBatchState);
 }
 
-// Module-level analytics cache so tab switches render instantly (0ms loading flash)
+// Module-level + localStorage analytics cache so tab switches AND full reloads render in 0ms
+const ANALYTICS_SNAPSHOT_KEY = "chesslab_analytics_snapshot_v1";
 const analyticsResponseCache = new Map<string, any>();
+
+function readPersistedAnalytics(key: string): any | null {
+  if (analyticsResponseCache.has(key)) return analyticsResponseCache.get(key);
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(ANALYTICS_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.key === key && parsed.data) {
+      analyticsResponseCache.set(key, parsed.data);
+      return parsed.data;
+    }
+  } catch {
+    // ignore corrupt snapshot
+  }
+  return null;
+}
+
+function writePersistedAnalytics(key: string, data: any): void {
+  analyticsResponseCache.set(key, data);
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(ANALYTICS_SNAPSHOT_KEY, JSON.stringify({ key, data }));
+  } catch {
+    // ignore storage quota errors on huge libraries
+  }
+}
 
 export function clearAnalyticsCache(): void {
   analyticsResponseCache.clear();
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.removeItem(ANALYTICS_SNAPSHOT_KEY);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 export const AnalyticsView: React.FC = () => {
@@ -146,7 +181,7 @@ export const AnalyticsView: React.FC = () => {
     : 0;
   const cacheKey = `${timeClass}|${color}|${playerFilter}|${safeGamesCount}|${safeReviewedCount}`;
 
-  const [data, setData] = useState<any>(() => analyticsResponseCache.get(cacheKey) ?? null);
+  const [data, setData] = useState<any>(() => readPersistedAnalytics(cacheKey));
 
   // Batch Multi-Game Analysis Queue (persists across tab switches via singleton above)
   const [batchLimit, setBatchLimit] = useState<number>(10);
@@ -165,10 +200,12 @@ export const AnalyticsView: React.FC = () => {
   }, []);
 
   const loadAnalytics = async (forceRefresh = false) => {
-    if (!forceRefresh && analyticsResponseCache.has(cacheKey)) {
-      const cached = analyticsResponseCache.get(cacheKey);
-      setData((prev: any) => (prev === cached ? prev : cached));
-      return;
+    if (!forceRefresh) {
+      const cached = readPersistedAnalytics(cacheKey);
+      if (cached) {
+        setData((prev: any) => (prev === cached ? prev : cached));
+        return;
+      }
     }
     try {
       const qs = new URLSearchParams({
@@ -177,7 +214,7 @@ export const AnalyticsView: React.FC = () => {
         player: playerFilter,
       });
       const res = await apiRequest(`/api/analytics/player?${qs.toString()}`);
-      analyticsResponseCache.set(cacheKey, res);
+      writePersistedAnalytics(cacheKey, res);
       setData(res);
     } catch {
       // ignore
@@ -194,7 +231,7 @@ export const AnalyticsView: React.FC = () => {
         method: "PATCH",
         body: JSON.stringify({ include_in_analytics: nextValue }),
       });
-      analyticsResponseCache.clear();
+      clearAnalyticsCache();
       await Promise.all([loadAnalytics(true), fetchGames()]);
     } catch (err: any) {
       pushToast(err?.message || "Failed to update game analytics flag", "error");
@@ -208,7 +245,7 @@ export const AnalyticsView: React.FC = () => {
         method: "POST",
         body: JSON.stringify({ game_ids: gameIds, include_in_analytics: include }),
       });
-      analyticsResponseCache.clear();
+      clearAnalyticsCache();
       await Promise.all([loadAnalytics(true), fetchGames()]);
       pushToast(
         `${include ? "Included" : "Excluded"} ${gameIds.length} game(s) in Analytics`,
