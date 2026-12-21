@@ -187,23 +187,22 @@ export const AuthView: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen cl-app-shell bg-slate-950 text-slate-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-5xl grid md:grid-cols-2 gap-8 items-center">
-        {/* Left brand showcase */}
-        <div className="space-y-5 p-2 sm:p-4">
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs font-medium">
+    <div className="min-h-[100dvh] cl-app-shell bg-slate-950 text-slate-100 flex items-center justify-center p-3 sm:p-4">
+      <div className="w-full max-w-5xl grid md:grid-cols-2 gap-4 md:gap-8 items-center">
+        {/* Left brand showcase — compact on phones so Local Profile + Guest fit without scrolling */}
+        <div className="space-y-2 md:space-y-5 p-1 sm:p-4">
+          <div className="inline-flex items-center gap-2 px-2.5 py-0.5 md:py-1 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-[11px] md:text-xs font-medium">
             <Crown className="w-3.5 h-3.5" />
-            ChessLab • Analysis, Training &amp; Coaching
+            ChessLab • Offline-First Chess Workspace
           </div>
-          <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-white leading-snug">
-            Master every phase of your chess games.
+          <h1 className="text-lg sm:text-2xl md:text-[28px] font-semibold tracking-tight text-white leading-snug">
+            Analyze, play &amp; train — 100% offline-ready.
           </h1>
-          <p className="text-slate-400 text-sm leading-relaxed">
+          <p className="hidden md:block text-slate-400 text-sm leading-relaxed">
             Combine full-depth Stockfish Game Review, offline Coach explanations, multi-engine WASM
-            analysis, interactive Opening Learner, Bots, Live Broadcasts, and Personal AI
-            Coaching in one persistent workspace.
+            analysis, interactive Opening Learner, Bots, and Personal AI Coaching in one workspace.
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <div className="hidden md:grid grid-cols-2 gap-2.5 pt-1">
             <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
               <Cpu className="w-4 h-4 text-emerald-400 mb-1.5" />
               <div className="font-semibold text-xs text-white">Multi-Engine WASM</div>
@@ -215,18 +214,18 @@ export const AuthView: React.FC = () => {
               <Sparkles className="w-4 h-4 text-amber-400 mb-1.5" />
               <div className="font-semibold text-xs text-white">Offline Coach + AI Learner</div>
               <div className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
-                Instant rule-based move coaching plus optional Gemini Personal AI Learner.
+                Instant move coaching checked against the real board plus optional Gemini AI.
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2 text-xs text-slate-500">
+          <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500">
             <ShieldCheck className="w-4 h-4 text-emerald-500" />
-            <span>Up to 5,000-game bulk import • 100% local &amp; offline-first</span>
+            <span>Up to 10,000-game bulk import • 100% local &amp; offline-first</span>
           </div>
         </div>
 
         {/* Right auth card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-lg p-6">
+        <div className="bg-slate-900 border border-slate-800 rounded-lg p-4 sm:p-6">
           {(mode === "local" || mode === "login" || mode === "register") && (
             <div className="cl-tab-group mb-5">
               <button
@@ -248,6 +247,11 @@ export const AuthView: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setMode("login");
+                  setUsername("");
+                  setEmail("");
+                  setPhone("");
+                  setPassword("");
+                  setConfirmPassword("");
                   setError(null);
                   setInfoMsg(null);
                 }}
@@ -263,6 +267,11 @@ export const AuthView: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setMode("register");
+                  setUsername("");
+                  setEmail("");
+                  setPhone("");
+                  setPassword("");
+                  setConfirmPassword("");
                   setError(null);
                   setInfoMsg(null);
                 }}

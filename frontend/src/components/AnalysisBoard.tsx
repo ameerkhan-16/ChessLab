@@ -24,6 +24,7 @@ interface AnalysisBoardProps {
   onMoveAttempt: (from: string, to: string, promotion?: string) => boolean;
   onFlip: () => void;
   onNavigate: (dir: "first" | "prev" | "next" | "last") => void;
+  onReset?: () => void;
   onToggleEngine?: () => void;
   onHint?: () => void;
   arrows?: Arrow[];
@@ -57,6 +58,7 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
   onMoveAttempt,
   onFlip,
   onNavigate,
+  onReset,
   onToggleEngine,
   onHint,
   arrows = [],
@@ -233,6 +235,18 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
             squareStyles,
             darkSquareStyle: { backgroundColor: theme.dark },
             lightSquareStyle: { backgroundColor: theme.light },
+            darkSquareNotationStyle: {
+              fontSize: "9px",
+              lineHeight: 1,
+              fontWeight: 600,
+              padding: "1px 2px",
+            },
+            lightSquareNotationStyle: {
+              fontSize: "9px",
+              lineHeight: 1,
+              fontWeight: 600,
+              padding: "1px 2px",
+            },
             animationDurationInMs: 180,
             onPieceDrop: ({ sourceSquare, targetSquare }) => {
               if (!targetSquare || sourceSquare === targetSquare) return false;
@@ -397,9 +411,10 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
               type="button"
               onClick={() => {
                 setAutoPlaying(false);
-                onNavigate("first");
+                if (onReset) onReset();
+                else onNavigate("first");
               }}
-              title="Reset to start"
+              title={onReset ? "Reset board & clear moves" : "Reset to start"}
               className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />

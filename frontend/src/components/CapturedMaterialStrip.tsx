@@ -41,18 +41,22 @@ export const CapturedMaterialStrip: React.FC<CapturedMaterialStripProps> = React
     const hidePieceIcons = totalMissing > 18;
     const hasAny = (!hidePieceIcons && groups.length > 0) || advantage > 0;
 
+    const isWhiteToMove = fen.split(" ")[1] !== "b";
+    const isThisSideTurn = (side === "white" && isWhiteToMove) || (side === "black" && !isWhiteToMove);
+
     return (
       <div
         data-testid={`material-strip-${side}`}
         className="w-full h-6 shrink-0 flex items-center gap-1.5 px-1.5 overflow-hidden select-none text-[11px] leading-none"
       >
         <span
-          className={`w-2.5 h-2.5 rounded-[2px] border shrink-0 ${
-            side === "white"
-              ? "bg-slate-100 border-slate-400"
-              : "bg-slate-900 border-slate-500"
+          title={isThisSideTurn ? `${side === "white" ? "White" : "Black"} to move` : undefined}
+          className={`w-2.5 h-2.5 rounded-full shrink-0 transition-opacity ${
+            isThisSideTurn
+              ? "bg-emerald-400 ring-2 ring-emerald-500/35 opacity-100"
+              : "bg-slate-600/40 opacity-50"
           }`}
-          aria-hidden="true"
+          aria-label={isThisSideTurn ? `${side} to move` : undefined}
         />
         {label && (
           <span className="text-[11px] font-medium text-slate-400 truncate max-w-[110px] shrink-0">

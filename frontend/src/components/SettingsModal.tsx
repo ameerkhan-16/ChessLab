@@ -680,7 +680,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                       const ping = await pingServerHealth(check.normalized, 4000);
                       setServerUrlChecking(false);
                       if (!ping.ok) {
-                        setServerUrlError("Can't reach that server");
+                        let msg = "Can't reach that server.";
+                        try {
+                          const parsed = new URL(check.normalized);
+                          const isLoopback = ["localhost", "127.0.0.1", "10.0.2.2"].includes(
+                            parsed.hostname.toLowerCase()
+                          );
+                          if (parsed.protocol === "http:" && !isLoopback) {
+                            msg =
+                              "Can't reach that server. Note: Android blocks cleartext http:// to arbitrary LAN IPs — use https://, or add this specific IP to network_security_config.xml for local builds.";
+                          }
+                        } catch {
+                          // ignore
+                        }
+                        setServerUrlError(msg);
                         setOfflineEnabled(true);
                         setOfflineStandaloneMode(true);
                         return;

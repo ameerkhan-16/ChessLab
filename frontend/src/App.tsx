@@ -29,6 +29,7 @@ import { formatEtaLabel } from "./lib/textUtils";
 import { useResponsiveBoardSize } from "./lib/useResponsiveBoardSize";
 import {
   annotateNodeInTree,
+  createInitialTree,
   deleteVariationBranch,
   findMainlineNodeAtPly,
   findNodeById,
@@ -730,25 +731,35 @@ export function App() {
           </div>
         </div>
 
-        {/* Mobile nav */}
-        <div className="md:hidden flex items-center gap-1 overflow-x-auto px-3 pb-2">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 shrink-0 ${
-                activeTab === item.id
-                  ? "bg-emerald-600 text-white"
-                  : isLight
-                  ? "bg-zinc-100 text-zinc-700"
-                  : "bg-slate-900 text-slate-300 border border-slate-800"
-              }`}
-            >
-              {item.icon}
-              {item.label}
-            </button>
-          ))}
+        {/* Mobile nav with right-edge fade hint so horizontal scroll is obvious */}
+        <div className="md:hidden relative">
+          <div className="flex items-center gap-1 overflow-x-auto px-3 pr-8 pb-2">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 shrink-0 ${
+                  activeTab === item.id
+                    ? "bg-emerald-600 text-white"
+                    : isLight
+                    ? "bg-zinc-100 text-zinc-700"
+                    : "bg-slate-900 text-slate-300 border border-slate-800"
+                }`}
+              >
+                {item.icon}
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute right-0 top-0 bottom-2 w-8 flex items-center justify-end pr-1 bg-gradient-to-l ${
+              isLight ? "from-white via-white/80 to-transparent text-zinc-500" : "from-slate-950 via-slate-950/80 to-transparent text-slate-400"
+            }`}
+          >
+            <span className="text-xs font-bold leading-none">›</span>
+          </div>
         </div>
       </header>
       )}
@@ -1011,6 +1022,20 @@ export function App() {
                                 setBoardOrientation(boardOrientation === "white" ? "black" : "white")
                               }
                               onNavigate={handleNavigate}
+                              onReset={() => {
+                                if (
+                                  variationTree.children.length > 0 &&
+                                  !window.confirm("Reset board and clear the move list?")
+                                ) {
+                                  return;
+                                }
+                                setVariationTree(createInitialTree(STANDARD_FEN, []));
+                                setActiveNodeId("root");
+                                setActiveReview(null);
+                                setCustomMoveAnalyses({});
+                                setHintArrows([]);
+                                pushToast("Board reset to starting position", "info");
+                              }}
                               onToggleEngine={handleToggleEngine}
                               onHint={
                                 reviewStep === "board"

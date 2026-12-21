@@ -20,12 +20,15 @@ interface OfflineCoachBubbleProps {
 }
 
 /**
- * Keep explanations concise (up to 2 complete sentences) without EVER slicing mid-word.
+ * Keep explanations concise without EVER splitting on chess move numbers (e.g. "1. e4")
+ * or cutting sentences mid-word.
  */
 function sharpenExplanation(raw: string): string {
   const clean = (raw || "").replace(/\s+/g, " ").trim();
   if (!clean) return "";
-  const sentences = clean.split(/(?<=[.!?])\s+/).filter(Boolean);
+  // Split only at sentence boundaries where the period is NOT preceded by a digit (move number)
+  // and is followed by whitespace + an uppercase letter.
+  const sentences = clean.split(/(?<!\d)(?<=[.!?])\s+(?=[A-Z])/).filter(Boolean);
   if (sentences.length <= 2) return clean;
   return `${sentences[0]} ${sentences[1]}`;
 }
