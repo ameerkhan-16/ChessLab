@@ -58,3 +58,17 @@ def test_backend_accuracy_rating_and_checkmate_parity():
     assert m["mate_after"] == 1
     assert rev["summary"]["eval_series"][1]["mate"] == 1
     assert all(cm["san"] != "Rd8#" for cm in rev["summary"]["critical_moments"])
+
+
+def test_see_includes_final_recapture_and_single_blunder_not_crushed():
+    from app.services.review_engine import _compute_static_exchange_eval, _is_sacrifice_move
+
+    # Ruy Lopez 4.Bxc6 is a normal trade, NOT a >= 2-pawn sacrifice
+    ruy_fen = "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4"
+    assert _compute_static_exchange_eval(ruy_fen, "b5c6") >= -50
+    assert _is_sacrifice_move(ruy_fen, "b5c6") is False
+
+    # Short 10-move game with 1 blunder stays realistically rated (not ~350)
+    short_rating = estimate_game_rating(71.5, 62, 10, 1100, "loss", 0.0, 0.1)
+    assert 950 <= short_rating <= 1300
+

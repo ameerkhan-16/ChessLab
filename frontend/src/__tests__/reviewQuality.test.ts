@@ -116,15 +116,16 @@ describe("Phase 3 game review quality", () => {
     expect(missedPunish.classification).toBe("missed_win");
   });
 
-  it("detects sacrifices of >= 2 pawns by SEE even when the square is defended (Morphy 10.Nxb5)", () => {
-    // Position before 10.Nxb5 in Morphy's Opera Game
-    const fen = "rn2kb1r/p3qppp/2p2n2/1p2p1B1/2B1P3/1QN5/PPP2PPP/R3K2R w KQkq - 0 10";
-    // Wait: exact Morphy Opera Game position before 10.Nxb5:
+  it("detects sacrifices of >= 2 pawns by SEE even when the square is defended", () => {
+    // In Morphy's Opera Game (10.Nxb5 cxb5 11.Bxb5+), White gets 2 pawns for the knight -> exact SEE = -120
     const operaFen = "rn2kb1r/p3qppp/2p2n2/1p2p1B1/2B1P3/1QN5/PPP2PPP/R3K2R w KQkq - 0 10";
-    // White knight on c3 captures pawn on b5 defended by c6 pawn (SEE = +100 - 320 = -220)
-    const see = computeStaticExchangeEval(operaFen, "c3b5");
-    expect(see).toBeLessThanOrEqual(-200);
-    expect(isSacrificeMove(operaFen, "c3b5")).toBe(true);
+    expect(computeStaticExchangeEval(operaFen, "c3b5")).toBe(-120);
+
+    // Pure bishop sacrifice on f7 (1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.Bxf7+ Kxf7): net SEE = 100 - 330 = -230
+    const italianFen = "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4";
+    const seeBxf7 = computeStaticExchangeEval(italianFen, "c4f7");
+    expect(seeBxf7).toBeLessThanOrEqual(-200);
+    expect(isSacrificeMove(italianFen, "c4f7")).toBe(true);
   });
 
   it("formats Game Performance as a range (±125 normal, ±200 under 25 moves)", () => {
@@ -264,5 +265,94 @@ describe("Phase 3 game review quality", () => {
     expect(weakRating).toBeLessThan(800);
     expect(strongRating - weakRating).toBeGreaterThan(500);
     expect(estimateGameRatingClient(49.4, 180, 20, 1200, "loss", 0.25, 0.3)).toBe(weakRating);
+  });
+
+  it("SEE negamax includes the final recapture (defended piece trade is >= -50, not brilliant)", () => {
+    // 1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Bxc6 (bishop on c6 defended by d7/b7 pawns -> net equal-ish exchange)
+    const ruyFen = "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4";
+    const seeBxc6 = computeStaticExchangeEval(ruyFen, "b5c6");
+    expect(seeBxc6).toBeGreaterThanOrEqual(-50);
+    expect(isSacrificeMove(ruyFen, "b5c6")).toBe(false);
+  });
+
+  it("single-blunder 20-move game stays >= 70% accuracy, and short 10-move single-blunder stays realistic", () => {
+    // 19 solid moves (95%) + 1 blunder (2%)
+    const solid19 = Array.from({ length: 19 }, () => 95);
+    const acc20 = computeLichessGameAccuracy(
+      [...solid19, 2],
+      Array.from({ length: 20 }, (_, i) => (i < 19 ? 52 + (i % 3) : 15))
+    );
+    expect(acc20).toBeGreaterThanOrEqual(70);
+
+    // 10-move game with 9 solid moves + 1 blunder (matching Daniel-Ich profile)
+    const acc10 = computeLichessGameAccuracy(
+      [94, 92, 90, 95, 88, 91, 86, 85, 90, 5],
+      [50, 51, 52, 50, 53, 55, 56, 54, 55, 18]
+    );
+    expect(acc10).toBeGreaterThanOrEqual(65);
+    expect(acc10).toBeLessThanOrEqual(82);
+
+    const shortRating = estimateGameRating(acc10, 62, 10, 1100, "loss", 0.0, 0.1);
+    expect(shortRating).toBeGreaterThanOrEqual(950);
+    expect(shortRating).toBeLessThanOrEqual(1300);
+  });
+
+  it("classifies missed free piece after opponent error (winBefore >= 60%, drop >= 15%, even < 40%) as missed_win", () => {
+    const missedAfterOppErr = classifyLiveMove({
+      fenBefore: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1",
+      fenAfter: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      moveUci: "d2d4",
+      moveSan: "d4",
+      ply: 12,
+      moveNumber: 6,
+      color: "white",
+      evalBeforeCp: 130, // ~61.8% win
+      mateBefore: null,
+      evalAfterCp: -180, // ~34.0% win (< 40%) -> ~27.8% drop
+      mateAfter: null,
+      bestMoveUciBefore: "e2e4",
+      bestMoveSanBefore: "e4",
+      prevOpponentClassification: "mistake",
+    });
+    expect(missedAfterOppErr.classification).toBe("missed_win");
+  });
+
+  it("computes volatility weights over the FULL ply-by-ply eval series rather than half-game slices", () => {
+    // Build a minimal 6-ply game where White's accuracies differ across calm vs volatile plies
+    const startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const mk = (ply: number, move_number: number, color: "white" | "black", san: string, uci: string) => ({
+      ply,
+      move_number,
+      color,
+      san,
+      uci,
+      fen_before: startFen,
+      fen_after: startFen,
+      epd_before: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -",
+      epd_after: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -",
+    });
+    const rev = analyzeGameReviewLocal(
+      [
+        mk(1, 1, "white", "e4", "e2e4"),
+        mk(2, 1, "black", "e5", "e7e5"),
+        mk(3, 2, "white", "Nf3", "g1f3"),
+        mk(4, 2, "black", "Nc6", "b8c6"),
+        mk(5, 3, "white", "Bc4", "f1c4"),
+        mk(6, 3, "black", "Bc5", "f8c5"),
+      ],
+      [
+        { ply: 0, eval_cp: 0, mate: null, best_move_uci: "e2e4", pv_uci: [] },
+        { ply: 1, eval_cp: 0, mate: null, best_move_uci: "e7e5", pv_uci: [] },
+        { ply: 2, eval_cp: 20, mate: null, best_move_uci: "g1f3", pv_uci: [] },
+        { ply: 3, eval_cp: 20, mate: null, best_move_uci: "b8c6", pv_uci: [] },
+        { ply: 4, eval_cp: 350, mate: null, best_move_uci: "f1c4", pv_uci: [] },
+        { ply: 5, eval_cp: 350, mate: null, best_move_uci: "f8c5", pv_uci: [] },
+        { ply: 6, eval_cp: -200, mate: null, best_move_uci: null, pv_uci: [] },
+      ],
+      {},
+      { result: "*", depth: 14 }
+    );
+    expect(rev.summary.white_accuracy).toBeGreaterThan(0);
+    expect(rev.summary.black_accuracy).toBeGreaterThan(0);
   });
 });

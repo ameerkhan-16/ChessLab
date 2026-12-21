@@ -1,5 +1,7 @@
 package com.chesslabs.app;
 
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.view.View;
@@ -19,8 +21,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        setTheme(R.style.AppTheme_NoActionBar);
         EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
+        getWindow().setBackgroundDrawable(new ColorDrawable(Color.WHITE));
 
         // Initialize native Android TextToSpeech so voice works reliably in WebView
         try {
@@ -47,6 +51,7 @@ public class MainActivity extends BridgeActivity {
         // so the Android clock, notification icons, and battery pill never overlap the app header.
         View root = findViewById(android.R.id.content);
         if (root != null) {
+            root.setBackgroundColor(Color.WHITE);
             ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
                 Insets bars = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()

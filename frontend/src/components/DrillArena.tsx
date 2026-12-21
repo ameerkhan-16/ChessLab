@@ -647,272 +647,175 @@ export const DrillArena: React.FC = () => {
     );
   }
 
-  // Step 2: Isolated Focused Drill Board View
+  // Step 2: Isolated Focused Drill Board View (NO 111-drill list rendered underneath)
   return (
     <div className="space-y-3 w-full max-w-full min-w-0">
       <div className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
         <button
           type="button"
           onClick={() => setDrillView("list")}
-          className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium inline-flex items-center gap-1 cursor-pointer"
+          className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium inline-flex items-center gap-1 cursor-pointer shrink-0"
         >
-          ← Back to Drills
+          ← Drills
         </button>
         <div className="min-w-0 flex-1 text-center sm:text-left">
-          <div className="font-semibold text-white truncate">{activeDrill?.title || "Drill"}</div>
+          <div className="font-semibold text-white truncate flex items-center justify-center sm:justify-start gap-1.5">
+            <span className="truncate">{activeDrill?.title || "Drill"}</span>
+            {activeDrill && completedIds.has(activeDrill.id) && (
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            )}
+          </div>
           {activeDrill && (
             <div className="text-[10.5px] text-slate-400 truncate">
-              {activeDrill.category} • {activeDrill.subcategory} • Goal: {GOAL_LABELS[activeDrill.goal_type]}
+              {activeDrill.category} • {activeDrill.subcategory} • {activeDrill.difficulty} • {GOAL_LABELS[activeDrill.goal_type]}
             </div>
           )}
         </div>
-        <button
-          type="button"
-          onClick={goNextDrill}
-          className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
-        >
-          Next Drill →
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {thinking && <span className="text-[11px] font-mono text-emerald-400 hidden sm:inline">Thinking…</span>}
+          <button
+            type="button"
+            onClick={goNextDrill}
+            className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            Next Drill →
+          </button>
+        </div>
       </div>
 
-      <div className="grid md:grid-cols-[auto_1fr] gap-4 items-start">
-      {/* Left: True upward-only Coach Bubble + Material Strips + EvalBar + Board + Controls */}
-      <div className="pt-[152px] sm:pt-[136px] space-y-2 w-full" style={{ maxWidth: boardSize + 36 }}>
-        <div className="relative w-full space-y-1">
-          <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 z-10">
-            <OfflineCoachBubble
-              fenBefore={fen}
-              customHeadline={coachNote.headline}
-              customMessage={coachNote.body}
-            />
-          </div>
-          {(() => {
-            const orient = activeDrill?.side_to_move || "white";
-            const { topSide, bottomSide } = getOrientationSides(orient);
-            return (
-              <>
-                <CapturedMaterialStrip fen={fen} side={topSide} label={topSide === "white" ? "White" : "Black"} />
-                <div className="flex items-start gap-2 justify-center">
-                  <EvalBar
-                    evalCp={evalCp}
-                    mate={mate}
-                    orientation={orient}
-                    heightPx={boardSize}
-                    fen={fen}
-                  />
-                  <div style={{ width: boardSize }} className="max-w-full min-w-0">
-                    <AnalysisBoard
-                      fen={fen}
+      <div className="flex flex-col items-center w-full">
+        {/* Focused Board + Upward-only Coach Bubble + Controls */}
+        <div className="pt-[152px] sm:pt-[136px] space-y-2 w-full" style={{ maxWidth: boardSize + 36 }}>
+          <div className="relative w-full space-y-1">
+            <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 z-10">
+              <OfflineCoachBubble
+                fenBefore={fen}
+                customHeadline={coachNote.headline}
+                customMessage={coachNote.body}
+              />
+            </div>
+            {(() => {
+              const orient = activeDrill?.side_to_move || "white";
+              const { topSide, bottomSide } = getOrientationSides(orient);
+              return (
+                <>
+                  <CapturedMaterialStrip fen={fen} side={topSide} label={topSide === "white" ? "White" : "Black"} />
+                  <div className="flex items-start gap-2 justify-center">
+                    <EvalBar
+                      evalCp={evalCp}
+                      mate={mate}
                       orientation={orient}
-                      boardThemeId={boardThemeId}
-                      pieceThemeId={pieceThemeId}
-                      onMoveAttempt={onDrillMove}
-                      onFlip={() => {}}
-                      onNavigate={(dir) => {
-                        if (dir === "prev") stepDrillBack();
-                        else if (dir === "next") stepDrillForward();
-                        else if (dir === "first" && activeDrill) startDrill(activeDrill);
-                      }}
-                      arrows={arrows}
-                      lastMoveUci={lastUci}
-                      interactive={Boolean(activeDrill) && !thinking}
-                      showPlayback={true}
-                      boardWidth={boardSize}
+                      heightPx={boardSize}
+                      fen={fen}
                     />
+                    <div style={{ width: boardSize }} className="max-w-full min-w-0">
+                      <AnalysisBoard
+                        fen={fen}
+                        orientation={orient}
+                        boardThemeId={boardThemeId}
+                        pieceThemeId={pieceThemeId}
+                        onMoveAttempt={onDrillMove}
+                        onFlip={() => {}}
+                        onNavigate={(dir) => {
+                          if (dir === "prev") stepDrillBack();
+                          else if (dir === "next") stepDrillForward();
+                          else if (dir === "first" && activeDrill) startDrill(activeDrill);
+                        }}
+                        arrows={arrows}
+                        lastMoveUci={lastUci}
+                        interactive={Boolean(activeDrill) && !thinking}
+                        showPlayback={true}
+                        boardWidth={boardSize}
+                      />
+                    </div>
                   </div>
-                </div>
-                <CapturedMaterialStrip fen={fen} side={bottomSide} label={bottomSide === "white" ? "White" : "Black"} />
-              </>
-            );
-          })()}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={stepDrillBack}
-            disabled={!activeDrill || thinking || movesSan.length === 0}
-            className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-            Prev
-          </button>
-          <button
-            type="button"
-            onClick={stepDrillForward}
-            disabled={!activeDrill || thinking || redoStack.length === 0}
-            className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
-          >
-            Next
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={requestDrillHint}
-            disabled={!activeDrill || thinking}
-            className="h-8 px-2.5 rounded-md bg-amber-500/12 border border-amber-500/25 hover:bg-amber-500/20 disabled:opacity-40 text-amber-300 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
-          >
-            <Lightbulb className="w-3.5 h-3.5" />
-            Hint
-          </button>
-          <button
-            type="button"
-            onClick={showDrillBestMove}
-            disabled={!activeDrill || thinking}
-            className="h-8 px-2.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 disabled:opacity-40 text-emerald-300 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
-          >
-            <Eye className="w-3.5 h-3.5" />
-            Move
-          </button>
-          <button
-            type="button"
-            onClick={() => activeDrill && startDrill(activeDrill)}
-            disabled={!activeDrill}
-            className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset
-          </button>
-          <button
-            type="button"
-            onClick={openInFullAnalysis}
-            disabled={!activeDrill}
-            className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium inline-flex items-center gap-1 ml-auto cursor-pointer"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            Full Analysis
-          </button>
-        </div>
-      </div>
-
-      {/* Right: Categorized Drills Library */}
-      <div className="rounded-lg bg-slate-900 border border-slate-800 p-3.5 space-y-3 min-w-0 flex flex-col h-full">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-              <Swords className="w-4 h-4 text-emerald-400" />
-              Interactive Drills vs Stockfish ({drills.length} Drills)
-            </h3>
-            <p className="text-[11px] text-slate-400">
-              Endgame technique, tactical calculation, and positional strategy with instant Stockfish feedback
-            </p>
+                  <CapturedMaterialStrip fen={fen} side={bottomSide} label={bottomSide === "white" ? "White" : "Black"} />
+                </>
+              );
+            })()}
           </div>
-          <span className="text-xs font-mono text-emerald-400">
-            Completed: {completedIds.size}/{drills.length}
-          </span>
-        </div>
 
-        {/* Category Pills */}
-        <div className="flex flex-wrap gap-1.5 text-xs">
-          {(
-            [
-              ["all", `All (${counts.all})`],
-              ["endgame", `Endgame (${counts.endgame})`],
-              ["tactical", `Tactical (${counts.tactical})`],
-              ["positional", `Positional (${counts.positional})`],
-            ] as const
-          ).map(([id, label]) => (
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
-              key={id}
               type="button"
-              onClick={() => {
-                setCategory(id);
-                setSubFilter("all");
-              }}
-              className={`px-3 py-1.5 rounded-lg border font-medium cursor-pointer ${
-                category === id
-                  ? "border-emerald-500 bg-emerald-600 text-white"
-                  : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700"
-              }`}
+              onClick={stepDrillBack}
+              disabled={!activeDrill || thinking || movesSan.length === 0}
+              className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
             >
-              {label}
+              <ChevronLeft className="w-3.5 h-3.5" />
+              Prev
             </button>
-          ))}
-        </div>
-
-        {/* Subcategory filter */}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <select
-            value={subFilter}
-            onChange={(e) => setSubFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800"
-          >
-            <option value="all">All Subcategories ({filteredDrills.length})</option>
-            {subcategories.map((sc) => (
-              <option key={sc} value={sc}>
-                {sc}
-              </option>
-            ))}
-          </select>
-          {activeDrill && (
-            <span className="px-2 py-1 rounded bg-slate-950 border border-slate-800 text-[11px] font-mono text-amber-300">
-              Goal: {GOAL_LABELS[activeDrill.goal_type]}
-            </span>
-          )}
-          {thinking && <span className="text-[11px] font-mono text-emerald-400 ml-auto">Engine thinking…</span>}
-        </div>
-
-        {/* Drill Cards */}
-        <div className="grid sm:grid-cols-2 gap-2 flex-1 min-h-[280px] max-h-[540px] overflow-y-auto pr-1 content-start">
-          {filteredDrills.map((d) => {
-            const isSelected = activeDrill?.id === d.id;
-            const isDone = completedIds.has(d.id);
-            return (
-              <button
-                key={d.id}
-                type="button"
-                onClick={() => startDrill(d)}
-                className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${
-                  isSelected
-                    ? "border-emerald-500 bg-emerald-500/10"
-                    : "border-slate-800 bg-slate-950 hover:border-slate-700"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
-                    {d.category} • {d.subcategory}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {isDone && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                      {d.difficulty}
-                    </span>
-                  </div>
-                </div>
-                <div className="font-semibold text-white mt-1 flex items-center gap-1.5">
-                  <Play className="w-3 h-3 text-emerald-400 shrink-0" />
-                  <span className="truncate">{d.title}</span>
-                </div>
-                <div className="text-[11px] text-slate-400 mt-1 line-clamp-2">{d.coach_intro}</div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Move Log & Status */}
-        <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="font-mono text-slate-300 flex-1 min-w-0 truncate">
-            {movesSan.length === 0
-              ? `Make your first move as ${activeDrill?.side_to_move || "white"} on the board.`
-              : movesSan.map((s, i) => `${i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : ""}${s} `)}
+            <button
+              type="button"
+              onClick={stepDrillForward}
+              disabled={!activeDrill || thinking || redoStack.length === 0}
+              className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+            >
+              Next
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={requestDrillHint}
+              disabled={!activeDrill || thinking}
+              className="h-8 px-2.5 rounded-md bg-amber-500/12 border border-amber-500/25 hover:bg-amber-500/20 disabled:opacity-40 text-amber-300 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Lightbulb className="w-3.5 h-3.5" />
+              Hint
+            </button>
+            <button
+              type="button"
+              onClick={showDrillBestMove}
+              disabled={!activeDrill || thinking}
+              className="h-8 px-2.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 hover:bg-emerald-500/25 disabled:opacity-40 text-emerald-300 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              Move
+            </button>
+            <button
+              type="button"
+              onClick={() => activeDrill && startDrill(activeDrill)}
+              disabled={!activeDrill}
+              className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={openInFullAnalysis}
+              disabled={!activeDrill}
+              className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium inline-flex items-center gap-1 ml-auto cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Analysis
+            </button>
           </div>
-          {drillCompleted && (
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
-                <CheckCircle2 className="w-4 h-4" />
-                Completed
-              </span>
-              <button
-                type="button"
-                onClick={goNextDrill}
-                className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
-              >
-                Next Drill →
-              </button>
+
+          {/* Compact Move Log & Completion Status */}
+          <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="font-mono text-slate-300 flex-1 min-w-0 truncate">
+              {movesSan.length === 0
+                ? `Make your first move as ${activeDrill?.side_to_move || "white"} on the board.`
+                : movesSan.map((s, i) => `${i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : ""}${s} `)}
             </div>
-          )}
+            {drillCompleted && (
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                  <CheckCircle2 className="w-4 h-4" />
+                  Completed
+                </span>
+                <button
+                  type="button"
+                  onClick={goNextDrill}
+                  className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                >
+                  Next Drill →
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
       </div>
     </div>
   );

@@ -1232,7 +1232,7 @@ export async function handleOfflineApiRequest<T = any>(
         );
         for (const m of moves_analysis) {
           if (g.user_color && m.color !== g.user_color) continue;
-          if (!["blunder", "mistake", "missed_win", "missed_opportunity"].includes(m.classification)) continue;
+          if (!["blunder", "mistake", "missed_win"].includes(m.classification)) continue;
           if (!m.best_move_uci || !m.best_move_san || m.win_loss < 10) continue;
           if (seenPlies.has(m.ply)) continue;
           seenPlies.add(m.ply);

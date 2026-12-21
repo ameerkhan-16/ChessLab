@@ -46,6 +46,53 @@ import {
 } from "../lib/textUtils";
 import { useResponsiveBoardSize } from "../lib/useResponsiveBoardSize";
 import { useAppStore } from "../store/useAppStore";
+
+function useMoveHistoryNav(resetKey: string | number | undefined, liveFen: string | null | undefined) {
+  const [state, setState] = useState<{ key: string; fens: string[]; cursor: number | null }>({
+    key: String(resetKey ?? ""),
+    fens: liveFen ? [liveFen] : [],
+    cursor: null,
+  });
+
+  useEffect(() => {
+    const k = String(resetKey ?? "");
+    setState((prev) => {
+      if (prev.key !== k) {
+        return { key: k, fens: liveFen ? [liveFen] : [], cursor: null };
+      }
+      if (!liveFen) return prev;
+      if (prev.fens[prev.fens.length - 1] === liveFen) return prev;
+      const existingIdx = prev.fens.lastIndexOf(liveFen);
+      if (existingIdx !== -1 && prev.fens.length > 1) {
+        return { ...prev, fens: [...prev.fens, liveFen], cursor: null };
+      }
+      return { ...prev, fens: [...prev.fens, liveFen], cursor: null };
+    });
+  }, [resetKey, liveFen]);
+
+  const activeFen =
+    state.cursor !== null && state.fens[state.cursor]
+      ? state.fens[state.cursor]
+      : liveFen || state.fens[state.fens.length - 1] || new Chess().fen();
+
+  const isReviewingPast = state.cursor !== null && state.cursor < state.fens.length - 1;
+
+  const navigate = (dir: "first" | "prev" | "next" | "last") => {
+    setState((prev) => {
+      const len = prev.fens.length;
+      if (len <= 1) return prev;
+      const current = prev.cursor === null ? len - 1 : prev.cursor;
+      let next = current;
+      if (dir === "first") next = 0;
+      else if (dir === "prev") next = Math.max(0, current - 1);
+      else if (dir === "next") next = Math.min(len - 1, current + 1);
+      else if (dir === "last") next = len - 1;
+      return { ...prev, cursor: next === len - 1 ? null : next };
+    });
+  };
+
+  return { activeFen, isReviewingPast, navigate, historyLength: state.fens.length };
+}
 import { TrainingPuzzle } from "../types/chess";
 import { AnalysisBoard } from "./AnalysisBoard";
 import { CapturedMaterialStrip } from "./CapturedMaterialStrip";
@@ -774,6 +821,12 @@ export const TrainingView: React.FC = () => {
   };
 
   const currentGeneral = generalPuzzles[genIdx] || null;
+  const dailyNav = useMoveHistoryNav(dailyPuzzle?.puzzle_key, dailyFen || dailyPuzzle?.fen);
+  const genNav = useMoveHistoryNav(currentGeneral?.puzzle_key, genFen || currentGeneral?.fen);
+  const currentPatternObj = patterns[patIdx] || null;
+  const patNav = useMoveHistoryNav(currentPatternObj?.id || currentPatternObj?.title, patFen || currentPatternObj?.fen);
+  const currentPersonalObj = puzzles[activeIdx] || null;
+  const personalNav = useMoveHistoryNav(currentPersonalObj?.id || currentPersonalObj?.fen, boardFen || currentPersonalObj?.fen);
   const activeLiveGame = liveGames[selectedLiveGameIdx] || null;
   const activeLiveFen = activeLiveGame
     ? liveMoveIdx === 0
@@ -815,12 +868,14 @@ export const TrainingView: React.FC = () => {
     setUsedHint: (v: boolean) => void;
     usedShowMove: boolean;
     setUsedShowMove: (v: boolean) => void;
+    moveNav?: ReturnType<typeof useMoveHistoryNav>;
   }) => {
     const p = opts.puzzle;
     const line = getPuzzleLine(p);
     const totalPlayerMoves = Math.max(1, Math.ceil(line.length / 2));
     const currentStepMove = Math.min(totalPlayerMoves, Math.floor(opts.stepIdx / 2) + 1);
-    const currentFen = opts.fen || p?.fen || new Chess().fen();
+    const liveCurrentFen = opts.fen || p?.fen || new Chess().fen();
+    const currentFen = opts.moveNav ? opts.moveNav.activeFen : liveCurrentFen;
 
     const coachHeadline = opts.fb?.headline
       ? opts.fb.headline
@@ -948,7 +1003,7 @@ export const TrainingView: React.FC = () => {
                     orientation={orient}
                     boardThemeId={boardThemeId}
                     pieceThemeId={pieceThemeId}
-                    interactive={Boolean(p) && !opts.solved && !opts.busy}
+                    interactive={Boolean(p) && !opts.solved && !opts.busy && !opts.moveNav?.isReviewingPast}
                     onMoveAttempt={(f, t, pr) =>
                       attemptCuratedPuzzle(
                         p,
@@ -972,11 +1027,11 @@ export const TrainingView: React.FC = () => {
                       )
                     }
                     onFlip={() => {}}
-                    onNavigate={() => {}}
+                    onNavigate={(dir) => opts.moveNav?.navigate(dir)}
                     arrows={opts.arrows}
                     highlightSquares={opts.highlightSqs}
                     lastMoveUci={opts.lastUci}
-                    showPlayback={false}
+                    showPlayback={true}
                     boardWidth={boardSize}
                   />
                   <CapturedMaterialStrip fen={currentFen} side={bottomSide} label={bottomSide === "white" ? "White" : "Black"} />
@@ -1226,13 +1281,54 @@ export const TrainingView: React.FC = () => {
               <Calendar className="w-4 h-4 text-emerald-400" />
               Daily Puzzle • {getLocalDateString()}
             </div>
-            <button
-              type="button"
-              onClick={() => setMode("general")}
-              className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium cursor-pointer"
-            >
-              Browse All Puzzles →
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {dailyHistory.length > 1 && (() => {
+                const sorted = [...dailyHistory].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+                const curIdx = sorted.findIndex((d) => d.puzzle_key === dailyPuzzle?.puzzle_key || d.date === dailyPuzzle?.date);
+                const openDay = (dp: any) => {
+                  if (!dp) return;
+                  setDailyPuzzle(dp);
+                  setDailyFen(dp.fen);
+                  setDailySolved(false);
+                  setDailyStepIdx(0);
+                  setDailyLastUci(null);
+                  setDailyFeedback(null);
+                  setDailyArrows([]);
+                  setDailyHighlightSqs([]);
+                  setDailyUsedHint(false);
+                  setDailyUsedShowMove(false);
+                };
+                const prevDay = curIdx > 0 ? sorted[curIdx - 1] : null;
+                const nextDay = curIdx >= 0 && curIdx < sorted.length - 1 ? sorted[curIdx + 1] : null;
+                return (
+                  <>
+                    <button
+                      type="button"
+                      disabled={!prevDay}
+                      onClick={() => openDay(prevDay)}
+                      className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-medium cursor-pointer"
+                    >
+                      &lt; Previous Day
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!nextDay}
+                      onClick={() => openDay(nextDay)}
+                      className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-medium cursor-pointer"
+                    >
+                      Next Day &gt;
+                    </button>
+                  </>
+                );
+              })()}
+              <button
+                type="button"
+                onClick={() => setMode("general")}
+                className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium cursor-pointer"
+              >
+                Browse All Puzzles →
+              </button>
+            </div>
           </div>
           {dailyPuzzle ? (
             <div className="p-3.5 rounded-lg bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
@@ -1377,6 +1473,7 @@ export const TrainingView: React.FC = () => {
             setUsedHint: setDailyUsedHint,
             usedShowMove: dailyUsedShowMove,
             setUsedShowMove: setDailyUsedShowMove,
+            moveNav: dailyNav,
           })}
         </div>
       )}
@@ -1442,6 +1539,7 @@ export const TrainingView: React.FC = () => {
             setUsedHint: setGenUsedHint,
             usedShowMove: genUsedShowMove,
             setUsedShowMove: setGenUsedShowMove,
+            moveNav: genNav,
           })}
         </div>
       )}
@@ -1707,7 +1805,7 @@ export const TrainingView: React.FC = () => {
           <div className="flex flex-col items-center gap-2">
             <div style={{ width: boardSize }} className="max-w-full space-y-1">
               {(() => {
-                const patActiveFen = patFen || currentPattern?.fen || new Chess().fen();
+                const patActiveFen = patNav.activeFen || patFen || currentPattern?.fen || new Chess().fen();
                 const orient = patActiveFen.includes(" b ") ? "black" : "white";
                 const { topSide, bottomSide } = getOrientationSides(orient);
                 return (
@@ -1718,14 +1816,14 @@ export const TrainingView: React.FC = () => {
                       orientation={orient}
                       boardThemeId={boardThemeId}
                       pieceThemeId={pieceThemeId}
-                      interactive={!patSolved && !patBusy}
+                      interactive={!patSolved && !patBusy && !patNav.isReviewingPast}
                       onMoveAttempt={onPatternMove}
                       onFlip={() => {}}
-                      onNavigate={() => {}}
+                      onNavigate={(dir) => patNav.navigate(dir)}
                       arrows={patArrows}
                       highlightSquares={patHighlightSqs}
                       lastMoveUci={patLastUci}
-                      showPlayback={false}
+                      showPlayback={true}
                       boardWidth={boardSize}
                     />
                     <CapturedMaterialStrip fen={patActiveFen} side={bottomSide} label={bottomSide === "white" ? "White" : "Black"} />
@@ -1930,16 +2028,17 @@ export const TrainingView: React.FC = () => {
                     <>
                       <CapturedMaterialStrip fen={boardFen} side={topSide} label={topSide === "white" ? "White" : "Black"} />
                       <AnalysisBoard
-                        fen={boardFen}
+                        fen={personalNav.activeFen || boardFen}
                         orientation={orient}
                         boardThemeId={boardThemeId}
                         pieceThemeId={pieceThemeId}
+                        interactive={!personalNav.isReviewingPast}
                         onMoveAttempt={onPersonalPuzzleMove}
                         onFlip={() => {}}
-                        onNavigate={() => {}}
+                        onNavigate={(dir) => personalNav.navigate(dir)}
                         arrows={hintArrows}
                         highlightSquares={personalHighlightSqs}
-                        showPlayback={false}
+                        showPlayback={true}
                         boardWidth={boardSize}
                       />
                       <CapturedMaterialStrip fen={boardFen} side={bottomSide} label={bottomSide === "white" ? "White" : "Black"} />
@@ -2130,8 +2229,15 @@ export const TrainingView: React.FC = () => {
                     pieceThemeId={pieceThemeId}
                     onMoveAttempt={onGtmMove}
                     onFlip={() => {}}
-                    onNavigate={() => {}}
-                    showPlayback={false}
+                    onNavigate={(dir) => {
+                      const prompts = gtmSession?.prompts || [];
+                      if (!prompts.length) return;
+                      if (dir === "first") setGtmIdx(0);
+                      else if (dir === "prev") setGtmIdx((i) => Math.max(0, i - 1));
+                      else if (dir === "next") setGtmIdx((i) => Math.min(prompts.length - 1, i + 1));
+                      else if (dir === "last") setGtmIdx(prompts.length - 1);
+                    }}
+                    showPlayback={true}
                     boardWidth={boardSize}
                   />
                   <CapturedMaterialStrip fen={gtmFen} side={bottomSide} label={bottomSide === "white" ? "White" : "Black"} />

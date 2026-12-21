@@ -309,7 +309,7 @@ export function explainMoveLocally(params: {
     );
   }
 
-  const clsTitleMap: Record<MoveClassification, string> = {
+  const clsTitleMap: Record<string, string> = {
     brilliant: `${san} is Brilliant!!`,
     great: `${san} is a Great Move!`,
     best: `${san} is the Best Move`,
@@ -320,7 +320,6 @@ export function explainMoveLocally(params: {
     mistake: `${san} is a Mistake`,
     blunder: `${san} is a Blunder`,
     missed_win: `${san} is a Miss`,
-    missed_opportunity: `${san} is a Miss`,
   };
 
   const headline = cls ? clsTitleMap[cls] : san;
@@ -333,8 +332,7 @@ export function explainMoveLocally(params: {
     cls === "inaccuracy" ||
     cls === "mistake" ||
     cls === "blunder" ||
-    cls === "missed_win" ||
-    cls === "missed_opportunity"
+    cls === "missed_win"
   ) {
     if (!san.endsWith("#") && bestSan && bestSan !== san && bestMoveObj) {
       const bestInfo = analyzeBoardMove(chessBefore, bestMoveObj);

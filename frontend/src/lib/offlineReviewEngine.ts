@@ -36,14 +36,15 @@ export function cpToWinProbWhite(cp: number): number {
 
 export function moveAccuracyFromWinLoss(winLoss: number): number {
   if (winLoss <= 0) return 100.0;
-  // Standard Lichess exponential curve so a single blunder doesn't crush the harmonic mean
-  const raw = 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669;
+  // Standard Lichess exponential curve + 1.0 uncertainty bonus
+  const raw = 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669 + 1.0;
   return Math.round(Math.max(0.0, Math.min(100.0, raw)) * 100) / 100;
 }
 
 /**
  * Computes per-move accuracy with an "already-lost" centipawn penalty so hanging pieces
  * or walking into mate when winBefore <= 25% doesn't falsely score 85-100%.
+ * Only applied when winLoss < 8.0 so we don't double-penalize large win% drops.
  */
 export function moveAccuracyWithContext(
   winLoss: number,
@@ -51,7 +52,7 @@ export function moveAccuracyWithContext(
   effectiveCpLoss: number
 ): number {
   let acc = moveAccuracyFromWinLoss(winLoss);
-  if (winMoverBefore <= 25.0 && effectiveCpLoss >= 80) {
+  if (winMoverBefore <= 25.0 && winLoss < 8.0 && effectiveCpLoss >= 80) {
     const penalty = Math.min(55.0, (effectiveCpLoss - 50) * 0.14);
     acc = Math.max(0.0, acc - penalty);
   }
@@ -143,8 +144,8 @@ export function computeStaticExchangeEval(fenBefore: string, moveUci: string): n
       }
     }
 
-    // Negamax fold from the back
-    for (let i = gain.length - 2; i >= 1; i--) {
+    // Negamax fold from the back (include final recapture at gain.length - 1)
+    for (let i = gain.length - 1; i >= 1; i--) {
       gain[i - 1] = -Math.max(-gain[i - 1], gain[i]);
     }
     return gain[0];
@@ -215,7 +216,7 @@ export function computeLichessGameAccuracy(
       const variance = slice.reduce((sum, x) => sum + (x - mean) * (x - mean), 0) / slice.length;
       stddev = Math.sqrt(variance);
     }
-    const w = Math.max(0.5, Math.min(12.0, stddev));
+    const w = Math.max(1.0, Math.min(2.5, stddev));
     weights.push(w);
   }
 
@@ -230,11 +231,11 @@ export function computeLichessGameAccuracy(
       ? nonBookAccs.reduce((sum, a, idx) => sum + a * weights[idx], 0) / totalWeight
       : nonBookAccs.reduce((a, b) => a + b, 0) / nonBookAccs.length;
 
-  // Harmonic mean (clamp tiny floor to avoid division by zero)
-  const harmonicSum = nonBookAccs.reduce((sum, a) => sum + 1.0 / Math.max(0.1, a), 0);
+  // Harmonic mean (floor at 10.0 so a single blunder doesn't collapse the whole game)
+  const harmonicSum = nonBookAccs.reduce((sum, a) => sum + 1.0 / Math.max(10.0, a), 0);
   const harmonicMean = nonBookAccs.length / harmonicSum;
 
-  const combined = (volatilityWeightedAvg + harmonicMean) / 2.0;
+  const combined = 0.78 * volatilityWeightedAvg + 0.22 * harmonicMean;
   return Math.round(Math.max(0.0, Math.min(100.0, combined)) * 100) / 100;
 }
 
@@ -273,7 +274,10 @@ export function estimateGameRating(
   const acplScore = 2500.0 - 540.0 * Math.log1p(Math.max(0.0, acpl) / 3.5);
   let perf = 0.62 * accScore + 0.38 * acplScore;
 
-  perf -= Math.min(700, blunderRate * 1400.0 + mistakeRate * 380.0);
+  // Smooth blunder rate on short games (e.g. 1 blunder in 10 moves -> 1/15, not 10%)
+  const smoothedBlunderRate =
+    moveCount > 0 && moveCount < 15 ? blunderRate * (moveCount / 15.0) : blunderRate;
+  perf -= Math.min(700, smoothedBlunderRate * 1400.0 + mistakeRate * 380.0);
 
   if (opponentElo && opponentElo >= 200 && opponentElo <= 3200) {
     const resBonus = resultForSide === "win" ? 90.0 : resultForSide === "loss" ? -80.0 : 5.0;
@@ -504,15 +508,19 @@ export function analyzeGameReviewLocal(
     const effectiveWinLoss = isCheckmateAfter || isBookMove || isBestPlayed ? 0.0 : winLoss;
     const effectiveCpLoss = isCheckmateAfter || isBookMove || isBestPlayed ? 0 : cappedCpLoss;
 
+    const prevMoveCls = analyzedMoves.length > 0 ? analyzedMoves[analyzedMoves.length - 1].classification : null;
+    const prevOppWasErr =
+      prevMoveCls === "inaccuracy" || prevMoveCls === "mistake" || prevMoveCls === "blunder";
+
     let classification: MoveClassification;
     if (isCheckmateAfter) {
       classification = "best";
     } else if (isBookMove) {
       classification = "book";
     } else if (
-      (isBestPlayed || effectiveWinLoss <= 1.5) &&
-      winMoverBefore < 95.0 &&
-      winMoverAfter >= 45.0 &&
+      (isBestPlayed || effectiveWinLoss <= 1.0) &&
+      winMoverBefore < 92.0 &&
+      winMoverAfter >= 55.0 &&
       isSacrificeMove(fenBefore, moveItem.uci)
     ) {
       classification = "brilliant";
@@ -521,7 +529,8 @@ export function analyzeGameReviewLocal(
     } else if (isBestPlayed || effectiveWinLoss <= 1.0) {
       classification = "best";
     } else if (
-      (isForcedMateBefore && !isForcedMateAfter && winMoverAfter >= 40.0) ||
+      (isForcedMateBefore && !isForcedMateAfter) ||
+      (prevOppWasErr && winMoverBefore >= 60.0 && effectiveWinLoss >= 15.0) ||
       (winMoverBefore >= 68.0 && effectiveWinLoss >= 15.0 && winMoverAfter >= 40.0)
     ) {
       classification = "missed_win";
@@ -601,7 +610,7 @@ export function analyzeGameReviewLocal(
     if (slice.length < 2) return 1.0;
     const mean = slice.reduce((a, b) => a + b, 0) / slice.length;
     const variance = slice.reduce((sum, x) => sum + (x - mean) * (x - mean), 0) / slice.length;
-    return Math.max(0.5, Math.min(12.0, Math.sqrt(variance)));
+    return Math.max(1.0, Math.min(2.5, Math.sqrt(variance)));
   });
 
   const aggregateSideAccuracy = (side: "white" | "black") => {
@@ -618,9 +627,9 @@ export function analyzeGameReviewLocal(
     const vwAvg = totalW > 0
       ? sideAccs.reduce((s, a, idx) => s + a * sideWeights[idx], 0) / totalW
       : sideAccs.reduce((a, b) => a + b, 0) / sideAccs.length;
-    const harmSum = sideAccs.reduce((s, a) => s + 1.0 / Math.max(0.1, a), 0);
+    const harmSum = sideAccs.reduce((s, a) => s + 1.0 / Math.max(10.0, a), 0);
     const harmMean = sideAccs.length / harmSum;
-    return Math.round(Math.max(0.0, Math.min(100.0, (vwAvg + harmMean) / 2.0)) * 100) / 100;
+    return Math.round(Math.max(0.0, Math.min(100.0, 0.78 * vwAvg + 0.22 * harmMean)) * 100) / 100;
   };
 
   const wAcc = aggregateSideAccuracy("white");
@@ -637,7 +646,7 @@ export function analyzeGameReviewLocal(
   const critical = [...analyzedMoves]
     .filter((m) => {
       // Never list a checkmating move (e.g. 17.Rd8#) as a Critical Moment mistake
-      if (isCheckmateMove(m) && ["blunder", "mistake", "missed_win", "missed_opportunity", "inaccuracy"].includes(m.classification)) {
+      if (isCheckmateMove(m) && ["blunder", "mistake", "missed_win", "inaccuracy"].includes(m.classification)) {
         return false;
       }
       if (isCheckmateMove(m)) return false;
@@ -675,7 +684,7 @@ export function analyzeGameReviewLocal(
       .filter(
         (m) =>
           !isCheckmateMove(m) &&
-          ["blunder", "missed_win", "mistake", "missed_opportunity", "inaccuracy"].includes(m.classification)
+          ["blunder", "missed_win", "mistake", "inaccuracy"].includes(m.classification)
       )
       .sort((a, b) => b.win_loss - a.win_loss)
       .slice(0, 3);

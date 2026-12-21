@@ -206,6 +206,7 @@ export const OpeningExplorerView: React.FC = () => {
   const [fenHistory, setFenHistory] = useState<string[]>([new Chess().fen()]);
   const [sanHistory, setSanHistory] = useState<string[]>([]);
   const [uciHistory, setUciHistory] = useState<string[]>([]);
+  const [explorerRedo, setExplorerRedo] = useState<Array<{ fen: string; san: string; uci: string }>>([]);
   const [orientation, setOrientation] = useState<"white" | "black">("white");
   const [explorerSource, setExplorerSource] = useState<"masters" | "lichess" | "personal">("masters");
   const [personalData, setPersonalData] = useState<ExplorerData | null>(null);
@@ -864,6 +865,7 @@ export const OpeningExplorerView: React.FC = () => {
         setFenHistory((prev) => [...prev, chess.fen()]);
         setSanHistory((prev) => [...prev, m.san]);
         setUciHistory((prev) => [...prev, `${m.from}${m.to}${m.promotion || ""}`]);
+        setExplorerRedo([]);
       }
     } catch {
       // ignore
@@ -878,6 +880,7 @@ export const OpeningExplorerView: React.FC = () => {
       setFenHistory((prev) => [...prev, chess.fen()]);
       setSanHistory((prev) => [...prev, m.san]);
       setUciHistory((prev) => [...prev, `${m.from}${m.to}${m.promotion || ""}`]);
+      setExplorerRedo([]);
       return true;
     } catch {
       return false;
@@ -898,6 +901,42 @@ export const OpeningExplorerView: React.FC = () => {
     setFenHistory(fens);
     setSanHistory(sans);
     setUciHistory(ucis);
+    setExplorerRedo([]);
+  };
+
+  const navigateExplorer = (dir: "first" | "prev" | "next" | "last") => {
+    if (dir === "prev" && fenHistory.length > 1) {
+      const lastFen = fenHistory[fenHistory.length - 1];
+      const lastSan = sanHistory[sanHistory.length - 1];
+      const lastUci = uciHistory[uciHistory.length - 1];
+      setFenHistory((p) => p.slice(0, -1));
+      setSanHistory((p) => p.slice(0, -1));
+      setUciHistory((p) => p.slice(0, -1));
+      if (lastFen && lastSan && lastUci) {
+        setExplorerRedo((r) => [{ fen: lastFen, san: lastSan, uci: lastUci }, ...r]);
+      }
+    } else if (dir === "first" && fenHistory.length > 1) {
+      const popped = sanHistory.map((san, i) => ({
+        fen: fenHistory[i + 1],
+        san,
+        uci: uciHistory[i],
+      })).filter((item) => item.fen && item.san && item.uci);
+      setExplorerRedo((r) => [...popped, ...r]);
+      setFenHistory([fenHistory[0] || new Chess().fen()]);
+      setSanHistory([]);
+      setUciHistory([]);
+    } else if (dir === "next" && explorerRedo.length > 0) {
+      const [head, ...rest] = explorerRedo;
+      setFenHistory((p) => [...p, head.fen]);
+      setSanHistory((p) => [...p, head.san]);
+      setUciHistory((p) => [...p, head.uci]);
+      setExplorerRedo(rest);
+    } else if (dir === "last" && explorerRedo.length > 0) {
+      setFenHistory((p) => [...p, ...explorerRedo.map((e) => e.fen)]);
+      setSanHistory((p) => [...p, ...explorerRedo.map((e) => e.san)]);
+      setUciHistory((p) => [...p, ...explorerRedo.map((e) => e.uci)]);
+      setExplorerRedo([]);
+    }
   };
 
   const explorerContinuations: ContinuationRow[] = useMemo(() => {
@@ -1062,18 +1101,8 @@ export const OpeningExplorerView: React.FC = () => {
                           pieceThemeId={pieceThemeId}
                           onMoveAttempt={onExplorerBoardMove}
                           onFlip={() => setOrientation((o) => (o === "white" ? "black" : "white"))}
-                          onNavigate={(dir) => {
-                            if (dir === "prev" && fenHistory.length > 1) {
-                              setFenHistory((p) => p.slice(0, -1));
-                              setSanHistory((p) => p.slice(0, -1));
-                              setUciHistory((p) => p.slice(0, -1));
-                            } else if (dir === "first") {
-                              setFenHistory([new Chess().fen()]);
-                              setSanHistory([]);
-                              setUciHistory([]);
-                            }
-                          }}
-                          showPlayback={false}
+                          onNavigate={navigateExplorer}
+                          showPlayback={true}
                           boardWidth={boardSize}
                         />
                       </div>
@@ -1093,17 +1122,21 @@ export const OpeningExplorerView: React.FC = () => {
               <div className="flex gap-1 shrink-0">
                 <button
                   type="button"
-                  onClick={() => {
-                    if (fenHistory.length > 1) {
-                      setFenHistory((p) => p.slice(0, -1));
-                      setSanHistory((p) => p.slice(0, -1));
-                      setUciHistory((p) => p.slice(0, -1));
-                    }
-                  }}
-                  className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 cursor-pointer"
+                  onClick={() => navigateExplorer("prev")}
+                  disabled={fenHistory.length <= 1}
+                  className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
                   title="Step back"
                 >
                   <Undo2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateExplorer("next")}
+                  disabled={explorerRedo.length === 0}
+                  className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                  title="Step forward"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
@@ -1111,6 +1144,7 @@ export const OpeningExplorerView: React.FC = () => {
                     setFenHistory([new Chess().fen()]);
                     setSanHistory([]);
                     setUciHistory([]);
+                    setExplorerRedo([]);
                   }}
                   className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 cursor-pointer"
                   title="Reset"
@@ -1499,11 +1533,17 @@ export const OpeningExplorerView: React.FC = () => {
                               restartLearner();
                             } else if (dir === "next") {
                               stepLearnerForward();
+                            } else if (dir === "last") {
+                              let node = activeNode;
+                              while (node?.children?.length) {
+                                node = node.children[0];
+                              }
+                              if (node && node !== activeNode) selectTreeNode(node);
                             }
                           }}
                           arrows={learnArrows}
                           lastMoveUci={activeNode?.uci || null}
-                          showPlayback={false}
+                          showPlayback={true}
                           boardWidth={boardSize}
                         />
                       </div>

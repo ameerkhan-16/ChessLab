@@ -16,7 +16,7 @@ export function cpToWinProbWhite(cpWhite: number): number {
 
 export function moveAccuracyFromWinLoss(winLoss: number): number {
   if (winLoss <= 0) return 100;
-  const acc = 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669;
+  const acc = 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669 + 1.0;
   return Math.round(Math.max(0, Math.min(100, acc)) * 10) / 10;
 }
 
@@ -34,7 +34,9 @@ export function estimateGameRatingClient(
   const acplScore = 2500 - 540 * Math.log1p(Math.max(0, acpl) / 3.5);
   let perf = 0.62 * accScore + 0.38 * acplScore;
 
-  perf -= Math.min(700, blunderRate * 1400 + mistakeRate * 380);
+  const smoothedBlunderRate =
+    moveCount > 0 && moveCount < 15 ? blunderRate * (moveCount / 15.0) : blunderRate;
+  perf -= Math.min(700, smoothedBlunderRate * 1400 + mistakeRate * 380);
 
   if (opponentElo && opponentElo >= 200 && opponentElo <= 3200) {
     const bonus = resultForSide === "win" ? 90 : resultForSide === "loss" ? -80 : 5;
@@ -114,7 +116,8 @@ export function classifyLiveMove(params: {
     effectiveMateAfter !== null &&
     effectiveMateAfter !== undefined &&
     ((params.color === "white" && effectiveMateAfter > 0) || (params.color === "black" && effectiveMateAfter < 0));
-  const prevOppWasBlunderOrMistake =
+  const prevOppWasErr =
+    params.prevOpponentClassification === "inaccuracy" ||
     params.prevOpponentClassification === "mistake" ||
     params.prevOpponentClassification === "blunder";
 
@@ -124,9 +127,9 @@ export function classifyLiveMove(params: {
   } else if (params.inBook && winLoss <= 30.0) {
     classification = "book";
   } else if (
-    (isBest || effectiveWinLoss <= 1.5) &&
-    winMoverBefore < 95.0 &&
-    winMoverAfter >= 45.0 &&
+    (isBest || effectiveWinLoss <= 1.0) &&
+    winMoverBefore < 92.0 &&
+    winMoverAfter >= 55.0 &&
     isSacrificeMove(params.fenBefore, params.moveUci)
   ) {
     classification = "brilliant";
@@ -135,7 +138,8 @@ export function classifyLiveMove(params: {
   } else if (isBest || effectiveWinLoss <= 1.0) {
     classification = "best";
   } else if (
-    (isForcedMateBefore && !isForcedMateAfter && winMoverAfter >= 40.0) ||
+    (isForcedMateBefore && !isForcedMateAfter) ||
+    (prevOppWasErr && winMoverBefore >= 60.0 && effectiveWinLoss >= 15.0) ||
     (winMoverBefore >= 68.0 && effectiveWinLoss >= 15.0 && winMoverAfter >= 40.0)
   ) {
     classification = "missed_win";
@@ -152,7 +156,7 @@ export function classifyLiveMove(params: {
   }
 
   let acc = moveAccuracyFromWinLoss(effectiveWinLoss);
-  if (winMoverBefore <= 25.0 && effectiveCpLoss >= 80) {
+  if (winMoverBefore <= 25.0 && winLoss < 8.0 && effectiveCpLoss >= 80) {
     acc = Math.max(0, acc - Math.min(55, (effectiveCpLoss - 50) * 0.14));
   }
   acc = Math.round(acc * 10) / 10;

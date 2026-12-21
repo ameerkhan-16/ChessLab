@@ -16,16 +16,14 @@ Documented Classification Algorithm:
    - best: Matches engine #1 move or win_loss <= 0.5.
    - excellent: win_loss <= 2.0.
    - good: win_loss <= 5.0.
-   - missed_win: Mover had winning position (win_before >= 75.0 or forced mate) and dropped
-     to < 60.0 (win_loss >= 12.0), while engine best move kept >= 75.0.
-   - missed_opportunity: Best move had a clear advantage/tactical gain and mover lost 8.0..15.0%
-     win probability while remaining non-losing (win_after >= 35.0).
-   - inaccuracy: 5.0 < win_loss <= 10.0.
-   - mistake: 10.0 < win_loss <= 20.0.
+   - missed_win: Missed forced mate, failed to punish opponent error (win_before >= 60%, win_loss >= 15%),
+     or dropped a clear winning position (win_before >= 68%, win_loss >= 15%, win_after >= 40%).
+   - inaccuracy: 5.5 < win_loss <= 10.5.
+   - mistake: 10.5 < win_loss <= 20.0.
    - blunder: win_loss > 20.0.
 5. Per-move Accuracy:
-   acc = clamp(103.1668 * exp(-0.04354 * win_loss) - 3.1669, 0, 100)
-   with an already-lost centipawn penalty when win_before <= 25% and cp_loss >= 80.
+   acc = clamp(103.1668 * exp(-0.04354 * win_loss) - 3.1669 + 1.0, 0, 100)
+   with an already-lost centipawn penalty when win_before <= 25%, win_loss < 8.0, and cp_loss >= 80.
 """
 import math
 from typing import Any, Dict, List, Optional
@@ -59,13 +57,13 @@ def cp_to_win_prob_white(cp: int) -> float:
 def move_accuracy_from_win_loss(win_loss: float) -> float:
     if win_loss <= 0:
         return 100.0
-    raw = 103.1668 * math.exp(-0.04354 * win_loss) - 3.1669
+    raw = 103.1668 * math.exp(-0.04354 * win_loss) - 3.1669 + 1.0
     return round(max(0.0, min(100.0, raw)), 2)
 
 
 def move_accuracy_with_context(win_loss: float, win_before: float, effective_cp_loss: int) -> float:
     acc = move_accuracy_from_win_loss(win_loss)
-    if win_before <= 25.0 and effective_cp_loss >= 80:
+    if win_before <= 25.0 and win_loss < 8.0 and effective_cp_loss >= 80:
         acc = max(0.0, acc - min(55.0, (effective_cp_loss - 50) * 0.14))
     return round(acc, 2)
 
@@ -118,7 +116,7 @@ def _compute_static_exchange_eval(fen_before: str, move_uci: str) -> int:
             gain.append(on_sq_val - gain[-1])
             on_sq_val = nxt_val
             board.push(best)
-        for i in range(len(gain) - 2, 0, -1):
+        for i in range(len(gain) - 1, 0, -1):
             gain[i - 1] = -max(-gain[i - 1], gain[i])
         return gain[0]
     except Exception:
@@ -174,7 +172,10 @@ def estimate_game_rating(
     acc_score = 100.0 + ((acc / 100.0) ** 2.35) * 2650.0
     acpl_score = 2500.0 - 540.0 * math.log1p(max(0.0, acpl) / 3.5)
     perf = 0.62 * acc_score + 0.38 * acpl_score
-    perf -= min(700.0, blunder_rate * 1400.0 + mistake_rate * 380.0)
+    smoothed_blunder_rate = (
+        blunder_rate * (move_count / 15.0) if (0 < move_count < 15) else blunder_rate
+    )
+    perf -= min(700.0, smoothed_blunder_rate * 1400.0 + mistake_rate * 380.0)
 
     if opponent_elo and 200 <= opponent_elo <= 3200:
         res_bonus = 90.0 if result_for_side == "win" else -80.0 if result_for_side == "loss" else 5.0
@@ -224,8 +225,8 @@ def analyze_game_review(
         })
 
     counts = {
-        "white": {k: 0 for k in ("brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "blunder", "missed_win", "missed_opportunity")},
-        "black": {k: 0 for k in ("brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "blunder", "missed_win", "missed_opportunity")},
+        "white": {k: 0 for k in ("brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "blunder", "missed_win")},
+        "black": {k: 0 for k in ("brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "blunder", "missed_win")},
     }
     accuracies = {"white": [], "black": []}
     cpls = {"white": [], "black": []}
@@ -233,6 +234,9 @@ def analyze_game_review(
         "white": {"opening": [], "middlegame": [], "endgame": []},
         "black": {"opening": [], "middlegame": [], "endgame": []},
     }
+
+    from app.services.opening_book import get_opening_by_epd
+    book_latch_active = True
 
     for move_item in moves:
         ply = int(move_item["ply"])
@@ -288,7 +292,17 @@ def analyze_game_review(
             w2 = cp_to_win_prob_white(pv2_cp) if color == "white" else 100.0 - cp_to_win_prob_white(pv2_cp)
             second_best_gap = max(0.0, w1 - w2)
 
-        in_book = ply <= book_depth and book_depth > 0
+        epd_after = move_item.get("epd_after") or ""
+        if not epd_after and move_item.get("fen_after"):
+            try:
+                epd_after = chess.Board(move_item["fen_after"]).epd()
+            except Exception:
+                epd_after = ""
+        in_book_prefix = ply <= book_depth and book_depth > 0
+        in_book_per_move = book_latch_active and ply <= 24 and (in_book_prefix or (get_opening_by_epd(epd_after) is not None))
+        if not in_book_per_move:
+            book_latch_active = False
+        in_book = in_book_per_move
         phase = _determine_phase(board_before, ply, in_book)
         normalized_played_uci = (move_item.get("uci") or "").strip().lower()
         normalized_best_uci = (best_uci or "").strip().lower()
@@ -302,11 +316,13 @@ def analyze_game_review(
             (color == "white" and effective_mate_after > 0) or (color == "black" and effective_mate_after < 0)
         )
         prev_cls = analyzed_moves[-1]["classification"] if analyzed_moves else None
-        prev_opp_blunder_or_mistake = prev_cls in ("mistake", "blunder")
+        prev_opp_err = prev_cls in ("inaccuracy", "mistake", "blunder")
 
         # Book moves run first after checkmate: ALWAYS `book` (never miss/inaccuracy/mistake),
         # only stripping book status on extreme blunders (> 30% win% drop).
         is_book_move = in_book and win_loss <= 30.0
+        if not is_book_move:
+            book_latch_active = False
         effective_win_loss = 0.0 if (is_best_played or is_checkmate_after or is_book_move) else win_loss
         effective_cp_loss = 0 if (is_best_played or is_checkmate_after or is_book_move) else capped_cp_loss
 
@@ -315,14 +331,15 @@ def analyze_game_review(
             classification = "best"
         elif is_book_move:
             classification = "book"
-        elif (is_best_played or effective_win_loss <= 1.5) and win_mover_before < 95.0 and win_mover_after >= 45.0 and _is_sacrifice_move(fen_before, move_item["uci"]):
+        elif (is_best_played or effective_win_loss <= 1.0) and win_mover_before < 92.0 and win_mover_after >= 55.0 and _is_sacrifice_move(fen_before, move_item["uci"]):
             classification = "brilliant"
         elif (is_best_played or effective_win_loss <= 1.5) and win_mover_before <= 85.0 and second_best_gap >= 8.0:
             classification = "great"
         elif is_best_played or effective_win_loss <= 1.0:
             classification = "best"
         elif (
-            (is_forced_mate_before and not is_forced_mate_after and win_mover_after >= 40.0)
+            (is_forced_mate_before and not is_forced_mate_after)
+            or (prev_opp_err and win_mover_before >= 60.0 and effective_win_loss >= 15.0)
             or (win_mover_before >= 68.0 and effective_win_loss >= 15.0 and win_mover_after >= 40.0)
         ):
             classification = "missed_win"
@@ -403,7 +420,7 @@ def analyze_game_review(
             reverse=True,
         )[:3]
         weakest = sorted(
-            [m for m in side_moves if m["classification"] in ("blunder", "missed_win", "mistake", "missed_opportunity", "inaccuracy")],
+            [m for m in side_moves if m["classification"] in ("blunder", "missed_win", "mistake", "inaccuracy")],
             key=lambda m: m["win_loss"],
             reverse=True,
         )[:3]
@@ -428,7 +445,7 @@ def analyze_game_review(
         else:
             mean = sum(sl) / len(sl)
             var = sum((x - mean) ** 2 for x in sl) / len(sl)
-            ply_weights.append(max(0.5, min(12.0, math.sqrt(var))))
+            ply_weights.append(max(1.0, min(2.5, math.sqrt(var))))
 
     def _lichess_side_acc(side: str) -> float:
         accs = []
@@ -442,9 +459,9 @@ def analyze_game_review(
             return 100.0
         tw = sum(ws)
         vw = sum(a * w for a, w in zip(accs, ws)) / tw if tw > 0 else sum(accs) / len(accs)
-        hs = sum(1.0 / max(0.1, a) for a in accs)
+        hs = sum(1.0 / max(10.0, a) for a in accs)
         hm = len(accs) / hs
-        return round(max(0.0, min(100.0, (vw + hm) / 2.0)), 2)
+        return round(max(0.0, min(100.0, 0.78 * vw + 0.22 * hm)), 2)
 
     w_acc = _lichess_side_acc("white")
     b_acc = _lichess_side_acc("black")
@@ -529,7 +546,7 @@ def extract_puzzles_from_review(
     for m in moves_analysis:
         if user_color and m["color"] != user_color:
             continue
-        if m["classification"] not in ("blunder", "mistake", "missed_win", "missed_opportunity"):
+        if m["classification"] not in ("blunder", "mistake", "missed_win"):
             continue
         if not m.get("best_move_uci") or not m.get("best_move_san"):
             continue
@@ -538,9 +555,6 @@ def extract_puzzles_from_review(
         if m["classification"] == "missed_win":
             source_type = "missed_opportunity"
             theme = "missed_win"
-        elif m["classification"] == "missed_opportunity":
-            source_type = "missed_opportunity"
-            theme = "missed_tactic"
         else:
             source_type = "personal_mistake"
             theme = f"{m['phase']}_{m['classification']}"
