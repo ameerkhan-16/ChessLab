@@ -462,14 +462,27 @@ export function analyzeGameReviewLocal(
     const normalizedPlayedUci = (moveItem.uci || "").trim().toLowerCase();
     const normalizedBestUci = (bestUci || "").trim().toLowerCase();
     const isBestPlayed = Boolean(normalizedBestUci && normalizedPlayedUci === normalizedBestUci);
-    // Strict guard: playing the engine's #1 best move OR delivering checkmate must never suffer loss
-    const effectiveWinLoss = isBestPlayed || isCheckmateAfter ? 0.0 : winLoss;
-    const effectiveCpLoss = isBestPlayed || isCheckmateAfter ? 0 : cappedCpLoss;
+    // Strict guard: playing the engine's #1 best move OR delivering checkmate OR a book move must never suffer loss
+    const isForcedMateBefore =
+      evBefore.mate !== null &&
+      evBefore.mate !== undefined &&
+      ((color === "white" && evBefore.mate > 0) || (color === "black" && evBefore.mate < 0));
+    const isForcedMateAfter =
+      effectiveMateAfter !== null &&
+      effectiveMateAfter !== undefined &&
+      ((color === "white" && effectiveMateAfter > 0) || (color === "black" && effectiveMateAfter < 0));
+    const prevMoveCls = analyzedMoves.length > 0 ? analyzedMoves[analyzedMoves.length - 1].classification : null;
+    const prevOppWasBlunderOrMistake = prevMoveCls === "mistake" || prevMoveCls === "blunder";
+
+    const isBookMove = inBook && winLoss <= 18.0;
+    const effectiveWinLoss = isCheckmateAfter || isBookMove || isBestPlayed ? 0.0 : winLoss;
+    const effectiveCpLoss = isCheckmateAfter || isBookMove || isBestPlayed ? 0 : cappedCpLoss;
 
     let classification: MoveClassification;
     if (isCheckmateAfter) {
       classification = "best";
-    } else if (inBook && effectiveWinLoss <= 3.5) {
+    } else if (isBookMove) {
+      // Book-move detection runs at the very top: book moves are ALWAYS `book` (never miss/inaccuracy/mistake).
       classification = "book";
     } else if (
       (isBestPlayed || effectiveWinLoss <= 1.5) &&
@@ -480,25 +493,27 @@ export function analyzeGameReviewLocal(
       classification = "brilliant";
     } else if ((isBestPlayed || effectiveWinLoss <= 1.5) && winMoverBefore <= 85.0 && secondBestGap >= 8.0) {
       classification = "great";
-    } else if (isBestPlayed || effectiveWinLoss <= 0.5) {
+    } else if (isBestPlayed || effectiveWinLoss <= 1.5) {
       classification = "best";
-    } else if (effectiveWinLoss <= 2.0) {
-      classification = "excellent";
-    } else if (effectiveWinLoss <= 5.0) {
-      classification = "good";
-    } else if (winMoverBefore >= 75.0 && winMoverAfter < 60.0 && effectiveWinLoss >= 12.0) {
-      classification = "missed_win";
     } else if (
-      winMoverBefore >= 70.0 &&
-      effectiveWinLoss >= 8.0 &&
-      effectiveWinLoss <= 15.0 &&
-      bestUci &&
-      !isBestPlayed
+      // Genuine rare Miss:
+      // (a) missed a forced checkmate while staying not lost, OR
+      // (b) opponent's immediately preceding move was a mistake/blunder giving winBefore >= 82%,
+      //     and player failed to punish it (winDrop >= 18%, staying winAfter >= 45%).
+      (isForcedMateBefore && !isForcedMateAfter && winMoverAfter >= 40.0) ||
+      (prevOppWasBlunderOrMistake &&
+        winMoverBefore >= 82.0 &&
+        effectiveWinLoss >= 18.0 &&
+        winMoverAfter >= 45.0)
     ) {
-      classification = "missed_opportunity";
-    } else if (effectiveWinLoss <= 10.0) {
+      classification = "missed_win";
+    } else if (effectiveWinLoss <= 4.0) {
+      classification = "excellent";
+    } else if (effectiveWinLoss <= 8.0) {
+      classification = "good";
+    } else if (effectiveWinLoss <= 14.0) {
       classification = "inaccuracy";
-    } else if (effectiveWinLoss <= 20.0) {
+    } else if (effectiveWinLoss <= 24.0) {
       classification = "mistake";
     } else {
       classification = "blunder";

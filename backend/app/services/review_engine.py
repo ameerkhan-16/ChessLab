@@ -267,32 +267,51 @@ def analyze_game_review(
         normalized_played_uci = (move_item.get("uci") or "").strip().lower()
         normalized_best_uci = (best_uci or "").strip().lower()
         is_best_played = bool(normalized_best_uci and normalized_played_uci == normalized_best_uci)
-        # Strict guard: playing the engine's #1 best move OR delivering checkmate must never suffer loss
-        effective_win_loss = 0.0 if (is_best_played or is_checkmate_after) else win_loss
-        effective_cp_loss = 0 if (is_best_played or is_checkmate_after) else capped_cp_loss
+        # Strict guard: playing the engine's #1 best move OR delivering checkmate OR a book move must never suffer loss
+        mate_before = ev_before.get("mate")
+        is_forced_mate_before = mate_before is not None and (
+            (color == "white" and mate_before > 0) or (color == "black" and mate_before < 0)
+        )
+        is_forced_mate_after = effective_mate_after is not None and (
+            (color == "white" and effective_mate_after > 0) or (color == "black" and effective_mate_after < 0)
+        )
+        prev_cls = analyzed_moves[-1]["classification"] if analyzed_moves else None
+        prev_opp_blunder_or_mistake = prev_cls in ("mistake", "blunder")
 
-        # Classification decision tree
+        # Book moves run first after checkmate: ALWAYS `book` (never miss/inaccuracy/mistake),
+        # unless the engine finds a catastrophic blunder (> 18% win% drop, e.g. hanging a piece/mate).
+        is_book_move = in_book and win_loss <= 18.0
+        effective_win_loss = 0.0 if (is_best_played or is_checkmate_after or is_book_move) else win_loss
+        effective_cp_loss = 0 if (is_best_played or is_checkmate_after or is_book_move) else capped_cp_loss
+
+        # Classification decision tree (book moves ALWAYS first after checkmate)
         if is_checkmate_after:
             classification = "best"
-        elif in_book and effective_win_loss <= 3.5:
+        elif is_book_move:
             classification = "book"
-        elif (is_best_played or effective_win_loss <= 1.5) and win_mover_before < 88.0 and win_mover_after >= 45.0 and _is_sacrifice_move(fen_before, move_item["uci"]):
+        elif (is_best_played or effective_win_loss <= 1.5) and win_mover_before < 95.0 and win_mover_after >= 45.0 and _is_sacrifice_move(fen_before, move_item["uci"]):
             classification = "brilliant"
         elif (is_best_played or effective_win_loss <= 1.5) and win_mover_before <= 85.0 and second_best_gap >= 8.0:
             classification = "great"
-        elif is_best_played or effective_win_loss <= 0.5:
+        elif is_best_played or effective_win_loss <= 1.5:
             classification = "best"
-        elif effective_win_loss <= 2.0:
-            classification = "excellent"
-        elif effective_win_loss <= 5.0:
-            classification = "good"
-        elif win_mover_before >= 75.0 and win_mover_after < 60.0 and effective_win_loss >= 12.0:
+        elif (
+            (is_forced_mate_before and not is_forced_mate_after and win_mover_after >= 40.0)
+            or (
+                prev_opp_blunder_or_mistake
+                and win_mover_before >= 82.0
+                and effective_win_loss >= 18.0
+                and win_mover_after >= 45.0
+            )
+        ):
             classification = "missed_win"
-        elif 8.0 <= effective_win_loss <= 15.0 and win_mover_after >= 35.0 and best_uci and not is_best_played:
-            classification = "missed_opportunity"
-        elif effective_win_loss <= 10.0:
+        elif effective_win_loss <= 4.0:
+            classification = "excellent"
+        elif effective_win_loss <= 8.0:
+            classification = "good"
+        elif effective_win_loss <= 14.0:
             classification = "inaccuracy"
-        elif effective_win_loss <= 20.0:
+        elif effective_win_loss <= 24.0:
             classification = "mistake"
         else:
             classification = "blunder"

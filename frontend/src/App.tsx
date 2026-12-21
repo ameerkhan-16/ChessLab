@@ -1267,6 +1267,47 @@ export function App() {
                   }
                   onToggleEngine={handleToggleEngine}
                 />
+              ) : activeReview && !reviewProgress.running ? (
+                <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-semibold text-white">Game Review Saved</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        {activeReview.engine_name} • Depth {activeReview.depth} — ready to view instantly without re-analyzing.
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setReviewStep("summary")}
+                      className="h-9 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer"
+                    >
+                      View Summary
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const first = findMainlineNodeAtPly(variationTree, 1);
+                        setActiveNodeId(first.id);
+                        setAnalysisSubTab("moves");
+                        setReviewStep("board");
+                      }}
+                      className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                    >
+                      Move-by-Move Review
+                    </button>
+                  </div>
+                  <div className="pt-2 border-t border-slate-800 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleRunGameReview}
+                      className="h-7 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium cursor-pointer"
+                    >
+                      Re-run Review
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <GameReviewPanel
                   game={activeGame}
@@ -1276,6 +1317,8 @@ export function App() {
                   onJumpToPly={(ply) => {
                     const target = findMainlineNodeAtPly(variationTree, ply);
                     setActiveNodeId(target.id);
+                    setAnalysisSubTab("moves");
+                    setReviewStep("board");
                   }}
                   onExportReport={(fmt) => {
                     if (!activeGame) return;

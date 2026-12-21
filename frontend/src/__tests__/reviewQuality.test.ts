@@ -22,8 +22,45 @@ describe("Phase 3 game review quality", () => {
     expect(mixed).toBeGreaterThan(40);
   });
 
-  it("only assigns missed_opportunity when best move win% >= 70 and drop is 8-15%", () => {
-    // Equal position (win% ~50) with 12% drop should be mistake, NOT missed_opportunity
+  it("always classifies book moves as book first and only uses missed_win for genuine misses", () => {
+    // 1. Opening book move must ALWAYS be `book` (even if eval reports a drop)
+    const bookMove = classifyLiveMove({
+      fenBefore: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      fenAfter: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      moveUci: "e7e5",
+      moveSan: "e5",
+      ply: 2,
+      moveNumber: 1,
+      color: "black",
+      evalBeforeCp: -280,
+      mateBefore: null,
+      evalAfterCp: 0,
+      mateAfter: null,
+      bestMoveUciBefore: "c7c5",
+      bestMoveSanBefore: "c5",
+      inBook: true,
+    });
+    expect(bookMove.classification).toBe("book");
+
+    // 2. Normal inaccuracy/mistake in a better position (winBefore ~75%, winDrop ~10%) is NOT a miss
+    const normalInaccuracy = classifyLiveMove({
+      fenBefore: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1",
+      fenAfter: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      moveUci: "d2d4",
+      moveSan: "d4",
+      ply: 1,
+      moveNumber: 1,
+      color: "white",
+      evalBeforeCp: 295, // ~75% win for white
+      mateBefore: null,
+      evalAfterCp: 165, // ~65% win for white -> ~10% drop
+      mateAfter: null,
+      bestMoveUciBefore: "e2e4",
+      bestMoveSanBefore: "e4",
+    });
+    expect(normalInaccuracy.classification).toBe("inaccuracy");
+
+    // 3. Equal position with ~16% drop is mistake (NOT missed_win)
     const eqMistake = classifyLiveMove({
       fenBefore: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
       fenAfter: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
@@ -34,30 +71,49 @@ describe("Phase 3 game review quality", () => {
       color: "black",
       evalBeforeCp: 0, // 50% win for black
       mateBefore: null,
-      evalAfterCp: 140, // ~37% win for black -> ~13% drop
+      evalAfterCp: 185, // ~33.6% win for black -> ~16.4% drop
       mateAfter: null,
       bestMoveUciBefore: "c7c5",
       bestMoveSanBefore: "c5",
     });
     expect(eqMistake.classification).toBe("mistake");
 
-    // Winning position (win% >= 70) with 8-15% drop should be missed_opportunity
-    const missedOpp = classifyLiveMove({
+    // 4. Genuine missed forced checkmate IS missed_win
+    const missedMate = classifyLiveMove({
+      fenBefore: "6k1/5ppp/8/8/8/8/8/3R2K1 w - - 0 17",
+      fenAfter: "6k1/5ppp/8/8/8/8/8/4R1K1 b - - 1 17",
+      moveUci: "d1e1",
+      moveSan: "Re1",
+      ply: 33,
+      moveNumber: 17,
+      color: "white",
+      evalBeforeCp: 10000,
+      mateBefore: 1,
+      evalAfterCp: 200,
+      mateAfter: null,
+      bestMoveUciBefore: "d1d8",
+      bestMoveSanBefore: "Rd8#",
+    });
+    expect(missedMate.classification).toBe("missed_win");
+
+    // 5. Genuine missed punishment of opponent blunder (winBefore >= 82%, winDrop >= 18%, winAfter >= 45%)
+    const missedPunish = classifyLiveMove({
       fenBefore: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1",
       fenAfter: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
       moveUci: "d2d4",
       moveSan: "d4",
-      ply: 1,
-      moveNumber: 1,
+      ply: 10,
+      moveNumber: 5,
       color: "white",
-      evalBeforeCp: 280, // ~73.7% win for white
+      evalBeforeCp: 500, // ~86.3% win
       mateBefore: null,
-      evalAfterCp: 140, // ~62.6% win for white -> ~11.1% drop
+      evalAfterCp: 150, // ~63.5% win -> ~22.8% drop
       mateAfter: null,
       bestMoveUciBefore: "e2e4",
       bestMoveSanBefore: "e4",
+      prevOpponentClassification: "blunder",
     });
-    expect(missedOpp.classification).toBe("missed_opportunity");
+    expect(missedPunish.classification).toBe("missed_win");
   });
 
   it("detects sacrifices of >= 2 pawns by SEE even when the square is defended (Morphy 10.Nxb5)", () => {

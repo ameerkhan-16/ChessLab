@@ -63,6 +63,8 @@ export function classifyLiveMove(params: {
   bestMoveUciBefore?: string | null;
   bestMoveSanBefore?: string | null;
   secondLineWinGap?: number;
+  inBook?: boolean;
+  prevOpponentClassification?: MoveClassification | null;
 }): MoveAnalysis {
   const sign = params.color === "white" ? 1 : -1;
   let isCheckmateAfter = (params.moveSan || "").endsWith("#");
@@ -102,24 +104,42 @@ export function classifyLiveMove(params: {
   const effectiveCpLoss = isBest ? 0 : cpLoss;
   const secondGap = params.secondLineWinGap ?? 0;
 
+  const isForcedMateBefore =
+    params.mateBefore !== null &&
+    params.mateBefore !== undefined &&
+    ((params.color === "white" && params.mateBefore > 0) || (params.color === "black" && params.mateBefore < 0));
+  const isForcedMateAfter =
+    effectiveMateAfter !== null &&
+    effectiveMateAfter !== undefined &&
+    ((params.color === "white" && effectiveMateAfter > 0) || (params.color === "black" && effectiveMateAfter < 0));
+  const prevOppWasBlunderOrMistake =
+    params.prevOpponentClassification === "mistake" ||
+    params.prevOpponentClassification === "blunder";
+
   let classification: MoveClassification;
   if (isCheckmateAfter) {
     classification = "best";
-  } else if ((isBest || effectiveWinLoss <= 1.2) && winMoverBefore <= 85 && secondGap >= 8.0) {
+  } else if (params.inBook) {
+    classification = "book";
+  } else if ((isBest || effectiveWinLoss <= 1.5) && winMoverBefore <= 85 && secondGap >= 8.0) {
     classification = "great";
-  } else if (isBest || effectiveWinLoss <= 0.6) {
+  } else if (isBest || effectiveWinLoss <= 1.5) {
     classification = "best";
-  } else if (effectiveWinLoss <= 2.2) {
-    classification = "excellent";
-  } else if (effectiveWinLoss <= 5.0) {
-    classification = "good";
-  } else if (winMoverBefore >= 75 && winMoverAfter < 60 && effectiveWinLoss >= 12.0) {
+  } else if (
+    (isForcedMateBefore && !isForcedMateAfter && winMoverAfter >= 40.0) ||
+    (prevOppWasBlunderOrMistake &&
+      winMoverBefore >= 82.0 &&
+      effectiveWinLoss >= 18.0 &&
+      winMoverAfter >= 45.0)
+  ) {
     classification = "missed_win";
-  } else if (winMoverBefore >= 70 && effectiveWinLoss >= 8.0 && effectiveWinLoss <= 15.0 && !isBest) {
-    classification = "missed_opportunity";
-  } else if (effectiveWinLoss <= 10.0) {
+  } else if (effectiveWinLoss <= 4.0) {
+    classification = "excellent";
+  } else if (effectiveWinLoss <= 8.0) {
+    classification = "good";
+  } else if (effectiveWinLoss <= 14.0) {
     classification = "inaccuracy";
-  } else if (effectiveWinLoss <= 20.0) {
+  } else if (effectiveWinLoss <= 24.0) {
     classification = "mistake";
   } else {
     classification = "blunder";
