@@ -652,6 +652,63 @@ function saveLichessCache(cache: Record<string, any>) {
   }
 }
 
+const POPULAR_FIRST_MOVES: Record<string, number> = {
+  e4: 1000, d4: 950, Nf3: 850, c4: 800, g3: 600, b3: 500, f4: 480, Nc3: 450, e3: 400, d3: 380,
+};
+
+function sortContinuationsByPopularity(
+  cont: string[],
+  fen: string,
+  ecoByEpd: Record<string, { eco: string; name: string; ply: number }>
+): string[] {
+  const counts = new Map<string, number>();
+  const isStart = fen.startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w ");
+  for (const san of cont) {
+    let score = isStart ? POPULAR_FIRST_MOVES[san] || 0 : 0;
+    try {
+      const c = new Chess(fen);
+      const m = c.move(san);
+      if (m) {
+        const nextEpd = fenToEpd(c.fen());
+        if (ecoByEpd[nextEpd]) score += 100;
+        // Bonus for ECO entries that follow this position
+        const nextPrefix = nextEpd.split(" ")[0];
+        if (nextPrefix) {
+          let hits = 0;
+          for (const k of Object.keys(ecoByEpd)) {
+            if (k === nextEpd) hits += 5;
+          }
+          score += hits;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    counts.set(san, score);
+  }
+  return [...cont].sort((a, b) => (counts.get(b) || 0) - (counts.get(a) || 0) || a.localeCompare(b));
+}
+
+export function pickDailyPuzzleForDate(catalog: any[], dateStr: string): any | null {
+  if (!catalog || catalog.length === 0) return null;
+  // Deterministic FNV-1a seeded hash over the local date string
+  let h = 2166136261;
+  const seed = `chesslab-daily::${dateStr}`;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const idx = (h >>> 0) % catalog.length;
+  return catalog[idx];
+}
+
+function getLocalDateKey(d: Date = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 async function fetchLichessExplorerWithFallback(fen: string, source: string, movesLimit: number) {
   const openings = await getOpeningsBundle();
   const epd = fenToEpd(fen);
@@ -721,9 +778,11 @@ async function fetchLichessExplorerWithFallback(fen: string, source: string, mov
     return { ...cache[cacheKey], cached: true };
   }
 
-  const cont = openings.book_continuations[epd] || [];
+  const rawCont = openings.book_continuations[epd] || [];
+  const cont = sortContinuationsByPopularity(rawCont, fen, openings.eco_by_epd);
   const chess = new Chess(fen);
-  const moves = cont.slice(0, movesLimit).map((san) => {
+  const effectiveLimit = movesLimit > 0 ? Math.max(movesLimit, cont.length) : cont.length;
+  const moves = cont.slice(0, effectiveLimit).map((san) => {
     let uci = "";
     try {
       const m = chess.move(san);
@@ -1359,9 +1418,17 @@ export async function handleOfflineApiRequest<T = any>(
     }
 
     if (pathname === "/api/training/daily") {
-      const prog = await offlineStore.getPuzzleProgress(tb.daily_puzzle.puzzle_key);
+      const todayKey = getLocalDateKey();
+      const catalog = tb.general_puzzles || [];
+      const pick = pickDailyPuzzleForDate(catalog, todayKey) || tb.daily_puzzle;
+      const dailyKey = `daily-${todayKey}`;
+      const prog =
+        (await offlineStore.getPuzzleProgress(dailyKey)) ||
+        (pick?.puzzle_key ? await offlineStore.getPuzzleProgress(pick.puzzle_key) : null);
       return {
-        ...tb.daily_puzzle,
+        ...pick,
+        date: todayKey,
+        puzzle_key: dailyKey,
         user_solved: Boolean(prog && prog.solved_count > 0),
         user_attempts: prog?.attempts || 0,
         best_stars: prog?.best_stars || 0,
@@ -1378,13 +1445,9 @@ export async function handleOfflineApiRequest<T = any>(
       const endDate = today < start ? start : today;
       const out: any[] = [];
       for (let d = new Date(endDate.getTime()); d >= start; d.setDate(d.getDate() - 1)) {
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, "0");
-        const day = String(d.getDate()).padStart(2, "0");
-        const dateStr = `${y}-${m}-${day}`;
-        const dayOffset = Math.round((d.getTime() - start.getTime()) / 86400000);
-        if (catalog.length > 0) {
-          const pick = catalog[(dayOffset * 17 + 5) % catalog.length];
+        const dateStr = getLocalDateKey(d);
+        const pick = pickDailyPuzzleForDate(catalog, dateStr);
+        if (pick) {
           const key = `daily-${dateStr}`;
           const pr = byKey.get(key) || byKey.get(pick.puzzle_key);
           out.push({

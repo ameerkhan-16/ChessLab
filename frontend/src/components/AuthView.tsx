@@ -150,7 +150,20 @@ export const AuthView: React.FC = () => {
         }
       }
     } catch (err: any) {
-      setError(err?.message || "Authentication failed");
+      const rawMsg = String(err?.message || "");
+      const status = err?.status;
+      if (
+        mode !== "local" &&
+        (status === 500 ||
+          status === 502 ||
+          status === 503 ||
+          status === 504 ||
+          /failed to fetch|networkerror|request failed \(500\)/i.test(rawMsg))
+      ) {
+        setError("Can't reach the ChessLab server. Check the server URL or tap Continue Offline.");
+      } else {
+        setError(rawMsg || "Authentication failed");
+      }
     } finally {
       setSubmitting(false);
     }

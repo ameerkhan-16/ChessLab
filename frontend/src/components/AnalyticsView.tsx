@@ -122,7 +122,13 @@ export const AnalyticsView: React.FC = () => {
   const [analyticsTab, setAnalyticsTab] = useState<"account" | "bots">("account");
   const [timeClass, setTimeClass] = useState("all");
   const [color, setColor] = useState("all");
-  const [playerFilter, setPlayerFilter] = useState("all");
+  const [playerFilter, setPlayerFilter] = useState(() => {
+    try {
+      return localStorage.getItem("chesslab_primary_account") || "all";
+    } catch {
+      return "all";
+    }
+  });
   const [manageOpen, setManageOpen] = useState(false);
   const [manageQuery, setManageQuery] = useState("");
   const [ratingMode, setRatingMode] = useState<"combined" | "split">("split");
@@ -344,7 +350,12 @@ export const AnalyticsView: React.FC = () => {
   // All derived chart arrays memoized & downsampled BEFORE any early return (stable hook order, <16ms clicks even at 10k games)
   const rawRatingHistory: any[] = data?.rating_history || [];
   const rawRatingByTc: Record<string, any[]> = data?.rating_history_by_time_class || {};
-  const rawAccuracyTrend: any[] = data?.accuracy_trend || [];
+  const rawAccuracyTrend: any[] = useMemo(() => {
+    const arr = Array.isArray(data?.accuracy_trend) ? [...data.accuracy_trend] : [];
+    return arr.sort((a, b) =>
+      String(a?.date_played || a?.date || "").localeCompare(String(b?.date_played || b?.date || ""))
+    );
+  }, [data?.accuracy_trend]);
   const rawClassificationTally: Record<string, number> = data?.classification_tally || {};
 
   const activeTcKeys = useMemo(
@@ -414,7 +425,7 @@ export const AnalyticsView: React.FC = () => {
               <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400">
                 {engine_vs_engine_excluded > 0 ? `${engine_vs_engine_excluded} EvE` : ""}
                 {engine_vs_engine_excluded > 0 && excluded_count > 0 ? " • " : ""}
-                {excluded_count > 0 ? `${excluded_count} opted-out` : ""} excluded
+                {excluded_count > 0 ? `${excluded_count} games excluded (not your games)` : ""}
               </span>
             )}
           </div>
@@ -445,7 +456,15 @@ export const AnalyticsView: React.FC = () => {
               <>
                 <select
                   value={playerFilter}
-                  onChange={(e) => setPlayerFilter(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setPlayerFilter(next);
+                    try {
+                      localStorage.setItem("chesslab_primary_account", next);
+                    } catch {
+                      // ignore
+                    }
+                  }}
                   aria-label="Filter analytics by primary account"
                   className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 text-xs max-w-[190px]"
                 >

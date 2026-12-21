@@ -274,7 +274,7 @@ export function explainMoveLocally(params: {
     reasons.unshift(
       openingName ? `In the ${openingName}, ${san} ${idea}.` : `${san} ${idea}.`
     );
-  } else if (openingName && (moveAnalysis?.classification === "book" || (ply !== undefined && ply <= 12))) {
+  } else if (openingName && moveAnalysis?.classification === "book") {
     reasons.unshift(`Follows theory in the ${openingName}.`);
   }
 

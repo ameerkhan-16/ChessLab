@@ -679,15 +679,22 @@ export const PlayVsEngineView: React.FC = () => {
     resetMatchState("Pick your bot and side, then tap Play", false);
   };
 
+  const autoSavedRef = useRef(false);
+
   const handleResign = () => {
     eveStopRef.current = true;
     setEveRunning(false);
     engineWhiteRef.current?.stopSearch();
     engineBlackRef.current?.stopSearch();
     setGameOver(true);
+    const botResult = humanColor === "white" ? "0-1" : "1-0";
     setGameStatus(`You resigned. ${mode === "bots" ? selectedBot.name : "Engine"} wins.`);
     if (mode === "bots") {
-      appendChat(selectedBot.name, getBotChatMessage(selectedBot, "bot_win"));
+      appendChat(selectedBot.name, getBotChatMessage(selectedBot, "bot_win", undefined, "resignation"));
+    }
+    if (movesSan.length > 0 && !autoSavedRef.current) {
+      autoSavedRef.current = true;
+      void saveGameToLibrary({ resultOverride: botResult, terminationOverride: "Resignation", silent: true });
     }
   };
 
@@ -728,22 +735,40 @@ export const PlayVsEngineView: React.FC = () => {
     setEveRunning(false);
   };
 
-  const saveGameToLibrary = async () => {
+  const saveGameToLibrary = async (opts?: {
+    resultOverride?: string;
+    terminationOverride?: string;
+    silent?: boolean;
+  }) => {
     if (movesSan.length === 0) {
-      pushToast("Play at least one move before saving.", "error");
+      if (!opts?.silent) pushToast("Play at least one move before saving.", "error");
       return;
     }
     const c = new Chess();
     for (const san of movesSan) {
       c.move(san);
     }
-    const resultHeader = c.isCheckmate()
-      ? c.turn() === "w"
-        ? "0-1"
-        : "1-0"
-      : c.isDraw() || threefoldAvailable
-      ? "1/2-1/2"
-      : "*";
+    const resultHeader =
+      opts?.resultOverride ||
+      (c.isCheckmate()
+        ? c.turn() === "w"
+          ? "0-1"
+          : "1-0"
+        : c.isDraw() || threefoldAvailable
+        ? "1/2-1/2"
+        : "*");
+    const terminationTag =
+      opts?.terminationOverride ||
+      (c.isCheckmate()
+        ? "Checkmate"
+        : c.isStalemate()
+        ? "Stalemate"
+        : c.isDraw() || threefoldAvailable
+        ? "Draw"
+        : undefined);
+    if (terminationTag) {
+      c.header("Termination", terminationTag);
+    }
 
     const playerName = user?.username || "You";
     const opponentName =
@@ -809,12 +834,14 @@ export const PlayVsEngineView: React.FC = () => {
       }),
     });
     await fetchGames();
-    if (res.games?.[0]) {
-      await selectGame(res.games[0].id);
-      setInFocusMatch(false);
-      setActiveTab("analysis");
+    if (!opts?.silent) {
+      if (res.games?.[0]) {
+        await selectGame(res.games[0].id);
+        setInFocusMatch(false);
+        setActiveTab("analysis");
+      }
+      pushToast("Saved to Library for Analysis (excluded from online stats by default).", "success");
     }
-    pushToast("Saved to Library for Analysis (excluded from online stats by default).", "success");
   };
 
   const effectiveViewPly =
@@ -1144,7 +1171,7 @@ export const PlayVsEngineView: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={saveGameToLibrary}
+                    onClick={() => void saveGameToLibrary()}
                     className="h-8 px-3 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer"
                   >
                     Review Game
@@ -1185,7 +1212,7 @@ export const PlayVsEngineView: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={saveGameToLibrary}
+                    onClick={() => void saveGameToLibrary()}
                     className="h-8 px-3 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer"
                   >
                     Review Game
@@ -1299,7 +1326,7 @@ export const PlayVsEngineView: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={saveGameToLibrary}
+                    onClick={() => void saveGameToLibrary()}
                     className="h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Save className="w-3.5 h-3.5" />
@@ -1321,7 +1348,7 @@ export const PlayVsEngineView: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={saveGameToLibrary}
+                  onClick={() => void saveGameToLibrary()}
                   className="h-8 px-3 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-medium inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Save className="w-3.5 h-3.5" />

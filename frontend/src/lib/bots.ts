@@ -594,10 +594,13 @@ export function chooseBotMoveFromEval(
   return evalResult.best_move_uci || candidates[0] || null;
 }
 
+export type GameEndReason = "checkmate" | "resignation" | "timeout" | "stalemate" | "draw";
+
 export function getBotChatMessage(
   bot: ChessBotProfile,
   event: BotChatEvent,
-  san?: string
+  san?: string,
+  endReason?: GameEndReason
 ): string {
   const pick = (arr: string[]) => arr[Math.floor(Math.random() * arr.length)];
   if (event === "greeting") {
@@ -637,14 +640,38 @@ export function getBotChatMessage(
         `Impressive calculation! That forces me to defend accurately.`,
       ]);
     case "bot_win":
+      if (endReason === "checkmate") {
+        return pick([
+          `Checkmate! Great fight — run Game Review to inspect the turning points!`,
+          `GG! Checkmate on the board. Want a rematch or to switch sides?`,
+        ]);
+      }
+      if (endReason === "resignation") {
+        return pick([
+          `Good game! Thanks for resigning cleanly — want a rematch?`,
+          `Well fought! Run Game Review to check where things shifted.`,
+        ]);
+      }
+      if (endReason === "timeout") {
+        return pick([
+          `Time ran out! Tough luck — want to play another one?`,
+          `On the clock! Good fight, run Game Review anytime.`,
+        ]);
+      }
       return pick([
-        `Checkmate! Great fight — run Game Review to inspect the turning points!`,
-        `GG! That was fun. Want a rematch or to switch sides?`,
+        `Good game! That was fun — want a rematch or to switch sides?`,
+        `GG! Run Game Review to inspect the turning points!`,
       ]);
     case "player_win":
+      if (endReason === "checkmate") {
+        return pick([
+          `Checkmate! Hats off to your sharp play.`,
+          `Well played! You delivered mate cleanly — congratulations!`,
+        ]);
+      }
       return pick([
         `Well played! You outcalculated me cleanly — congratulations!`,
-        `Checkmate! Hats off to your sharp play.`,
+        `Nice win! Hats off to your sharp play.`,
       ]);
     case "draw":
       return pick([
