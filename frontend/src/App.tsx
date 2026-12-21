@@ -670,7 +670,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setImportOpen(true)}
-              title="Import Games or Positions (up to 5,000)"
+              title="Import Games or Positions (up to 10,000)"
               className="h-8 px-2.5 sm:px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
