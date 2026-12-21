@@ -299,7 +299,7 @@ export const CoachSidebar: React.FC<CoachSidebarProps> = ({
       <div className="flex-1 min-h-[220px] max-h-[380px] overflow-y-auto space-y-2.5 pr-1">
         {messages.length === 0 ? (
           <div className="text-xs text-slate-500 text-center py-8">
-            Ask anything about the current position. Every reply is grounded in real Stockfish lines and python-chess board verification.
+            Ask anything about the current position. Every reply is checked against the real board and Stockfish lines.
           </div>
         ) : (
           messages.map((m, idx) => (

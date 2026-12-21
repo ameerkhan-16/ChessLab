@@ -72,7 +72,7 @@ interface VictorySummary {
 }
 
 const TIER_LABELS: Record<BotTier, string> = {
-  beginner: "Beginner (400–950)",
+  beginner: "Beginner (400–980)",
   intermediate: "Intermediate (1150–1600)",
   advanced: "Advanced (1800–2200)",
   master: "Master & Famous (2350+)",

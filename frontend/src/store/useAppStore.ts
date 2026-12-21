@@ -251,7 +251,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   dismissToast: (id) =>
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
-  setActiveTab: (activeTab) => set({ activeTab, inWorkspace: false }),
+  setActiveTab: (activeTab) => {
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+    set({ activeTab, inWorkspace: false });
+  },
   setTheme: (theme) => {
     const currentApp = getAppTheme(get().appThemeId);
     const nextAppThemeId: AppThemeId =

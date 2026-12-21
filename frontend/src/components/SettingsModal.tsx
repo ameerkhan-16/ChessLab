@@ -118,20 +118,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                 <button
                   type="button"
                   onClick={() => setTheme("dark")}
-                  className={`h-7 px-3 rounded-md text-xs font-medium cursor-pointer ${
+                  className={`h-8 px-3 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer ${
                     theme === "dark" ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-300"
                   }`}
                 >
-                  Night (Dark)
+                  Night
                 </button>
                 <button
                   type="button"
                   onClick={() => setTheme("light")}
-                  className={`h-7 px-3 rounded-md text-xs font-medium cursor-pointer ${
+                  className={`h-8 px-3 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer ${
                     theme === "light" ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-300"
                   }`}
                 >
-                  Day (Light)
+                  Day
                 </button>
               </div>
             </div>

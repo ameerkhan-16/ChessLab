@@ -195,7 +195,7 @@ export const MoveListAndVariations: React.FC<MoveListAndVariationsProps> = React
                 className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-[9px] font-mono text-emerald-400 shrink-0"
                 title={`Verified UCI engine: ${engineStatus.loadedIdName} (${engineStatus.scriptPath})`}
               >
-                uciok
+                Engine ready
               </span>
             )}
             <span className="text-[11px] font-mono text-emerald-400 shrink-0 tabular-nums">

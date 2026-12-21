@@ -34,7 +34,12 @@ export const CapturedMaterialStrip: React.FC<CapturedMaterialStripProps> = React
     const capturedColorIsWhite = side === "black";
 
     const groups = PIECE_DISPLAY_ORDER.filter((k) => captured[k] > 0);
-    const hasAny = groups.length > 0 || advantage > 0;
+    const totalMissing =
+      Object.values(snap.capturedByWhite).reduce((a, b) => a + b, 0) +
+      Object.values(snap.capturedByBlack).reduce((a, b) => a + b, 0);
+    // In drills / custom FENs with huge missing piece counts, show material diff only
+    const hidePieceIcons = totalMissing > 18;
+    const hasAny = (!hidePieceIcons && groups.length > 0) || advantage > 0;
 
     return (
       <div
@@ -55,7 +60,7 @@ export const CapturedMaterialStrip: React.FC<CapturedMaterialStripProps> = React
           </span>
         )}
         <div className="flex items-center gap-1 min-w-0 overflow-hidden">
-          {groups.map((k) => (
+          {!hidePieceIcons && groups.map((k) => (
             <span
               key={k}
               className="inline-flex items-center shrink-0 tracking-[-0.22em] pr-0.5 text-[14px]"

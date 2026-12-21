@@ -1289,27 +1289,29 @@ export function App() {
         onChangeEngineDepth={(d) => useAppStore.getState().setEngineSettings({ depth: d })}
       />
 
-      {/* Toast Notifications — compact top position so bottom board squares are never blocked */}
-      <div
-        style={{ top: "calc(env(safe-area-inset-top, 0px) + 54px)" }}
-        className="fixed left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-4 z-50 space-y-1.5 max-w-[92vw] sm:max-w-sm pointer-events-none"
-      >
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            onClick={() => dismissToast(t.id)}
-            className={`pointer-events-auto px-3 py-2 rounded-lg border text-xs font-medium shadow-md cursor-pointer transition-colors ${
-              t.type === "error"
-                ? "bg-rose-950/95 border-rose-500/40 text-rose-200"
-                : t.type === "success"
-                ? "bg-emerald-950/95 border-emerald-500/40 text-emerald-200"
-                : "bg-slate-900 border-slate-700 text-slate-200"
-            }`}
-          >
-            {t.message}
-          </div>
-        ))}
-      </div>
+      {/* Toast Notifications — hidden behind/when modals are open so headers stay visible */}
+      {!settingsOpen && !importOpen && !profileModalOpen && (
+        <div
+          style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)" }}
+          className="fixed left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-4 z-40 space-y-1.5 max-w-[92vw] sm:max-w-sm pointer-events-none"
+        >
+          {toasts.map((t) => (
+            <div
+              key={t.id}
+              onClick={() => dismissToast(t.id)}
+              className={`pointer-events-auto px-3 py-2 rounded-lg border text-xs font-medium shadow-md cursor-pointer transition-colors ${
+                t.type === "error"
+                  ? "bg-rose-950/95 border-rose-500/40 text-rose-200"
+                  : t.type === "success"
+                  ? "bg-emerald-950/95 border-emerald-500/40 text-emerald-200"
+                  : "bg-slate-900 border-slate-700 text-slate-200"
+              }`}
+            >
+              {t.message}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

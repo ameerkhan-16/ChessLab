@@ -172,7 +172,10 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                   {/* White Column */}
                   <div className="p-3.5 space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white truncate">
+                      <span
+                        title={game.white_player}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-white break-words leading-snug"
+                      >
                         <span className="w-2.5 h-2.5 rounded-sm bg-white border border-slate-400 shrink-0" />
                         {game.white_player}
                       </span>
@@ -199,7 +202,10 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                   {/* Black Column */}
                   <div className="p-3.5 space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white truncate">
+                      <span
+                        title={game.black_player}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-white break-words leading-snug"
+                      >
                         <span className="w-2.5 h-2.5 rounded-sm bg-slate-800 border border-slate-500 shrink-0" />
                         {game.black_player}
                       </span>
@@ -272,10 +278,13 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                 <Activity className="w-3.5 h-3.5 text-emerald-400" />
                 Evaluation Advantage Graph (click a point to jump)
               </div>
-              <div className="h-36 w-full">
-                <ResponsiveContainer width="100%" height="100%">
+              <div className="h-36 min-h-[144px] w-full">
+                <ResponsiveContainer width="100%" height={144}>
                   <AreaChart
-                    data={summary.eval_series}
+                    data={summary.eval_series.map((pt: any) => ({
+                      ...pt,
+                      eval_cp: Number.isFinite(Number(pt?.eval_cp)) ? Number(pt.eval_cp) : 0,
+                    }))}
                     onClick={(state: any) => {
                       const ply = state?.activePayload?.[0]?.payload?.ply;
                       if (typeof ply === "number") onJumpToPly(ply);
@@ -299,9 +308,11 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                     <Area
                       type="monotone"
                       dataKey="eval_cp"
+                      isAnimationActive={false}
+                      strokeWidth={2}
                       stroke={theme === "light" ? "#2B5B84" : "#4A7BA8"}
                       fill={theme === "light" ? "#2B5B84" : "#4A7BA8"}
-                      fillOpacity={0.2}
+                      fillOpacity={0.22}
                     />
                   </AreaChart>
                 </ResponsiveContainer>
