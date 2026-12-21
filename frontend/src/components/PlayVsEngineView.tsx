@@ -1480,7 +1480,7 @@ export const PlayVsEngineView: React.FC = () => {
   // LOBBY / BOT ROSTER SELECTOR VIEW
   // ============================================================================
   return (
-    <div className="max-w-5xl mx-auto rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-4 min-w-0">
+    <div className="w-full max-w-4xl mx-auto rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-4 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <Swords className="w-4 h-4 text-emerald-400 shrink-0" />

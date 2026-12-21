@@ -336,7 +336,7 @@ export function explainMoveLocally(params: {
     cls === "missed_win" ||
     cls === "missed_opportunity"
   ) {
-    if (bestSan && bestSan !== san && bestMoveObj) {
+    if (!san.endsWith("#") && bestSan && bestSan !== san && bestMoveObj) {
       const bestInfo = analyzeBoardMove(chessBefore, bestMoveObj);
       const bestWhy = (bestInfo.reasons[0] || "maintained a stronger position").replace(/\.$/, "");
       reasons.push(

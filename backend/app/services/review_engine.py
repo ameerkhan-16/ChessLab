@@ -58,7 +58,7 @@ def cp_to_win_prob_white(cp: int) -> float:
 def move_accuracy_from_win_loss(win_loss: float) -> float:
     if win_loss <= 0:
         return 100.0
-    raw = 103.1668 * math.exp(-0.04354 * win_loss) - 3.1669
+    raw = 103.1668 * math.exp(-0.068 * win_loss) - 3.1669
     return round(max(0.0, min(100.0, raw)), 2)
 
 
@@ -218,19 +218,35 @@ def analyze_game_review(
         ev_before = eval_by_ply.get(ply - 1, {})
         ev_after = eval_by_ply.get(ply, {})
 
+        is_checkmate_after = str(move_item.get("san") or "").endswith("#")
+        if not is_checkmate_after and move_item.get("fen_after"):
+            try:
+                is_checkmate_after = chess.Board(move_item["fen_after"]).is_checkmate()
+            except Exception:
+                pass
+
         cp_white_before = score_to_cp_white(ev_before.get("eval_cp"), ev_before.get("mate"))
-        cp_white_after = score_to_cp_white(ev_after.get("eval_cp"), ev_after.get("mate"))
+        cp_white_after = (
+            (10000 if color == "white" else -10000)
+            if is_checkmate_after
+            else score_to_cp_white(ev_after.get("eval_cp"), ev_after.get("mate"))
+        )
+        effective_mate_after = (
+            (1 if color == "white" else -1)
+            if is_checkmate_after
+            else ev_after.get("mate")
+        )
 
         win_white_before = cp_to_win_prob_white(cp_white_before)
         win_white_after = cp_to_win_prob_white(cp_white_after)
 
         win_mover_before = win_white_before if color == "white" else (100.0 - win_white_before)
         win_mover_after = win_white_after if color == "white" else (100.0 - win_white_after)
-        win_loss = max(0.0, win_mover_before - win_mover_after)
+        win_loss = 0.0 if is_checkmate_after else max(0.0, win_mover_before - win_mover_after)
 
         mover_cp_before = cp_white_before * sign
         mover_cp_after = cp_white_after * sign
-        raw_cp_loss = max(0, mover_cp_before - mover_cp_after)
+        raw_cp_loss = 0 if is_checkmate_after else max(0, mover_cp_before - mover_cp_after)
         capped_cp_loss = min(1000, raw_cp_loss)
 
         best_uci = ev_before.get("best_move_uci")
@@ -251,12 +267,14 @@ def analyze_game_review(
         normalized_played_uci = (move_item.get("uci") or "").strip().lower()
         normalized_best_uci = (best_uci or "").strip().lower()
         is_best_played = bool(normalized_best_uci and normalized_played_uci == normalized_best_uci)
-        # Strict guard: playing the engine's #1 best move must never suffer MultiPV/depth drift loss
-        effective_win_loss = 0.0 if is_best_played else win_loss
-        effective_cp_loss = 0 if is_best_played else capped_cp_loss
+        # Strict guard: playing the engine's #1 best move OR delivering checkmate must never suffer loss
+        effective_win_loss = 0.0 if (is_best_played or is_checkmate_after) else win_loss
+        effective_cp_loss = 0 if (is_best_played or is_checkmate_after) else capped_cp_loss
 
         # Classification decision tree
-        if in_book and effective_win_loss <= 3.5:
+        if is_checkmate_after:
+            classification = "best"
+        elif in_book and effective_win_loss <= 3.5:
             classification = "book"
         elif (is_best_played or effective_win_loss <= 1.5) and win_mover_before < 88.0 and win_mover_after >= 45.0 and _is_sacrifice_move(fen_before, move_item["uci"]):
             classification = "brilliant"
@@ -306,9 +324,9 @@ def analyze_game_review(
             "eval_before_cp": cp_white_before,
             "eval_after_cp": cp_white_after,
             "mate_before": ev_before.get("mate"),
-            "mate_after": ev_after.get("mate"),
-            "best_move_uci": best_uci,
-            "best_move_san": best_san,
+            "mate_after": effective_mate_after,
+            "best_move_uci": move_item.get("uci") if is_checkmate_after else best_uci,
+            "best_move_san": move_item.get("san") if is_checkmate_after else best_san,
             "pv_uci": ev_before.get("pv_uci", []),
             "multipv": multipv,
         }

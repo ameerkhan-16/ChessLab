@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { classifyLiveMove } from "../lib/liveClassifier";
+import { classifyLiveMove, estimateGameRatingClient, moveAccuracyFromWinLoss } from "../lib/liveClassifier";
 import {
   analyzeGameReviewLocal,
   computeLichessGameAccuracy,
   computeStaticExchangeEval,
+  estimateGameRating,
   formatGamePerformanceRange,
   isSacrificeMove,
 } from "../lib/offlineReviewEngine";
@@ -99,5 +100,74 @@ describe("Phase 3 game review quality", () => {
     );
     expect(rev.summary.critical_moments.some((cm) => cm.san === "Rd8#")).toBe(false);
     expect(rev.summary.weakest_moves.white.some((m) => m.san === "Rd8#")).toBe(false);
+  });
+
+  it("assigns decisive mate eval (never +0.0) and classifies ANY checkmating move as best", () => {
+    // Alternate checkmate (e.g. Qh7# when Stockfish preferred Qg7# and returned eval_cp=0/mate=0 after mate)
+    const rev = analyzeGameReviewLocal(
+      [
+        {
+          ply: 1,
+          move_number: 17,
+          color: "white",
+          san: "Rd8#",
+          uci: "d1d8",
+          fen_before: "6k1/5ppp/8/8/8/8/8/3R2K1 w - - 0 17",
+          fen_after: "3R2k1/5ppp/8/8/8/8/8/6K1 b - - 1 17",
+          epd_before: "6k1/5ppp/8/8/8/8/8/3R2K1 w - -",
+          epd_after: "3R2k1/5ppp/8/8/8/8/8/6K1 b - -",
+        },
+      ],
+      [
+        { ply: 0, eval_cp: null, mate: 1, best_move_uci: "d1a1", pv_uci: ["d1a1"], multipv: [] },
+        { ply: 1, eval_cp: 0, mate: 0, best_move_uci: null, pv_uci: [], multipv: [] },
+      ],
+      {},
+      { result: "1-0", depth: 18 }
+    );
+    const m = rev.moves_analysis[0];
+    expect(m.classification).toBe("best");
+    expect(m.accuracy).toBe(100);
+    expect(m.cp_loss).toBe(0);
+    expect(m.eval_after_cp).toBe(10000);
+    expect(m.mate_after).toBe(1);
+
+    // Same guarantee in liveClassifier
+    const live = classifyLiveMove({
+      fenBefore: "6k1/5ppp/8/8/8/8/8/3R2K1 w - - 0 17",
+      fenAfter: "3R2k1/5ppp/8/8/8/8/8/6K1 b - - 1 17",
+      moveUci: "d1d8",
+      moveSan: "Rd8#",
+      ply: 33,
+      moveNumber: 17,
+      color: "white",
+      evalBeforeCp: 500,
+      mateBefore: 1,
+      evalAfterCp: 0,
+      mateAfter: 0,
+      bestMoveUciBefore: "d1e1",
+      bestMoveSanBefore: "Re1",
+    });
+    expect(live.classification).toBe("best");
+    expect(live.eval_after_cp).toBe(10000);
+    expect(live.mate_after).toBe(1);
+    expect(live.cp_loss).toBe(0);
+  });
+
+  it("scores blunder-heavy games with low accuracy (< 60%) and low Game Performance (< 800)", () => {
+    // 10-move blunder-heavy side with frequent 15–30% win% drops
+    const moveAccs = [92, 42, 18, 25, 85, 22, 15, 30, 75, 20];
+    const winProbs = [50, 35, 18, 12, 10, 6, 4, 2, 2, 1];
+    const gameAcc = computeLichessGameAccuracy(moveAccs, winProbs);
+    expect(gameAcc).toBeLessThan(60);
+
+    // Individual big blunder drop (~25% win loss) pulls accuracy down sharply
+    expect(moveAccuracyFromWinLoss(25)).toBeLessThan(20);
+
+    const weakRating = estimateGameRating(49.4, 180, 20, 1200, "loss", 0.25, 0.3);
+    const strongRating = estimateGameRating(75, 55, 20, 1200, "win", 0.05, 0.0);
+    expect(weakRating).toBeLessThan(800);
+    expect(strongRating - weakRating).toBeGreaterThan(500);
+    expect(estimateGameRatingClient(49.4, 180, 20, 1200, "loss", 0.25, 0.3)).toBeLessThan(800);
   });
 });

@@ -36,7 +36,8 @@ export function cpToWinProbWhite(cp: number): number {
 
 export function moveAccuracyFromWinLoss(winLoss: number): number {
   if (winLoss <= 0) return 100.0;
-  const raw = 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669;
+  // Calibrated exponential decay so blunders/large win% drops pull game accuracy down sharply
+  const raw = 103.1668 * Math.exp(-0.068 * winLoss) - 3.1669;
   return Math.round(Math.max(0.0, Math.min(100.0, raw)) * 100) / 100;
 }
 
@@ -250,23 +251,24 @@ export function estimateGameRating(
   blunderRate = 0
 ): number {
   const acc = Math.max(0.0, Math.min(100.0, accuracy));
-  const accScore = 300.0 + Math.pow(acc / 100.0, 2.15) * 2350.0;
-  const acplScore = 2550.0 - 390.0 * Math.log1p(Math.max(0.0, acpl) / 2.2);
-  let perf = 0.58 * accScore + 0.42 * acplScore;
+  // Calibrated full-range curve (~200–3000) without compressing weak games near 1200
+  const accScore = 100.0 + Math.pow(acc / 100.0, 2.35) * 2650.0;
+  const acplScore = 2600.0 - 460.0 * Math.log1p(Math.max(0.0, acpl) / 2.0);
+  let perf = 0.62 * accScore + 0.38 * acplScore;
 
-  perf -= Math.min(320, blunderRate * 950.0 + mistakeRate * 280.0);
+  perf -= Math.min(700, blunderRate * 1400.0 + mistakeRate * 380.0);
 
-  if (opponentElo && opponentElo >= 400 && opponentElo <= 3200) {
-    const resBonus = resultForSide === "win" ? 75.0 : resultForSide === "loss" ? -65.0 : 5.0;
-    perf = 0.78 * perf + 0.22 * (opponentElo + resBonus);
+  if (opponentElo && opponentElo >= 200 && opponentElo <= 3200) {
+    const resBonus = resultForSide === "win" ? 90.0 : resultForSide === "loss" ? -80.0 : 5.0;
+    perf = 0.85 * perf + 0.15 * (opponentElo + resBonus);
   }
-  if (moveCount < 15) {
-    const weight = Math.max(0.25, moveCount / 15.0);
+  if (moveCount < 10 && accuracy >= 60) {
+    const weight = Math.max(0.45, moveCount / 10.0);
     const baseline =
-      opponentElo && opponentElo >= 400 && opponentElo <= 3200 ? opponentElo : 1200.0;
+      opponentElo && opponentElo >= 200 && opponentElo <= 3200 ? opponentElo : 1200.0;
     perf = weight * perf + (1.0 - weight) * baseline;
   }
-  return Math.max(400, Math.min(3000, Math.round(perf / 10.0) * 10));
+  return Math.max(200, Math.min(3000, Math.round(perf / 10.0) * 10));
 }
 
 export function detectOpeningFromEpds(
@@ -407,19 +409,39 @@ export function analyzeGameReviewLocal(
     const evBefore: Partial<EvalInput> = evalByPly.get(ply - 1) || {};
     const evAfter: Partial<EvalInput> = evalByPly.get(ply) || {};
 
+    // General checkmate guard: Stockfish has no legal moves after checkmate and returns 0/mate=0.
+    // ALWAYS assign decisive terminal mate evaluation for the mating side.
+    let isCheckmateAfter = moveItem.san.endsWith("#");
+    if (!isCheckmateAfter && moveItem.fen_after) {
+      try {
+        isCheckmateAfter = new Chess(moveItem.fen_after).isCheckmate();
+      } catch {
+        // ignore invalid fen
+      }
+    }
+
     const cpWhiteBefore = scoreToCpWhite(evBefore.eval_cp, evBefore.mate);
-    const cpWhiteAfter = scoreToCpWhite(evAfter.eval_cp, evAfter.mate);
+    const cpWhiteAfter = isCheckmateAfter
+      ? color === "white"
+        ? 10000
+        : -10000
+      : scoreToCpWhite(evAfter.eval_cp, evAfter.mate);
+    const effectiveMateAfter = isCheckmateAfter
+      ? color === "white"
+        ? 1
+        : -1
+      : (evAfter.mate ?? null);
 
     const winWhiteBefore = cpToWinProbWhite(cpWhiteBefore);
     const winWhiteAfter = cpToWinProbWhite(cpWhiteAfter);
 
     const winMoverBefore = color === "white" ? winWhiteBefore : 100.0 - winWhiteBefore;
     const winMoverAfter = color === "white" ? winWhiteAfter : 100.0 - winWhiteAfter;
-    const winLoss = Math.max(0.0, winMoverBefore - winMoverAfter);
+    const winLoss = isCheckmateAfter ? 0.0 : Math.max(0.0, winMoverBefore - winMoverAfter);
 
     const moverCpBefore = cpWhiteBefore * sign;
     const moverCpAfter = cpWhiteAfter * sign;
-    const rawCpLoss = Math.max(0, moverCpBefore - moverCpAfter);
+    const rawCpLoss = isCheckmateAfter ? 0 : Math.max(0, moverCpBefore - moverCpAfter);
     const cappedCpLoss = Math.min(1000, rawCpLoss);
 
     const bestUci = evBefore.best_move_uci || null;
@@ -440,12 +462,14 @@ export function analyzeGameReviewLocal(
     const normalizedPlayedUci = (moveItem.uci || "").trim().toLowerCase();
     const normalizedBestUci = (bestUci || "").trim().toLowerCase();
     const isBestPlayed = Boolean(normalizedBestUci && normalizedPlayedUci === normalizedBestUci);
-    // Strict guard: playing the engine's #1 best move must never suffer MultiPV/depth drift loss
-    const effectiveWinLoss = isBestPlayed ? 0.0 : winLoss;
-    const effectiveCpLoss = isBestPlayed ? 0 : cappedCpLoss;
+    // Strict guard: playing the engine's #1 best move OR delivering checkmate must never suffer loss
+    const effectiveWinLoss = isBestPlayed || isCheckmateAfter ? 0.0 : winLoss;
+    const effectiveCpLoss = isBestPlayed || isCheckmateAfter ? 0 : cappedCpLoss;
 
     let classification: MoveClassification;
-    if (inBook && effectiveWinLoss <= 3.5) {
+    if (isCheckmateAfter) {
+      classification = "best";
+    } else if (inBook && effectiveWinLoss <= 3.5) {
       classification = "book";
     } else if (
       (isBestPlayed || effectiveWinLoss <= 1.5) &&
@@ -508,9 +532,9 @@ export function analyzeGameReviewLocal(
       eval_before_cp: cpWhiteBefore,
       eval_after_cp: cpWhiteAfter,
       mate_before: evBefore.mate ?? null,
-      mate_after: evAfter.mate ?? null,
-      best_move_uci: bestUci,
-      best_move_san: bestSan,
+      mate_after: effectiveMateAfter,
+      best_move_uci: isCheckmateAfter ? moveItem.uci : bestUci,
+      best_move_san: isCheckmateAfter ? moveItem.san : bestSan,
       pv_uci: evBefore.pv_uci || [],
       multipv: multipv as any,
     };
@@ -520,7 +544,7 @@ export function analyzeGameReviewLocal(
       label: `${moveItem.move_number}${color === "white" ? "." : "..."} ${moveItem.san}`,
       eval_cp: Math.max(-1200, Math.min(1200, cpWhiteAfter)),
       raw_cp: cpWhiteAfter,
-      mate: evAfter.mate ?? null,
+      mate: effectiveMateAfter,
       win_prob_white: Math.round(winWhiteAfter * 100) / 100,
       classification,
     });

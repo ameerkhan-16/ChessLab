@@ -16,18 +16,28 @@ export const EvalBar: React.FC<EvalBarProps> = ({
 }) => {
   let whitePct = 50;
   if (mate !== null && mate !== undefined) {
-    whitePct = mate > 0 ? 98 : 2;
+    whitePct = mate === 0 ? 50 : mate > 0 ? 100 : 0;
   } else if (evalCp !== null && evalCp !== undefined) {
-    const clamped = Math.max(-1000, Math.min(1000, evalCp));
-    whitePct = 50 + (50 * (2 / (1 + Math.exp(-0.004 * clamped)) - 1));
+    if (evalCp >= 9900) whitePct = 100;
+    else if (evalCp <= -9900) whitePct = 0;
+    else {
+      const clamped = Math.max(-1000, Math.min(1000, evalCp));
+      whitePct = 50 + (50 * (2 / (1 + Math.exp(-0.004 * clamped)) - 1));
+    }
   }
 
   const rawLabel = formatEvalScore(evalCp, mate, 1);
   const label =
-    rawLabel === "-0.0"
+    mate !== null && mate !== undefined && mate === 0
+      ? "#"
+      : rawLabel === "-0.0"
       ? "0.0"
       : mate !== null && mate !== undefined
       ? rawLabel
+      : (evalCp ?? 0) >= 9900
+      ? "1-0"
+      : (evalCp ?? 0) <= -9900
+      ? "0-1"
       : Math.abs(evalCp ?? 0) >= 1000
       ? `${(evalCp ?? 0) >= 0 ? "+" : "-"}${Math.round(Math.abs(evalCp ?? 0) / 100)}`
       : rawLabel;

@@ -521,6 +521,38 @@ export const GameLibrary: React.FC<GameLibraryProps> = ({ onOpenImport }) => {
                     <ExternalLink className="w-3.5 h-3.5" />
                     Analyze
                   </button>
+                  {g.is_reviewed && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await selectGame(g.id);
+                          setActiveTab("analysis");
+                          window.dispatchEvent(
+                            new CustomEvent("chesslab:open-review-step", { detail: { step: "summary" } })
+                          );
+                        }}
+                        title="Open saved Game Review Summary"
+                        className="px-2 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/35 text-xs font-semibold text-sky-300 cursor-pointer"
+                      >
+                        Summary
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await selectGame(g.id);
+                          setActiveTab("analysis");
+                          window.dispatchEvent(
+                            new CustomEvent("chesslab:open-review-step", { detail: { step: "board" } })
+                          );
+                        }}
+                        title="Jump straight into Move-by-Move Review (no re-analysis needed)"
+                        className="px-2 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-xs font-semibold text-amber-300 cursor-pointer"
+                      >
+                        Move-by-Move
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

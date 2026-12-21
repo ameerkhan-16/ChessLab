@@ -137,6 +137,17 @@ export function App() {
   useEffect(() => {
     if (activeTab === "analytics") setAnalyticsVisited(true);
   }, [activeTab]);
+  useEffect(() => {
+    const onOpenReviewStep = (ev: Event) => {
+      const step = (ev as CustomEvent<{ step?: "summary" | "board" }>)?.detail?.step;
+      if (step === "summary" || step === "board") {
+        setAnalysisSubTab("moves");
+        setReviewStep(step);
+      }
+    };
+    window.addEventListener("chesslab:open-review-step", onOpenReviewStep);
+    return () => window.removeEventListener("chesslab:open-review-step", onOpenReviewStep);
+  }, []);
   const [analysisSubTab, setAnalysisSubTab] = useState<"moves" | "review">("moves");
   const [reviewStep, setReviewStep] = useState<"none" | "summary" | "board">("none");
   const reviewBoardTopRef = useRef<HTMLDivElement | null>(null);
