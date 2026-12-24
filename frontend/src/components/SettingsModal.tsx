@@ -714,6 +714,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                     {serverUrlError}
                   </div>
                 )}
+                {!serverUrlError && (() => {
+                  const check = validateServerUrl(serverUrlInput);
+                  if (check.valid && check.normalized) {
+                    try {
+                      const p = new URL(check.normalized);
+                      if (p.protocol === "http:" && isPrivateHost(p.hostname)) {
+                        return (
+                          <div className="text-[11px] text-amber-300">
+                            Home network server. This connection is not encrypted, so only use it on your own Wi-Fi.
+                          </div>
+                        );
+                      }
+                    } catch {
+                      // ignore
+                    }
+                  }
+                  return null;
+                })()}
               </div>
             </div>
           </div>

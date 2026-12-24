@@ -157,7 +157,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
     const parts: string[] = [];
     if (importedCount > 0) parts.push(`Imported ${importedCount} game${importedCount !== 1 ? "s" : ""}`);
     if (duplicatesCount > 0) parts.push(`${duplicatesCount} duplicate${duplicatesCount !== 1 ? "s" : ""} skipped`);
-    if (invalidCount > 0) parts.push(`${invalidCount} game${invalidCount !== 1 ? "s" : ""} skipped`);
+    if (invalidCount > 0) parts.push(`${invalidCount} invalid game${invalidCount !== 1 ? "s" : ""} skipped`);
     if (failedCount > 0 && invalidCount === 0) parts.push(`${failedCount} game${failedCount !== 1 ? "s" : ""} couldn't be read`);
     const toastMessage = parts.join(" • ");
     const toastType =

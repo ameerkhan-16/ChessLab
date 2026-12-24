@@ -1,14 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- capacitor:cleartext orig=false -->
+    <!-- Allow cleartext http:// to any private home Wi-Fi server; public http:// is blocked in JS -->
+    <!-- capacitor:cleartext orig=true -->
     <base-config cleartextTrafficPermitted="true" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">localhost</domain>
-        <domain includeSubdomains="true">127.0.0.1</domain>
-        <domain includeSubdomains="true">10.0.2.2</domain>
-        <!-- Private home network ranges -->
-        <domain includeSubdomains="true">192.168.1.50</domain>
-        <domain includeSubdomains="true">10.0.0.5</domain>
-        <domain includeSubdomains="true">172.16.0.1</domain>
-    </domain-config>
 </network-security-config>

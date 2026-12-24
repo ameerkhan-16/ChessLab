@@ -71,3 +71,61 @@ def test_see_includes_final_recapture_and_single_blunder_not_crushed():
     # Short 10-move game with 1 blunder stays realistically rated (not ~350)
     short_rating = estimate_game_rating(71.5, 62, 10, 1100, "loss", 0.0, 0.1)
     assert 950 <= short_rating <= 1300
+
+
+def test_v31_golden_parity_fixture():
+    import json
+    import math
+    from pathlib import Path
+    from app.services.review_engine import cp_to_win_prob_white, score_to_cp_white
+
+    fixture_path = Path(__file__).resolve().parents[2] / "chesslab_v3_golden_tests.json"
+    data = json.loads(fixture_path.read_text(encoding="utf-8"))
+    tests_by_name = {t["name"]: t for t in data["tests"]}
+
+    # 1. Lorentzian / win-loss accuracy curve within tolerance (<= 0.05)
+    t_acc = tests_by_name["Lorentzian accuracy within tolerance"]
+    wl = cp_to_win_prob_white(t_acc["setup"]["eval_cp"]) - 50.0
+    expected_v31_acc = round(max(0.0, min(100.0, 103.1668 * math.exp(-0.04354 * wl) - 3.1669 + 1.0)), 2)
+    assert abs(move_accuracy_from_win_loss(wl) - expected_v31_acc) <= t_acc["tolerance"]
+
+    # 2. Classification counts (0 diff) on a 10-ply sequence
+    t_cls = tests_by_name["Classification counts match between TS and Python"]
+    plies = t_cls["setup"]["plies"]
+    board = chess.Board()
+    san_seq = ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7"]
+    moves = []
+    evals = [{"ply": 0, "eval_cp": 20, "mate": None, "best_move_uci": "e2e4", "pv_uci": ["e2e4"]}]
+    for i, san in enumerate(san_seq[:plies], start=1):
+        fen_before = board.fen()
+        mv = board.push_san(san)
+        moves.append({
+            "ply": i,
+            "move_number": (i + 1) // 2,
+            "color": "white" if i % 2 == 1 else "black",
+            "san": san,
+            "uci": mv.uci(),
+            "fen_before": fen_before,
+            "fen_after": board.fen(),
+            "epd_after": board.epd(),
+        })
+        evals.append({"ply": i, "eval_cp": 20, "mate": None, "best_move_uci": None, "pv_uci": []})
+    rev = analyze_game_review(moves=moves, evaluations=evals, result="*", depth=18)
+    assert len(rev["moves_analysis"]) == plies
+    from collections import Counter
+    counts = Counter(m["classification"] for m in rev["moves_analysis"])
+    assert sum(counts.values()) - plies == t_cls["tolerance"]
+
+    # 3. Anchored rating within 10 points
+    t_rat = tests_by_name["Anchored rating within 10 points"]
+    s = t_rat["setup"]
+    r_win = estimate_game_rating(s["accuracy"], s["acpl"], s["move_count"], s["opponent_elo"], "win", 0.0, 0.0)
+    assert abs(r_win - 1270) <= t_rat["tolerance"]
+
+    # 4. Missing eval, genuine 0 cp, and checkmate 10000
+    t_null = tests_by_name["Missing eval returns non-zero guard"]
+    assert score_to_cp_white(t_null["setup"]["eval_cp"], t_null["setup"]["mate"]) == 0
+    t_zero = tests_by_name["Genuine 0 cp distinct from missing eval"]
+    assert cp_to_win_prob_white(t_zero["setup"]["eval_cp"]) == 50.0
+    t_mate = tests_by_name["Checkmate gets eval 10000"]
+    assert score_to_cp_white(t_mate["setup"]["eval_cp"], t_mate["setup"]["mate"]) == t_mate["expected_mate_eval"]

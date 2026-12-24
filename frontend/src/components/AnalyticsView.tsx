@@ -179,7 +179,16 @@ export const AnalyticsView: React.FC = () => {
   const safeReviewedCount = Array.isArray(games)
     ? games.filter((g) => g.is_reviewed).length
     : 0;
-  const cacheKey = `${timeClass}|${color}|${playerFilter}|${safeGamesCount}|${safeReviewedCount}`;
+  const gamesSignature = useMemo(
+    () =>
+      Array.isArray(games)
+        ? games
+            .map((g) => `${g.id}:${g.is_reviewed ? 1 : 0}:${(g as any).include_in_analytics !== false ? 1 : 0}`)
+            .join(",")
+        : "",
+    [games]
+  );
+  const cacheKey = `${timeClass}|${color}|${playerFilter}|${safeGamesCount}|${safeReviewedCount}|${gamesSignature}`;
 
   const [data, setData] = useState<any>(() => readPersistedAnalytics(cacheKey));
 

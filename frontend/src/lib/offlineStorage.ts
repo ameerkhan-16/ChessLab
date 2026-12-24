@@ -564,7 +564,7 @@ export function validateServerUrl(raw: string): { valid: boolean; normalized: st
     return {
       valid: false,
       normalized: "",
-      error: "Home network server. This connection is not encrypted, so only use it on your own Wi-Fi.",
+      error: "Public servers must use https://. Only home network addresses can use http://.",
     };
   }
   return { valid: true, normalized: parsed.origin + parsed.pathname.replace(/\/+$/, "") };
