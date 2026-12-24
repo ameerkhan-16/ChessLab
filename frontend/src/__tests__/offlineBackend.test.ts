@@ -5,6 +5,7 @@ import {
   analyzeGameReviewLocal,
   cpToWinProbWhite,
   moveAccuracyFromWinLoss,
+  estimateGameRating,
 } from "../lib/offlineReviewEngine";
 import { handleOfflineApiRequest } from "../lib/offlineBackend";
 import { setOfflineStandaloneMode } from "../lib/offlineStorage";
@@ -12,9 +13,11 @@ import { setOfflineStandaloneMode } from "../lib/offlineStorage";
 describe("offline review engine", () => {
   it("computes valid win probability and accuracy bounds", () => {
     expect(cpToWinProbWhite(0)).toBeCloseTo(50, 1);
-    expect(cpToWinProbWhite(1000)).toBeGreaterThan(95);
+    // v3.1: 100 / (1 + exp(-0.0025 * 1000)) ≈ 92.41
+    expect(cpToWinProbWhite(1000)).toBeGreaterThan(90);
     expect(moveAccuracyFromWinLoss(0)).toBe(100);
-    expect(moveAccuracyFromWinLoss(25)).toBeLessThan(40);
+    // v3.1: 100 / (1 + 0.033 * 25^2) ≈ 4.62
+    expect(moveAccuracyFromWinLoss(25)).toBeLessThan(10);
   });
 
   it("analyzes a short game review accurately offline", () => {

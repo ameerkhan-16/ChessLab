@@ -8,6 +8,9 @@ interface EvalBarProps {
   orientation: "white" | "black";
   heightPx?: number;
   fen?: string | null;
+  showWdl?: boolean;  // Optional W/D/L display
+  whiteWinPct?: number | null;   // Win percentage for White from WDL
+  drawPct?: number | null;      // Draw percentage from WDL
 }
 
 export const EvalBar: React.FC<EvalBarProps> = ({
@@ -16,6 +19,9 @@ export const EvalBar: React.FC<EvalBarProps> = ({
   orientation,
   heightPx = 520,
   fen,
+  showWdl,
+  whiteWinPct,
+  drawPct,
 }) => {
   let checkmateWinner: "white" | "black" | null = null;
   if (fen) {
@@ -44,6 +50,16 @@ export const EvalBar: React.FC<EvalBarProps> = ({
   }
 
   const rawLabel = formatEvalScore(evalCp, mate, 1);
+
+  // W/D/L display (normalized to White's perspective)
+  let wdlLabel = "";
+  if (showWdl && whiteWinPct !== null && drawPct !== null) {
+    const w = whiteWinPct!;
+    const d = drawPct!;
+    const lPct = 100 - w - d;
+    wdlLabel = `W${w}% D${d}% L${Math.max(0, lPct)}%`;
+  }
+
   const label = checkmateWinner
     ? checkmateWinner === "white"
       ? "1-0"
@@ -94,6 +110,14 @@ export const EvalBar: React.FC<EvalBarProps> = ({
         </>
       )}
 
+      {showWdl && whiteWinPct !== null && drawPct !== null && (
+        <div
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-xs text-slate-300 font-mono text-center"
+        >
+          {wdlLabel}
+        </div>
+      )}
+
       <span
         className={`absolute left-0 right-0 text-center text-[9.5px] font-mono font-bold tracking-tight tabular-nums whitespace-nowrap px-0.5 pointer-events-none ${
           whiteWinning
@@ -101,8 +125,8 @@ export const EvalBar: React.FC<EvalBarProps> = ({
               ? "bottom-1.5 text-slate-900"
               : "top-1.5 text-slate-900"
             : orientation === "white"
-            ? "top-1.5 !text-slate-100"
-            : "bottom-1.5 !text-slate-100"
+              ? "top-1.5 !text-slate-100"
+              : "bottom-1.5 !text-slate-100"
         }`}
       >
         {label}

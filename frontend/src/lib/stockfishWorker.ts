@@ -95,6 +95,7 @@ export function parseUciInfoLine(
   const mateMatch = line.match(/\bscore mate (-?\d+)/);
   const pvMatch = line.match(/\bpv (.+)$/);
   const npsMatch = line.match(/\bnps (\d+)/);
+  const wdlMatch = line.match(/\bwdl\s+(\d+)\s+(\d+)\s+(\d+)/);
 
   if (!depthMatch || !pvMatch || (!cpMatch && !mateMatch)) return null;
   const depth = parseInt(depthMatch[1], 10);
@@ -110,6 +111,29 @@ export function parseUciInfoLine(
     sideToMove
   );
 
+  // Parse WDL line: "wdl <w> <d> <l>" normalized to White's perspective
+  let whiteWinPct: number | null = null;
+  let drawPct: number | null = null;
+  if (wdlMatch) {
+    const w = parseInt(wdlMatch[1], 10);  // Win for side to move
+    const d = parseInt(wdlMatch[2], 10);  // Draw
+    const l = parseInt(wdlMatch[3], 10);  // Loss for side to move
+    // Normalize to White's perspective
+    const sign = sideToMove === "b" ? -1 : 1;
+    // White's win % = (w * sign + d * 0.5 * sign + l * sign) adjusted
+    // Actually WDL is from the side to move's perspective
+    // If side to move is White: whiteWinPct = w, drawPct = d
+    // If side to move is Black: whiteWinPct = l, drawPct = d (but draw is same for both)
+    if (sideToMove === "w") {
+      whiteWinPct = w;
+      drawPct = d;
+    } else {
+      // Side to move is Black - White's win % = Black's loss %
+      whiteWinPct = l;
+      drawPct = d;
+    }
+  }
+
   return {
     multipv,
     depth,
@@ -117,6 +141,8 @@ export function parseUciInfoLine(
     mate,
     pv_uci,
     nps: npsMatch ? parseInt(npsMatch[1], 10) : undefined,
+    whiteWinPct,
+    drawPct,
   };
 }
 
@@ -169,7 +195,7 @@ export class StockfishEngineClient {
   }
 
   private waitForReady(worker: Worker, timeoutMs = 6000): Promise<void> {
-    return new Promise<void>((resolve) => {
+    return new Promise<void>((resolve, reject) => {
       let done = false;
       const finishReady = () => {
         if (done) return;
@@ -181,9 +207,21 @@ export class StockfishEngineClient {
       const onReadyLine = (line: string) => {
         if (line === "readyok") {
           finishReady();
+        } else if (line.includes("CRITICAL ERROR")) {
+          done = true;
+          window.clearTimeout(timer);
+          this.messageListeners.delete(onReadyLine);
+          reject(new Error("Stockfish CRITICAL ERROR: " + line));
         }
       };
-      const timer = window.setTimeout(finishReady, timeoutMs);
+      const timer = window.setTimeout(() => {
+        if (!done) {
+          done = true;
+          window.clearTimeout(timer);
+          this.messageListeners.delete(onReadyLine);
+          reject(new Error(`Stockfish ready timeout after ${timeoutMs}ms`));
+        }
+      }, timeoutMs);
       this.messageListeners.add(onReadyLine);
       worker.postMessage("isready");
     });
@@ -283,6 +321,8 @@ export class StockfishEngineClient {
                 worker.postMessage("setoption name MultiPV value 3");
                 worker.postMessage("setoption name UCI_LimitStrength value false");
                 worker.postMessage("setoption name Skill Level value 20");
+                // Request WDL support if available
+                worker.postMessage("setoption name UCI_ShowWDL value true");
                 if (resolved.isMt) {
                   const threads = Math.min(2, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
                   worker.postMessage(`setoption name Threads value ${threads}`);
@@ -447,13 +487,7 @@ export class StockfishEngineClient {
         worker.postMessage("setoption name Skill Level value 20");
       }
 
-      if (targetProfile === "aggressive") {
-        worker.postMessage("setoption name Contempt value 25");
-      } else if (targetProfile === "solid") {
-        worker.postMessage("setoption name Contempt value -15");
-      } else {
-        worker.postMessage("setoption name Contempt value 0");
-      }
+
 
       // Commit options cleanly before position/go (stockfish.js queues setoption behind search state)
       await this.waitForReady(worker);
@@ -490,6 +524,8 @@ export class StockfishEngineClient {
             depth: highestDepth || top?.depth || 0,
             eval_cp: top?.eval_cp ?? null,
             mate: top?.mate ?? null,
+            whiteWinPct: top?.whiteWinPct ?? null,
+            drawPct: top?.drawPct ?? null,
             best_move_uci: bestMoveUci || top?.pv_uci?.[0] || null,
             pv_uci: top?.pv_uci ?? [],
             multipv: sorted,

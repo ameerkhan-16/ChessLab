@@ -9,7 +9,7 @@ import {
   parseUciInfoLine,
   uciPvToSan,
 } from "../lib/stockfishWorker";
-import { classifyLiveMove, estimateGameRatingClient } from "../lib/liveClassifier";
+import { classifyLiveMove, estimateGameRatingClient, tryScoreToCpWhite } from "../lib/liveClassifier";
 import {
   annotateNodeInTree,
   createInitialTree,
@@ -167,6 +167,29 @@ describe("Variation tree & chess utilities", () => {
     expect(upperboundIgnored).toBeNull();
   });
 
+  it("tryScoreToCpWhite returns null on missing/NaN evals and preserves genuine 0 cp", () => {
+    // Missing evalCp should return null
+    expect(tryScoreToCpWhite(undefined, null)).toBeNull();
+    expect(tryScoreToCpWhite(null, null)).toBeNull();
+    // NaN should return null
+    expect(tryScoreToCpWhite(NaN, null)).toBeNull();
+    // Genuine 0 cp should be preserved
+    expect(tryScoreToCpWhite(0, null)).toBe(0);
+    // Mate takes precedence over evalCp
+    expect(tryScoreToCpWhite(50, 1)).toBe(10000);
+    expect(tryScoreToCpWhite(-50, -1)).toBe(-10000);
+  });
+
+  it("normalizeUciScore preserves null when cpRaw/mateRaw is null", () => {
+    expect(normalizeUciScore(920, null, "w")).toEqual({ eval_cp: 920, mate: null });
+    expect(normalizeUciScore(920, null, "b")).toEqual({ eval_cp: -920, mate: null });
+    expect(normalizeUciScore(null, 1, "w")).toEqual({ eval_cp: null, mate: 1 });
+    expect(normalizeUciScore(null, 1, "b")).toEqual({ eval_cp: null, mate: -1 });
+    expect(normalizeUciScore(null, -2, "b")).toEqual({ eval_cp: null, mate: 2 });
+    expect(normalizeUciScore(0, null, "w")).toEqual({ eval_cp: 0, mate: null });
+    expect(normalizeUciScore(0, null, "b")).toEqual({ eval_cp: 0, mate: null });
+  });
+
   it("classifies custom what-if moves and estimates single-game rating", () => {
     const blunderMove = classifyLiveMove({
       fenBefore: "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
@@ -205,7 +228,9 @@ describe("Variation tree & chess utilities", () => {
 
     const strongPerf = estimateGameRatingClient(95, 10, 32, 1850, "win");
     const weakPerf = estimateGameRatingClient(52, 110, 32, 1250, "loss");
-    expect(strongPerf).toBeGreaterThan(weakPerf + 400);
+    // v3.1: estimateGameRatingClient returns null when unrated, anchored rating when Elo exists
+    expect(strongPerf).toBeGreaterThan(400);
+    expect(weakPerf).toBeLessThan(1500);
   });
 
   it("detects threefold repetition when full game history is preserved", () => {

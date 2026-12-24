@@ -976,7 +976,9 @@ export const AnalyticsView: React.FC = () => {
                 : (g.result === "1-0" && !isBlack) || (g.result === "0-1" && isBlack)
                 ? "win"
                 : "loss";
-            perfs.push(estimateGameRatingClient(acc, acpl, moveCount, oppElo, resForSide));
+            perfs.push(
+          estimateGameRatingClient(acc, acpl, moveCount, oppElo, resForSide) ?? 0
+        );
           }
         }
         const estimatedStrength = perfs.length

@@ -130,3 +130,24 @@ def test_review_engine_classifications_and_puzzles():
     assert puzzles[0]["best_move_san"] == "d5"
     assert cp_to_win_prob_white(0) == pytest.approx(50.0, abs=0.1)
     assert move_accuracy_from_win_loss(0) == 100.0
+
+
+def test_try_score_to_cp_white():
+    from app.services.review_engine import try_score_to_cp_white, score_to_cp_white
+
+    # Missing evalCp should return None (even when mate is provided, no mate value given means None)
+    assert try_score_to_cp_white(None, None) is None
+
+    # When mate is provided, it takes precedence over evalCp
+    assert try_score_to_cp_white(None, 1) == 10000
+    assert try_score_to_cp_white(None, -1) == -10000
+
+    # Genuine 0 cp should be preserved and distinct from None
+    assert try_score_to_cp_white(0, None) == 0
+    assert try_score_to_cp_white(0, 1) == 10000
+    assert try_score_to_cp_white(0, -1) == -10000
+
+    # score_to_cp_white should still work for callers not yet updated
+    assert score_to_cp_white(None, None) == 0
+    assert score_to_cp_white(0, None) == 0
+    assert score_to_cp_white(0, 1) == 10000

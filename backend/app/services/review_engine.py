@@ -49,6 +49,14 @@ def score_to_cp_white(eval_cp: Optional[int], mate: Optional[int]) -> int:
     return int(eval_cp)
 
 
+def try_score_to_cp_white(eval_cp: Optional[int], mate: Optional[int]) -> Optional[int]:
+    if mate is not None:
+        return 10000 if mate > 0 else -10000
+    if eval_cp is None:
+        return None
+    return int(eval_cp)
+
+
 def cp_to_win_prob_white(cp: int) -> float:
     clamped = max(-3000, min(3000, cp))
     return 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-0.00368208 * clamped)) - 1.0)

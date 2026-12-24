@@ -27,6 +27,7 @@ import {
   setOfflineStandaloneMode,
   setServerUrl,
   validateServerUrl,
+  isPrivateHost,
 } from "../lib/offlineStorage";
 import { APP_THEMES, BOARD_THEMES, PIECE_THEMES } from "../lib/themes";
 import { useAppStore } from "../store/useAppStore";
@@ -683,12 +684,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                         let msg = "Can't reach that server.";
                         try {
                           const parsed = new URL(check.normalized);
-                          const isLoopback = ["localhost", "127.0.0.1", "10.0.2.2"].includes(
-                            parsed.hostname.toLowerCase()
-                          );
-                          if (parsed.protocol === "http:" && !isLoopback) {
-                            msg =
-                              "Can't reach that server. Note: Android blocks cleartext http:// to arbitrary LAN IPs — use https://, or add this specific IP to network_security_config.xml for local builds.";
+                          const isPrivate = isPrivateHost(parsed.hostname);
+                          if (parsed.protocol === "http:" && !isPrivate) {
+                            msg = "Can't reach that server. Check that the server is running, your phone is on the same Wi‑Fi, and the IP and port are correct.";
+                          } else if (!isPrivate) {
+                            msg = "Can't reach that server. This server uses https — make sure the URL uses https://.";
                           }
                         } catch {
                           // ignore

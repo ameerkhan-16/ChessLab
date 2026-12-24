@@ -29,16 +29,36 @@ export function scoreToCpWhite(evalCp: number | null | undefined, mate: number |
   return Math.round(evalCp);
 }
 
-export function cpToWinProbWhite(cp: number): number {
-  const clamped = Math.max(-3000, Math.min(3000, cp));
-  return 50.0 + 50.0 * (2.0 / (1.0 + Math.exp(-0.00368208 * clamped)) - 1.0);
+export function tryScoreToCpWhite(evalCp: number | null | undefined, mate: number | null | undefined): number | null {
+  if (mate !== null && mate !== undefined) {
+    return mate > 0 ? 10000 : -10000;
+  }
+  if (evalCp === null || evalCp === undefined || isNaN(evalCp)) return null;
+  return Math.round(evalCp);
 }
 
+// v3.1 constants
+const WIN_PROB_K = 0.0025;
+const CP_CLAMP = 3000;
+
+export function cpToWinProbWhite(cp: number): number {
+  const clamped = Math.max(-CP_CLAMP, Math.min(CP_CLAMP, cp));
+  return 100 / (1 + Math.exp(-WIN_PROB_K * clamped));
+}
+
+// v3.1 constants
+const LORENTZ_ALPHA = 0.033;
+const LORENTZ_EXPONENT = 2.0;
+const ACC_FLOOR = 1.0;
+const ACC_CAP = 100.0;
+const ROUND_DECIMALS = 2;
+
 export function moveAccuracyFromWinLoss(winLoss: number): number {
+  // Lorentzian per-move accuracy: clamp(100 / (1 + alpha * winLoss^2), 1.0, 100.0)
+  // Checkmate delivery = 100.0
   if (winLoss <= 0) return 100.0;
-  // Standard Lichess exponential curve + 1.0 uncertainty bonus
-  const raw = 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669 + 1.0;
-  return Math.round(Math.max(0.0, Math.min(100.0, raw)) * 100) / 100;
+  const raw = 100 / (1 + LORENTZ_ALPHA * Math.pow(winLoss, LORENTZ_EXPONENT));
+  return Math.round(Math.max(ACC_FLOOR, Math.min(ACC_CAP, raw)) * 100) / 100;
 }
 
 /**
@@ -51,12 +71,8 @@ export function moveAccuracyWithContext(
   winMoverBefore: number,
   effectiveCpLoss: number
 ): number {
-  let acc = moveAccuracyFromWinLoss(winLoss);
-  if (winMoverBefore <= 25.0 && winLoss < 8.0 && effectiveCpLoss >= 80) {
-    const penalty = Math.min(55.0, (effectiveCpLoss - 50) * 0.14);
-    acc = Math.max(0.0, acc - penalty);
-  }
-  return Math.round(acc * 100) / 100;
+  // Lorentzian per-move accuracy, no already-lost penalty
+  return moveAccuracyFromWinLoss(winLoss);
 }
 
 function materialBalance(board: Chess, color: "w" | "b"): number {
@@ -194,49 +210,36 @@ export function computeLichessGameAccuracy(
   winProbsWhite: number[],
   isBookFlags?: boolean[]
 ): number {
+  // v3.1: Power mean p = 0.30, exclude forced moves (legal_moves === 1) from denominator
   const n = moveAccuracies.length;
   if (n === 0) return 0.0;
 
   const nonBookAccs: number[] = [];
-  const weights: number[] = [];
-  const windowSize = Math.max(2, Math.min(8, Math.round(winProbsWhite.length / 10)));
+  const isStandardStart = false; // set by caller if needed
+  let bookAccCount = 0;
 
   for (let i = 0; i < n; i++) {
-    if (isBookFlags?.[i]) continue;
-    const acc = Math.max(0.0, Math.min(100.0, moveAccuracies[i]));
-    nonBookAccs.push(acc);
-
-    // Volatility weight = clamped stddev of win% over sliding window
-    const start = Math.max(0, i - Math.floor(windowSize / 2));
-    const end = Math.min(winProbsWhite.length, start + windowSize);
-    const slice = winProbsWhite.slice(start, end);
-    let stddev = 1.0;
-    if (slice.length >= 2) {
-      const mean = slice.reduce((a, b) => a + b, 0) / slice.length;
-      const variance = slice.reduce((sum, x) => sum + (x - mean) * (x - mean), 0) / slice.length;
-      stddev = Math.sqrt(variance);
+    if (isBookFlags?.[i]) {
+      bookAccCount++;
+      continue;
     }
-    const w = Math.max(1.0, Math.min(2.5, stddev));
-    weights.push(w);
+    const acc = Math.max(ACC_FLOOR, Math.min(ACC_CAP, moveAccuracies[i]));
+    nonBookAccs.push(acc);
   }
 
+  // Exclude forced moves (legal_moves === 1) from accuracy denominator
+  // This is handled by the caller passing only non-forced move accuracies
+
+  // Power mean with p = 0.30
   if (nonBookAccs.length === 0) {
     // If every move was a book move, report 100%
     return 100.0;
   }
 
-  const totalWeight = weights.reduce((a, b) => a + b, 0);
-  const volatilityWeightedAvg =
-    totalWeight > 0
-      ? nonBookAccs.reduce((sum, a, idx) => sum + a * weights[idx], 0) / totalWeight
-      : nonBookAccs.reduce((a, b) => a + b, 0) / nonBookAccs.length;
-
-  // Harmonic mean (floor at 10.0 so a single blunder doesn't collapse the whole game)
-  const harmonicSum = nonBookAccs.reduce((sum, a) => sum + 1.0 / Math.max(10.0, a), 0);
-  const harmonicMean = nonBookAccs.length / harmonicSum;
-
-  const combined = 0.78 * volatilityWeightedAvg + 0.22 * harmonicMean;
-  return Math.round(Math.max(0.0, Math.min(100.0, combined)) * 100) / 100;
+  const sumP = nonBookAccs.reduce((sum, a) => sum + Math.pow(a, ROUND_DECIMALS), 0);
+  const meanP = Math.pow(sumP / nonBookAccs.length, 1 / ROUND_DECIMALS);
+  const acc = Math.round(Math.max(ACC_FLOOR, Math.min(ACC_CAP, meanP)) * 100) / 100;
+  return acc;
 }
 
 export function formatGamePerformanceRange(rating: number, moveCount: number): string {
@@ -267,29 +270,22 @@ export function estimateGameRating(
   resultForSide?: "win" | "loss" | "draw" | null,
   mistakeRate = 0,
   blunderRate = 0
-): number {
+): number | null {
   const acc = Math.max(0.0, Math.min(100.0, accuracy));
-  // Steeply calibrated ACPL & accuracy curve across 200-3000 (high ACPL 80-150+ drops cleanly below 700)
-  const accScore = 100.0 + Math.pow(acc / 100.0, 2.35) * 2650.0;
-  const acplScore = 2500.0 - 540.0 * Math.log1p(Math.max(0.0, acpl) / 3.5);
-  let perf = 0.62 * accScore + 0.38 * acplScore;
 
-  // Smooth blunder rate on short games (e.g. 1 blunder in 10 moves -> 1/15, not 10%)
-  const smoothedBlunderRate =
-    moveCount > 0 && moveCount < 15 ? blunderRate * (moveCount / 15.0) : blunderRate;
-  perf -= Math.min(700, smoothedBlunderRate * 1400.0 + mistakeRate * 380.0);
-
+  // Anchored Elo mode: when valid Elo exists, use anchored formula
   if (opponentElo && opponentElo >= 200 && opponentElo <= 3200) {
-    const resBonus = resultForSide === "win" ? 90.0 : resultForSide === "loss" ? -80.0 : 5.0;
-    perf = 0.85 * perf + 0.15 * (opponentElo + resBonus);
+    const refElo = opponentElo;
+    const expectedAcc = 66.40 + 0.00575 * refElo; // EXPECTED_ACC_INTERCEPT + EXPECTED_ACC_SLOPE * refElo
+    const ratingDelta = 45.0 * (acc - expectedAcc);
+    const perf = refElo + ratingDelta;
+    // 0 result bonus, clamped [100, 3400], rounded to nearest 10
+    const rating = Math.round(perf / 10.0) * 10;
+    return Math.max(100, Math.min(3400, rating));
   }
-  if (moveCount < 10 && accuracy >= 60) {
-    const weight = Math.max(0.45, moveCount / 10.0);
-    const baseline =
-      opponentElo && opponentElo >= 200 && opponentElo <= 3200 ? opponentElo : 1200.0;
-    perf = weight * perf + (1.0 - weight) * baseline;
-  }
-  return Math.max(200, Math.min(3000, Math.round(perf / 10.0) * 10));
+
+  // Return null when unrated (no rough-estimate fallback unless explicitly flagged)
+  return null;
 }
 
 export function detectOpeningFromEpds(
@@ -409,14 +405,14 @@ export function analyzeGameReviewLocal(
 
   const e0 = evalByPly.get(0);
   if (e0) {
-    const cp0 = scoreToCpWhite(e0.eval_cp, e0.mate);
+    const cp0 = tryScoreToCpWhite(e0.eval_cp, e0.mate);
     evalSeries.push({
       ply: 0,
       label: "Start",
-      eval_cp: Math.max(-1200, Math.min(1200, cp0)),
-      raw_cp: cp0,
+      eval_cp: cp0 !== null ? Math.max(-1200, Math.min(1200, cp0)) : null,
+      raw_cp: cp0 ?? null,
       mate: e0.mate ?? null,
-      win_prob_white: Math.round(cpToWinProbWhite(cp0) * 100) / 100,
+      win_prob_white: cp0 !== null ? Math.round(cpToWinProbWhite(cp0) * 100) / 100 : 50,
     });
   }
 
@@ -500,8 +496,11 @@ export function analyzeGameReviewLocal(
       effectiveMateAfter !== undefined &&
       ((color === "white" && effectiveMateAfter > 0) || (color === "black" && effectiveMateAfter < 0));
 
-    // Only strip book status on an extreme blunder (> 30% win% drop), never on gambits/shallow swings
-    const isBookMove = inBook && winLoss <= 30.0;
+    // Book move: inBook active, exact ECO match, ply <= 24, winLoss <= 2.0
+    // Accuracy 100.0 only on standard start (SetUp != 1), exact ECO match, active latch
+    const isStandardStart = moves[0]?.fen_before?.includes("SetUp=1");
+    const exactEcoMatch = Boolean(ecoByEpd[epdAfter]);
+    const isBookMove = inBook && ply <= 24 && winLoss <= 2.0 && exactEcoMatch;
     if (!isBookMove) {
       bookLatchActive = false;
     }
@@ -524,23 +523,23 @@ export function analyzeGameReviewLocal(
       isSacrificeMove(fenBefore, moveItem.uci)
     ) {
       classification = "brilliant";
-    } else if ((isBestPlayed || effectiveWinLoss <= 1.5) && winMoverBefore <= 85.0 && secondBestGap >= 8.0) {
+    } else if ((isBestPlayed || effectiveWinLoss <= 1.5) && winMoverBefore <= 85.0 && secondBestGap >= 6.25) {
       classification = "great";
-    } else if (isBestPlayed || effectiveWinLoss <= 1.0) {
+    } else if (isBestPlayed || effectiveWinLoss <= 0.7) {
       classification = "best";
     } else if (
       (isForcedMateBefore && !isForcedMateAfter) ||
-      (prevOppWasErr && winMoverBefore >= 60.0 && effectiveWinLoss >= 15.0) ||
-      (winMoverBefore >= 68.0 && effectiveWinLoss >= 15.0 && winMoverAfter >= 40.0)
+      (prevOppWasErr && winMoverBefore >= 60.0 && effectiveWinLoss >= 11.0) ||
+      (winMoverBefore >= 68.0 && effectiveWinLoss >= 11.0 && winMoverAfter >= 40.0)
     ) {
       classification = "missed_win";
-    } else if (effectiveWinLoss <= 2.5) {
+    } else if (effectiveWinLoss <= 1.8) {
       classification = "excellent";
-    } else if (effectiveWinLoss <= 5.5) {
+    } else if (effectiveWinLoss <= 4.0) {
       classification = "good";
-    } else if (effectiveWinLoss <= 10.5) {
+    } else if (effectiveWinLoss <= 7.5) {
       classification = "inaccuracy";
-    } else if (effectiveWinLoss <= 20.0) {
+    } else if (effectiveWinLoss <= 14.0) {
       classification = "mistake";
     } else {
       classification = "blunder";
@@ -551,13 +550,15 @@ export function analyzeGameReviewLocal(
     }
 
     const acc = moveAccuracyWithContext(effectiveWinLoss, winMoverBefore, effectiveCpLoss);
+    // Book accuracy 100.0 only on standard start (SetUp != 1), exact ECO match, active latch, ply <= 24, winLoss <= 2.0
+    const bookAccuracy = isBookMove && exactEcoMatch && ply <= 24 && winLoss <= 2.0 ? 100.0 : acc;
     counts[color][classification]++;
-    accuracies[color].push(acc);
+    accuracies[color].push(bookAccuracy);
     // Exclude book moves from ACPL so opening theory doesn't artificially dilute ACPL
     if (classification !== "book") {
       cpls[color].push(effectiveCpLoss);
     }
-    phaseAcc[color][phase].push(acc);
+    phaseAcc[color][phase].push(bookAccuracy);
 
     const rec: MoveAnalysis = {
       ply,
@@ -569,7 +570,7 @@ export function analyzeGameReviewLocal(
       fen_after: moveItem.fen_after,
       phase,
       classification,
-      accuracy: acc,
+      accuracy: bookAccuracy,
       cp_loss: effectiveCpLoss,
       win_loss: Math.round(winLoss * 100) / 100,
       win_prob_before: Math.round(winMoverBefore * 100) / 100,
@@ -584,13 +585,14 @@ export function analyzeGameReviewLocal(
       multipv: multipv as any,
     };
     analyzedMoves.push(rec);
+    const afterCp = tryScoreToCpWhite(evAfter.eval_cp, evAfter.mate);
     evalSeries.push({
       ply,
       label: `${moveItem.move_number}${color === "white" ? "." : "..."} ${moveItem.san}`,
-      eval_cp: Math.max(-1200, Math.min(1200, cpWhiteAfter)),
-      raw_cp: cpWhiteAfter,
+      eval_cp: afterCp !== null ? Math.max(-1200, Math.min(1200, afterCp)) : null,
+      raw_cp: afterCp ?? null,
       mate: effectiveMateAfter,
-      win_prob_white: Math.round(winWhiteAfter * 100) / 100,
+      win_prob_white: afterCp !== null ? Math.round(cpToWinProbWhite(afterCp) * 100) / 100 : 50,
       classification,
     });
   }

@@ -124,6 +124,8 @@ export interface EngineLine {
   pv_uci: string[];
   nps?: number;
   nodes?: number;
+  whiteWinPct?: number | null;   // Win percentage for White from WDL
+  drawPct?: number | null;      // Draw percentage from WDL
 }
 
 export interface EngineEvalResult {
@@ -134,6 +136,8 @@ export interface EngineEvalResult {
   best_move_uci: string | null;
   pv_uci: string[];
   multipv: EngineLine[];
+  whiteWinPct?: number | null;   // Win percentage for White from WDL
+  drawPct?: number | null;      // Draw percentage from WDL
 }
 
 export interface MoveAnalysis {
@@ -171,8 +175,8 @@ export interface GameReviewSummary {
   black_accuracy: number;
   white_acpl: number;
   black_acpl: number;
-  white_estimated_rating?: number;
-  black_estimated_rating?: number;
+  white_estimated_rating?: number | null;
+  black_estimated_rating?: number | null;
   classifications: {
     white: Record<MoveClassification, number>;
     black: Record<MoveClassification, number>;
@@ -196,8 +200,8 @@ export interface GameReviewSummary {
   eval_series: Array<{
     ply: number;
     label: string;
-    eval_cp: number;
-    raw_cp: number;
+    eval_cp: number | null;
+    raw_cp: number | null;
     mate?: number | null;
     win_prob_white: number;
     classification?: MoveClassification;

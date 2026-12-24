@@ -71,4 +71,3 @@ def test_see_includes_final_recapture_and_single_blunder_not_crushed():
     # Short 10-move game with 1 blunder stays realistically rated (not ~350)
     short_rating = estimate_game_rating(71.5, 62, 10, 1100, "loss", 0.0, 0.1)
     assert 950 <= short_rating <= 1300
-

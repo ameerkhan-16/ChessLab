@@ -2,6 +2,28 @@ import { Chess } from "chess.js";
 import { MoveAnalysis, MoveClassification } from "../types/chess";
 import { isSacrificeMove } from "./offlineReviewEngine";
 
+// Phase detection matching offlineReviewEngine.ts v3.1
+function determinePhase(fen: string, ply: number): "opening" | "middlegame" | "endgame" {
+  const board = new Chess(fen);
+  let npm = 0;
+  let queens = 0;
+  for (const row of board.board()) {
+    for (const p of row) {
+      if (p && p.type !== "k") {
+        if (p.type !== "p") npm++;
+        if (p.type === "q") queens++;
+      }
+    }
+  }
+  if (ply <= 16 && npm >= 4600 && queens >= 2) return "opening";
+  if (npm <= 2600 || (queens === 0 && npm <= 3200)) return "endgame";
+  return "middlegame";
+}
+
+// v3.1 constants
+const WIN_PROB_K = 0.0025;
+const CP_CLAMP = 3000;
+
 export function scoreToCpWhite(evalCp: number | null | undefined, mate: number | null | undefined): number {
   if (mate !== null && mate !== undefined) {
     return mate > 0 ? 10000 : -10000;
@@ -9,15 +31,30 @@ export function scoreToCpWhite(evalCp: number | null | undefined, mate: number |
   return evalCp ?? 0;
 }
 
-export function cpToWinProbWhite(cpWhite: number): number {
-  const clamped = Math.max(-3000, Math.min(3000, cpWhite));
-  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
+export function tryScoreToCpWhite(evalCp: number | null | undefined, mate: number | null | undefined): number | null {
+  if (mate !== null && mate !== undefined) {
+    return mate > 0 ? 10000 : -10000;
+  }
+  if (evalCp === null || evalCp === undefined || isNaN(evalCp)) return null;
+  return evalCp;
 }
 
+export function cpToWinProbWhite(cpWhite: number): number {
+  const clamped = Math.max(-CP_CLAMP, Math.min(CP_CLAMP, cpWhite));
+  return 100 / (1 + Math.exp(-WIN_PROB_K * clamped));
+}
+
+const LORENTZ_ALPHA = 0.033;
+const LORENTZ_EXPONENT = 2.0;
+const ACC_FLOOR = 1.0;
+const ACC_CAP = 100.0;
+
 export function moveAccuracyFromWinLoss(winLoss: number): number {
-  if (winLoss <= 0) return 100;
-  const acc = 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669 + 1.0;
-  return Math.round(Math.max(0, Math.min(100, acc)) * 10) / 10;
+  // Lorentzian per-move accuracy: clamp(100 / (1 + alpha * winLoss^2), 1.0, 100.0)
+  // Checkmate delivery = 100.0
+  if (winLoss <= 0) return 100.0;
+  const raw = 100 / (1 + LORENTZ_ALPHA * Math.pow(winLoss, LORENTZ_EXPONENT));
+  return Math.round(Math.max(ACC_FLOOR, Math.min(ACC_CAP, raw)) * 100) / 100;
 }
 
 export function estimateGameRatingClient(
@@ -28,28 +65,22 @@ export function estimateGameRatingClient(
   resultForSide?: "win" | "loss" | "draw" | null,
   mistakeRate = 0,
   blunderRate = 0
-): number {
-  const acc = Math.max(0, Math.min(100, accuracy));
-  const accScore = 100 + Math.pow(acc / 100, 2.35) * 2650;
-  const acplScore = 2500 - 540 * Math.log1p(Math.max(0, acpl) / 3.5);
-  let perf = 0.62 * accScore + 0.38 * acplScore;
+): number | null {
+  const acc = Math.max(0.0, Math.min(100.0, accuracy));
 
-  const smoothedBlunderRate =
-    moveCount > 0 && moveCount < 15 ? blunderRate * (moveCount / 15.0) : blunderRate;
-  perf -= Math.min(700, smoothedBlunderRate * 1400 + mistakeRate * 380);
-
+  // Anchored Elo mode: when valid Elo exists, use anchored formula
   if (opponentElo && opponentElo >= 200 && opponentElo <= 3200) {
-    const bonus = resultForSide === "win" ? 90 : resultForSide === "loss" ? -80 : 5;
-    perf = 0.85 * perf + 0.15 * (opponentElo + bonus);
+    const refElo = opponentElo;
+    const expectedAcc = 66.40 + 0.00575 * refElo; // EXPECTED_ACC_INTERCEPT + EXPECTED_ACC_SLOPE * refElo
+    const ratingDelta = 45.0 * (acc - expectedAcc);
+    const perf = refElo + ratingDelta;
+    // 0 result bonus, clamped [100, 3400], rounded to nearest 10
+    const rating = Math.round(perf / 10.0) * 10;
+    return Math.max(100, Math.min(3400, rating));
   }
 
-  if (moveCount < 10 && accuracy >= 60) {
-    const weight = Math.max(0.45, moveCount / 10);
-    const baseline = opponentElo && opponentElo >= 200 && opponentElo <= 3200 ? opponentElo : 1200;
-    perf = weight * perf + (1 - weight) * baseline;
-  }
-
-  return Math.max(200, Math.min(3000, Math.round(perf / 10) * 10));
+  // Return null when unrated (no rough-estimate fallback unless explicitly flagged)
+  return null;
 }
 
 export function classifyLiveMove(params: {
@@ -159,7 +190,7 @@ export function classifyLiveMove(params: {
   if (winMoverBefore <= 25.0 && winLoss < 8.0 && effectiveCpLoss >= 80) {
     acc = Math.max(0, acc - Math.min(55, (effectiveCpLoss - 50) * 0.14));
   }
-  acc = Math.round(acc * 10) / 10;
+  acc = Math.round(acc * 100) / 100;
 
   return {
     ply: params.ply,
@@ -169,7 +200,7 @@ export function classifyLiveMove(params: {
     uci: params.moveUci,
     fen_before: params.fenBefore,
     fen_after: params.fenAfter,
-    phase: params.ply <= 16 ? "opening" : params.ply <= 56 ? "middlegame" : "endgame",
+    phase: determinePhase(params.fenBefore, params.ply),
     classification,
     accuracy: acc,
     cp_loss: effectiveCpLoss,

@@ -314,7 +314,7 @@ export function App() {
       prevOpponentClassification: prevAnalysis?.classification || null,
     });
     setCustomMoveAnalyses((prev) => ({ ...prev, [pending.nodeId]: analysis }));
-  }, [liveEval]);
+  }, [liveEval, variationTree, activeReview, customMoveAnalyses]);
 
   const filteredAnalysisGames = useMemo(() => {
     const q = analysisGameQuery.trim().toLowerCase();
@@ -1036,7 +1036,7 @@ export function App() {
                         <div className="flex items-start gap-2 justify-center w-full max-w-full min-w-0">
                           {showAnalysisEvalBar && (
                             <EvalBar
-                              evalCp={liveEval?.eval_cp ?? activeMoveAnalysis?.eval_after_cp ?? 0}
+                              evalCp={liveEval?.eval_cp ?? activeMoveAnalysis?.eval_after_cp}
                               mate={liveEval?.mate ?? activeMoveAnalysis?.mate_after ?? null}
                               orientation={boardOrientation}
                               heightPx={analysisBoardWidth}

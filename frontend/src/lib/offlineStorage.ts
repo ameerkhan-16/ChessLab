@@ -509,6 +509,27 @@ export function getServerUrl(): string {
   return base.replace(/\/+$/, "");
 }
 
+export function isPrivateHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  // localhost and 127.x.x.x
+  if (lower === "localhost" || lower.startsWith("127.")) return true;
+  // 10.x.x.x
+  if (lower.startsWith("10.")) return true;
+  // 172.16.x.x to 172.31.x.x
+  if (lower.startsWith("172.")) {
+    const parts = lower.split(".");
+    if (parts.length >= 2) {
+      const second = parseInt(parts[1], 10);
+      if (second >= 16 && second <= 31) return true;
+    }
+  }
+  // 192.168.x.x
+  if (lower.startsWith("192.168.")) return true;
+  // 10.0.2.2 is the Android localhost workaround
+  if (lower === "10.0.2.2") return true;
+  return false;
+}
+
 export function validateServerUrl(raw: string): { valid: boolean; normalized: string; error?: string } {
   const trimmed = raw.trim().replace(/\/+$/, "");
   if (!trimmed) {
@@ -536,6 +557,14 @@ export function validateServerUrl(raw: string): { valid: boolean; normalized: st
       valid: false,
       normalized: "",
       error: "Server URL must include a valid host or IP address.",
+    };
+  }
+  // Block http:// to public hosts; allow http:// only for private/loopback addresses
+  if (parsed.protocol === "http:" && !isPrivateHost(parsed.hostname)) {
+    return {
+      valid: false,
+      normalized: "",
+      error: "Home network server. This connection is not encrypted, so only use it on your own Wi-Fi.",
     };
   }
   return { valid: true, normalized: parsed.origin + parsed.pathname.replace(/\/+$/, "") };

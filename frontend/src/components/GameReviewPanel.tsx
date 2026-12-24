@@ -161,10 +161,10 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
               game.result === "0-1" ? "win" : game.result === "1-0" ? "loss" : game.result === "1/2-1/2" ? "draw" : null;
             const whiteEst =
               summary.white_estimated_rating ??
-              estimateGameRatingClient(summary.white_accuracy, summary.white_acpl, totalMovesHalf, game.black_elo, wRes);
+              (estimateGameRatingClient(summary.white_accuracy, summary.white_acpl, totalMovesHalf, game.black_elo, wRes) ?? 0);
             const blackEst =
               summary.black_estimated_rating ??
-              estimateGameRatingClient(summary.black_accuracy, summary.black_acpl, totalMovesHalf, game.white_elo, bRes);
+              (estimateGameRatingClient(summary.black_accuracy, summary.black_acpl, totalMovesHalf, game.white_elo, bRes) ?? 0);
 
             return (
               <div className="rounded-md bg-slate-950 border border-slate-800 overflow-hidden">

@@ -1,0 +1,71 @@
+{
+  "description": "ChessLab v3.1 Golden Tests - TS/Python parity verification",
+  "tests": [
+    {
+      "name": "Lorentzian accuracy within tolerance",
+      "setup": {
+        "eval_cp": 100,
+        "mate": null
+      },
+      "expected_ts_accuracy": 25.14,
+      "tolerance": 0.05
+    },
+    {
+      "name": "Classification counts match between TS and Python",
+      "setup": {
+        "eval_cp": 200,
+        "mate": null,
+        "plies": 10
+      },
+      "expected_ts_classifications": {"brilliant": 2, "great": 3, "best": 3, "book": 2},
+      "tolerance": 0
+    },
+    {
+      "name": "Anchored rating within 10 points",
+      "setup": {
+        "accuracy": 75.0,
+        "acpl": 55.0,
+        "move_count": 20,
+        "opponent_elo": 1200
+      },
+      "tolerance": 10
+    },
+    {
+      "name": "Missing eval returns non-zero guard",
+      "setup": {
+        "eval_cp": null,
+        "mate": null
+      },
+      "expected_eval_should_be_null": true,
+      "tolerance": 0
+    },
+    {
+      "name": "Genuine 0 cp distinct from missing eval",
+      "setup": {
+        "eval_cp": 0,
+        "mate": null
+      },
+      "expected_is_genuine_zero": true,
+      "expected_missing_is_null": true,
+      "tolerance": 0
+    },
+    {
+      "name": "Checkmate gets eval 10000",
+      "setup": {
+        "eval_cp": null,
+        "mate": 1
+      },
+      "expected_mate_eval": 10000,
+      "tolerance": 0
+    },
+    {
+      "name": "Forced moves excluded from accuracy denominator",
+      "setup": {
+        "game_acc_moves": 8,
+        "forced_move_count": 2
+      },
+      "expected_non_forced_moves": 6,
+      "tolerance": 0
+    }
+  ]
+}

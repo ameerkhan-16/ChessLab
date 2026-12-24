@@ -5,6 +5,7 @@ import {
   setLocalPin,
   setLocalPinAsync,
   verifyLocalPinAsync,
+  isPrivateHost,
 } from "../lib/offlineStorage";
 
 describe("Phase 2 security hardening", () => {
@@ -79,5 +80,38 @@ describe("Phase 2 security hardening", () => {
     expect(String(genUrl)).not.toContain("key=");
     expect(String(genUrl)).not.toContain(apiKey);
     expect(genInit.headers["x-goog-api-key"]).toBe(apiKey);
+  });
+
+  describe("isPrivateHost", () => {
+    it("returns true for 192.168.x.x addresses", () => {
+      expect(isPrivateHost("192.168.1.50")).toBe(true);
+      expect(isPrivateHost("192.168.0.1")).toBe(true);
+    });
+
+    it("returns true for 10.x.x.x addresses", () => {
+      expect(isPrivateHost("10.0.0.5")).toBe(true);
+      expect(isPrivateHost("10.255.255.255")).toBe(true);
+    });
+
+    it("returns true for 172.16.x.x to 172.31.x.x addresses", () => {
+      expect(isPrivateHost("172.16.0.1")).toBe(true);
+      expect(isPrivateHost("172.31.255.255")).toBe(true);
+    });
+
+    it("returns true for localhost and 127.x.x.x", () => {
+      expect(isPrivateHost("localhost")).toBe(true);
+      expect(isPrivateHost("127.0.0.1")).toBe(true);
+      expect(isPrivateHost("127.255.255.255")).toBe(true);
+    });
+
+    it("returns true for 10.0.2.2 (Android localhost workaround)", () => {
+      expect(isPrivateHost("10.0.2.2")).toBe(true);
+    });
+
+    it("returns false for public addresses", () => {
+      expect(isPrivateHost("172.32.0.1")).toBe(false);
+      expect(isPrivateHost("8.8.8.8")).toBe(false);
+      expect(isPrivateHost("example.com")).toBe(false);
+    });
   });
 });
