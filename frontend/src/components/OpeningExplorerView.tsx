@@ -53,6 +53,8 @@ interface ContinuationRow {
   opening_name?: string | null;
   eco?: string | null;
   is_book: boolean;
+  popularity_pct?: number | null;
+  is_book_estimate?: boolean;
 }
 
 interface ExplorerData {
@@ -103,6 +105,8 @@ interface LichessExplorerResponse {
     average_rating?: number | null;
     opening?: { eco?: string; name?: string } | null;
     is_book: boolean;
+    popularity_pct?: number | null;
+    is_book_estimate?: boolean;
   }>;
 }
 
@@ -957,6 +961,8 @@ export const OpeningExplorerView: React.FC = () => {
       opening_name: m.opening?.name || null,
       eco: m.opening?.eco || null,
       is_book: m.is_book,
+      popularity_pct: m.popularity_pct ?? null,
+      is_book_estimate: m.is_book_estimate,
     }));
   }, [explorerSource, personalData, lichessData]);
 
@@ -1171,10 +1177,16 @@ export const OpeningExplorerView: React.FC = () => {
                     ) : (
                       <>
                         <span>
-                          Games:{" "}
-                          <strong className="font-mono text-white">
-                            {(lichessData?.total_games ?? 0).toLocaleString()}
-                          </strong>
+                          {lichessData?.fallback_used ? (
+                            <span className="text-amber-300 font-medium">Book estimate (offline)</span>
+                          ) : (
+                            <>
+                              Games:{" "}
+                              <strong className="font-mono text-white">
+                                {(lichessData?.total_games ?? 0).toLocaleString()}
+                              </strong>
+                            </>
+                          )}
                         </span>
                         {lichessData?.status_note && (
                           <span
@@ -1253,7 +1265,11 @@ export const OpeningExplorerView: React.FC = () => {
                           )}
                         </span>
                         <span className="w-16 text-left text-slate-400 font-mono text-[11px] shrink-0">
-                          {c.games > 0 ? c.games.toLocaleString() : "Theory"}
+                          {c.games > 0
+                            ? c.games.toLocaleString()
+                            : c.popularity_pct != null && c.popularity_pct > 0
+                            ? `~${c.popularity_pct}%`
+                            : "Theory"}
                         </span>
                         <div className="flex-1 h-2.5 rounded-full overflow-hidden bg-slate-800 flex">
                           {c.games > 0 ? (
@@ -1263,11 +1279,16 @@ export const OpeningExplorerView: React.FC = () => {
                               <div className="bg-rose-500" style={{ width: `${bPct}%` }} />
                             </>
                           ) : (
-                            <div className="bg-amber-500/30 w-full" />
+                            <div
+                              className="bg-amber-500/50"
+                              style={{ width: `${Math.max(8, Math.min(100, c.popularity_pct || 25))}%` }}
+                            />
                           )}
                         </div>
                         <span className="w-24 text-right font-mono text-[11px] text-slate-400 shrink-0">
-                          {c.games > 0 ? `${Math.round(wPct)}/${Math.round(dPct)}/${Math.round(bPct)}%` : "ECO Book"}
+                          {c.games > 0
+                            ? `${Math.round(wPct)}/${Math.round(dPct)}/${Math.round(bPct)}%`
+                            : "book estimate"}
                         </span>
                       </button>
                     );
@@ -1851,11 +1872,18 @@ export const OpeningExplorerView: React.FC = () => {
                             <div className="bg-rose-500" style={{ width: `${m.black_pct}%` }} />
                           </>
                         ) : (
-                          <div className="bg-amber-500/30 w-full" />
+                          <div
+                            className="bg-amber-500/50"
+                            style={{ width: `${Math.max(8, Math.min(100, m.popularity_pct || 25))}%` }}
+                          />
                         )}
                       </div>
                       <span className="font-mono text-[10px] text-slate-400 shrink-0">
-                        {m.total > 0 ? `${Math.round(m.white_pct)}/${Math.round(m.draw_pct)}/${Math.round(m.black_pct)}%` : "ECO"}
+                        {m.total > 0
+                          ? `${Math.round(m.white_pct)}/${Math.round(m.draw_pct)}/${Math.round(m.black_pct)}%`
+                          : m.popularity_pct != null && m.popularity_pct > 0
+                          ? `~${m.popularity_pct}% book estimate`
+                          : "book estimate"}
                       </span>
                     </button>
                   ))}

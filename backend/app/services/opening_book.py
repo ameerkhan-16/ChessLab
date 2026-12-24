@@ -242,6 +242,26 @@ def get_book_continuations(epd: str) -> List[str]:
     return sorted(_BOOK_CONTINUATIONS.get(epd, set()))
 
 
+_BOOK_EDGE_SCORES: Optional[Dict[str, Dict[str, int]]] = None
+
+
+def get_book_edge_scores() -> Dict[str, Dict[str, int]]:
+    global _BOOK_EDGE_SCORES
+    if _BOOK_EDGE_SCORES is None:
+        from app.services.offline_explorer_ranking import compute_eco_edge_scores
+
+        _BOOK_EDGE_SCORES = compute_eco_edge_scores(ECO_OPENINGS)
+    return _BOOK_EDGE_SCORES
+
+
+def get_ranked_book_continuations(fen: str) -> List[dict]:
+    from app.services.offline_explorer_ranking import rank_book_continuations
+
+    board = chess.Board(fen)
+    cont = _BOOK_CONTINUATIONS.get(board.epd(), set())
+    return rank_book_continuations(cont, fen, get_book_edge_scores())
+
+
 def get_opening_by_epd(epd: str) -> Optional[OpeningEntry]:
     return _BY_EPD.get(epd)
 

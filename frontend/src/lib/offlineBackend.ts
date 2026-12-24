@@ -2,6 +2,7 @@ import { Chess } from "chess.js";
 import { Collection, GameDetail, GameSummary, MoveRecord, SavedVariation, TrainingPuzzle } from "../types/chess";
 import { hasLocalGeminiApiKey } from "./geminiClient";
 import { explainMoveLocally } from "./offlineCoach";
+import { rankBookContinuations } from "./offlineExplorerRanking";
 import {
   analyzeGameReviewLocal,
   buildMarkdownReportLocal,
@@ -38,6 +39,7 @@ interface OpeningsBundle {
   repertoire: any[];
   eco_by_epd: Record<string, { eco: string; name: string; ply: number }>;
   book_continuations: Record<string, string[]>;
+  book_edge_scores?: Record<string, Record<string, number>>;
 }
 
 let trainingPromise: Promise<TrainingBundle> | null = null;
@@ -652,42 +654,7 @@ function saveLichessCache(cache: Record<string, any>) {
   }
 }
 
-const POPULAR_FIRST_MOVES: Record<string, number> = {
-  e4: 1000, d4: 950, Nf3: 850, c4: 800, g3: 600, b3: 500, f4: 480, Nc3: 450, e3: 400, d3: 380,
-};
-
-function sortContinuationsByPopularity(
-  cont: string[],
-  fen: string,
-  ecoByEpd: Record<string, { eco: string; name: string; ply: number }>
-): string[] {
-  const counts = new Map<string, number>();
-  const isStart = fen.startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w ");
-  for (const san of cont) {
-    let score = isStart ? POPULAR_FIRST_MOVES[san] || 0 : 0;
-    try {
-      const c = new Chess(fen);
-      const m = c.move(san);
-      if (m) {
-        const nextEpd = fenToEpd(c.fen());
-        if (ecoByEpd[nextEpd]) score += 100;
-        // Bonus for ECO entries that follow this position
-        const nextPrefix = nextEpd.split(" ")[0];
-        if (nextPrefix) {
-          let hits = 0;
-          for (const k of Object.keys(ecoByEpd)) {
-            if (k === nextEpd) hits += 5;
-          }
-          score += hits;
-        }
-      }
-    } catch {
-      // ignore
-    }
-    counts.set(san, score);
-  }
-  return [...cont].sort((a, b) => (counts.get(b) || 0) - (counts.get(a) || 0) || a.localeCompare(b));
-}
+// Book continuation ranking moved to ./offlineExplorerRanking
 
 export function pickDailyPuzzleForDate(catalog: any[], dateStr: string): any | null {
   if (!catalog || catalog.length === 0) return null;
@@ -779,15 +746,26 @@ async function fetchLichessExplorerWithFallback(fen: string, source: string, mov
   }
 
   const rawCont = openings.book_continuations[epd] || [];
-  const cont = sortContinuationsByPopularity(rawCont, fen, openings.eco_by_epd);
+  const rankedCont = rankBookContinuations(
+    rawCont,
+    fen,
+    openings.book_edge_scores,
+    openings.eco_by_epd
+  );
   const chess = new Chess(fen);
-  const effectiveLimit = movesLimit > 0 ? Math.max(movesLimit, cont.length) : cont.length;
-  const moves = cont.slice(0, effectiveLimit).map((san) => {
+  const effectiveLimit = movesLimit > 0 ? Math.max(movesLimit, rankedCont.length) : rankedCont.length;
+  const moves = rankedCont.slice(0, effectiveLimit).map((item) => {
+    const san = item.san;
     let uci = "";
+    let nextOpening: { eco: string; name: string } | null = null;
     try {
       const m = chess.move(san);
       if (m) {
         uci = `${m.from}${m.to}${m.promotion || ""}`;
+        const nextMeta = openings.eco_by_epd[fenToEpd(chess.fen())];
+        if (nextMeta) {
+          nextOpening = { eco: nextMeta.eco, name: nextMeta.name };
+        }
         chess.undo();
       }
     } catch {
@@ -804,7 +782,9 @@ async function fetchLichessExplorerWithFallback(fen: string, source: string, mov
       white_pct: 33.3,
       draw_pct: 33.4,
       black_pct: 33.3,
-      opening: null,
+      popularity_pct: item.popularity_pct,
+      is_book_estimate: true,
+      opening: nextOpening,
       is_book: true,
     };
   });
@@ -815,7 +795,7 @@ async function fetchLichessExplorerWithFallback(fen: string, source: string, mov
     cached: false,
     offline_fallback: true,
     fallback_used: true,
-    status_note: "Offline ECO book",
+    status_note: "Offline ECO book · book estimate",
     fen,
     eco: openingMeta?.eco || null,
     opening_name: openingMeta?.name || null,

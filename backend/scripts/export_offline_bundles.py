@@ -9,6 +9,7 @@ sys.path.insert(0, str(ROOT))
 from app.services.opening_book import (
     _BOOK_CONTINUATIONS,
     _BY_EPD,
+    get_book_edge_scores,
     get_opening_family_tree,
     get_repertoire_courses,
     list_opening_families,
@@ -69,6 +70,7 @@ def main() -> None:
         "repertoire": get_repertoire_courses(),
         "eco_by_epd": eco_by_epd,
         "book_continuations": book_continuations,
+        "book_edge_scores": get_book_edge_scores(),
     }
     openings_path = out_dir / "openings_bundle.json"
     openings_path.write_text(json.dumps(openings_payload, separators=(",", ":")), encoding="utf-8")

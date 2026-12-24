@@ -13,7 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.models.explorer_cache import OpeningExplorerCache
-from app.services.opening_book import get_book_continuations, get_opening_by_epd
+from app.services.opening_book import (
+    get_book_continuations,
+    get_opening_by_epd,
+    get_ranked_book_continuations,
+)
 
 CACHE_TTL_DAYS = 7
 
@@ -36,9 +40,10 @@ def _local_tsv_fallback(
 ) -> Dict[str, Any]:
     epd = board.epd()
     entry = get_opening_by_epd(epd)
-    book_sans = get_book_continuations(epd)
+    ranked_book = get_ranked_book_continuations(board.fen())
     moves: List[Dict[str, Any]] = []
-    for san in book_sans:
+    for item in ranked_book:
+        san = str(item["san"])
         try:
             mv = board.parse_san(san)
         except ValueError:
@@ -56,6 +61,8 @@ def _local_tsv_fallback(
             "white_pct": 0.0,
             "draw_pct": 0.0,
             "black_pct": 0.0,
+            "popularity_pct": item["popularity_pct"],
+            "is_book_estimate": True,
             "average_rating": None,
             "opening": (
                 {"eco": next_entry.eco, "name": next_entry.name}
@@ -70,7 +77,7 @@ def _local_tsv_fallback(
         "requested_source": source,
         "fallback_used": True,
         "cached": False,
-        "status_note": reason,
+        "status_note": f"{reason} · book estimate",
         "fen": board.fen(),
         "epd": epd,
         "eco": entry.eco if entry else None,
