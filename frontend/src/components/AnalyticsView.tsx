@@ -527,7 +527,9 @@ export const AnalyticsView: React.FC = () => {
                   aria-label="Filter analytics by primary account"
                   className="h-8 px-2.5 rounded-md bg-slate-950 border border-slate-800 text-xs max-w-[190px]"
                 >
-                  <option value="all">Primary Account (Auto)</option>
+                  <option value="all">
+                    {data?.primary_account ? `Primary Account (Auto: ${data.primary_account})` : "Primary Account (Auto)"}
+                  </option>
                   {(available_players || []).map((p: any) => {
                     const name = typeof p === "string" ? p : p.name;
                     const count = typeof p === "string" ? "" : ` (${p.count}g)`;
@@ -947,11 +949,13 @@ export const AnalyticsView: React.FC = () => {
 
       {/* Top KPI Cards */}
       {(() => {
+        const effectivePlayerTarget =
+          playerFilter !== "all" ? playerFilter : (data?.primary_account || null);
         const reviewedPlayerGames = (Array.isArray(analytics_games) ? analytics_games : [])
           .filter((g: any) => g.is_reviewed && g.include_in_analytics !== false)
           .filter((g: any) => {
-            if (!playerFilter || playerFilter === "all") return true;
-            const target = playerFilter.toLowerCase();
+            if (!effectivePlayerTarget) return true;
+            const target = effectivePlayerTarget.toLowerCase();
             return (
               String(g.white_player || "").toLowerCase() === target ||
               String(g.black_player || "").toLowerCase() === target
@@ -961,10 +965,14 @@ export const AnalyticsView: React.FC = () => {
           .slice(0, 20);
         const perfs: number[] = [];
         for (const g of reviewedPlayerGames) {
-          const isBlack =
-            playerFilter && playerFilter !== "all"
-              ? String(g.black_player || "").toLowerCase() === playerFilter.toLowerCase()
-              : g.user_color === "black";
+          let isBlack = false;
+          if (effectivePlayerTarget) {
+            isBlack =
+              String(g.black_player || "").toLowerCase() ===
+              effectivePlayerTarget.toLowerCase();
+          } else {
+            isBlack = g.user_color === "black";
+          }
           const acc = isBlack ? g.black_accuracy : g.white_accuracy;
           const oppElo = isBlack ? g.white_elo : g.black_elo;
           const moveCount = Math.max(1, Math.ceil((g.ply_count || 30) / 2));

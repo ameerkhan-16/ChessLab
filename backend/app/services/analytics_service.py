@@ -64,6 +64,40 @@ def _outcome_for_side(result: str, side: Optional[str]) -> str:
     return "unknown"
 
 
+def _normalize_player_name(name: Optional[str]) -> str:
+    return (name or "").strip().lower()
+
+
+def _find_primary_player(
+    all_user_games: List["Game"],
+    known_usernames: List[str],
+    all_player_counts: Dict[str, Dict[str, Any]],
+) -> Optional[str]:
+    """Detect the primary player's normalized name.
+
+    First check known usernames (profile/signed-in account) in order;
+    if one matches a player in the games, use it. Otherwise use the most frequent player.
+    """
+    # 1) Known username matching a player name in any game (preserve order)
+    seen = set()
+    for u in known_usernames:
+        u_clean = (u or "").strip().lower()
+        if not u_clean or u_clean in seen:
+            continue
+        seen.add(u_clean)
+        for g in all_user_games:
+            if u_clean in (_normalize_player_name(g.white_player), _normalize_player_name(g.black_player)):
+                return u_clean
+    # 2) Most frequent player across games
+    if not all_player_counts:
+        return None
+    max_count = max(v["count"] for v in all_player_counts.values())
+    candidates = [k for k, v in all_player_counts.items() if v["count"] == max_count]
+    if not candidates:
+        return None
+    return sorted(candidates)[0]
+
+
 async def compute_player_analytics(
     db: AsyncSession,
     user_id: str,
@@ -140,6 +174,14 @@ async def compute_player_analytics(
             dominant or list(all_player_counts.values())[:2],
             key=lambda x: (-x["count"], x["name"].lower()),
         )[:3]
+
+    # Auto mode: detect the primary player so only games where that player
+    # is playing are counted (same rules as manually selecting that player).
+    if target_player is None:
+        main_player = _find_primary_player(all_user_games, known_usernames, all_player_counts)
+        if main_player:
+            target_player = main_player
+            usernames = {target_player}
 
     games = [
         g
@@ -541,6 +583,7 @@ async def compute_player_analytics(
         "engine_vs_engine_excluded": engine_vs_engine_excluded,
         "analytics_games": analytics_games_catalog[:300],
         "bot_analytics": bot_analytics,
+        "primary_account": target_player,
     }
 
 
