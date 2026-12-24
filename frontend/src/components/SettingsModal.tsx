@@ -740,6 +740,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
           <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-400 flex items-start gap-2">
             <Shield className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
             <div>
+              <div className="font-semibold text-slate-200 mb-0.5">ChessLab v4.9.2</div>
               <strong className="text-slate-200">GPLv3 Engine Notices:</strong> ChessLab embeds
               Stockfish 19 WASM ({" "}
               <a

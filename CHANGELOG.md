@@ -1,5 +1,27 @@
 # ChessLab Changelog
 
+## v4.9.2 (2026-12-24)
+
+### Fixed
+- **Home Wi-Fi server connections on Android**: Permitted cleartext `http://` traffic to any private home Wi-Fi IP in `network_security_config.xml`, while blocking `http://` to public internet hosts with a clear `"Public servers must use https://. Only home network addresses can use http://."` message and showing the unencrypted Wi-Fi notice only for valid private `http://` URLs.
+- **Import invalid game counts**: Non-chess text and illegal moves (e.g. `1. e4 e5 2. Ke3`) are cleanly counted as invalid rather than silently ignored, with explicit `"invalid game(s) skipped"` messaging and `"No valid PGN games found"` feedback.
+- **Analytics Primary Account (Auto)**: Ensured the Analytics cache key tracks game IDs, review status, inclusion flags, and the active account filter so switching tabs or importing/deleting games never shows stale numbers.
+- **Position Compare stale results**: Editing either FEN box or failing a comparison immediately clears previous comparison numbers and displays only the current error.
+- **Daily Puzzle dates**: The Daily Puzzle header, solve screen header, and Daily Archive now display the viewed puzzle's real formatted date (e.g. `Mon, 21 Dec 2026`), showing `"Today"` only on today's puzzle, with solved state and stars tied to each day's `puzzle_key`.
+- **Coach bubble mid-sentence cuts**: Rewrote sentence splitting with a chess-aware splitter (`splitCoachSentences`) so move numbers (`1.`, `12.`, `3...`, `2...Nc6`), abbreviations (`e.g.`, `i.e.`, `vs.`, `etc.`, `No.`), and SAN moves never break sentences mid-thought.
+
+### Improved
+- **Offline Opening Explorer ranking**: Ranked offline/book continuations by real popularity in both the Explorer tab and the Opening Learner's Explorer panel using a built-in early-move popularity table plus weighted ECO book line counts, with offline percentages clearly labeled `"book estimate"`.
+- **Resign confirmation**: Added a `"Resign this game?"` confirmation dialog before resigning in Play vs Bots / Engine.
+- **Mobile toasts & board coordinates**: Positioned phone toasts above the bottom navigation with 3-second auto-hide, consecutive duplicate suppression, and high-contrast light/dark error styling; tucked board file/rank coordinates tighter into square corners on phone screens.
+- **Android Gemini API key storage**: Stored the optional Gemini API key strictly in `@capacitor/preferences` on Android (migrating and deleting any legacy `localStorage` entry).
+- **v3.1 Engine Evaluation & Review**: Updated review accuracy to the v3.1 Lorentzian/win-loss curve, calibrated `k=0.0025` win-probability classifiers, anchored Game Rating estimation, enforced Stockfish 19 UCI hygiene, and added optional `UCI_ShowWDL` display.
+
+### Developer
+- **Modular `TrainingView`**: Split `TrainingView.tsx` into a ~180-line wrapper delegating to dedicated mode panels (`DailyPuzzlePanel`, `BrowsePuzzlesPanel`, `PatternTrainerPanel`, `PersonalPuzzlesPanel`, `GuessMovePanel`, `LiveBroadcastPanel`, and `PuzzleSolveWorkspace`) under `frontend/src/components/training/`.
+- **Strict E2E & parity test coverage**: Tightened Playwright assertions in `chesslab.spec.ts`, added unit tests for offline explorer ranking, Position Compare, Daily Puzzle dates, coach sentence splitting, and import validation, and wired `chesslab_v3_golden_tests.json` into backend `pytest`.
+- **Git hygiene**: Added Playwright report/output folders (`frontend/test-results/`, `frontend/playwright-report/`, `frontend/blob-report/`) to `.gitignore` and untracked `.last-run.json`.
+
 ## v4.9.1 (2026-12-21)
 
 ### 1. LAN Server Regression & Android Security Messaging (`7585048`)

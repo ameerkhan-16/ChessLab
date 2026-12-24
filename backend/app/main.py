@@ -29,7 +29,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
-        version="1.0.0",
+        version="4.9.2",
         description="ChessLab — Full-Stack Chess Analysis, Game Review, Opening Explorer & AI Coaching Platform",
         lifespan=lifespan,
     )
