@@ -87,6 +87,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
     processed: number;
     imported: number;
     skipped: number;
+    invalid: number;
     target: number;
     startedAtMs: number;
   } | null>(null);
@@ -139,6 +140,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
   const handleSuccess = async (res: {
     imported_count: number;
     duplicates_skipped: number;
+    invalid_skipped?: number;
     failed_count?: number;
     games?: Array<{ id: string }>;
   }) => {
@@ -148,22 +150,28 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
       await selectGame(res.games[0].id);
       setActiveTab("analysis");
     }
+    const importedCount = res.imported_count;
+    const duplicatesCount = res.duplicates_skipped || 0;
+    const invalidCount = res.invalid_skipped || 0;
     const failedCount = res.failed_count || 0;
-    const parts = [`Imported ${res.imported_count} game(s)`];
-    if (res.duplicates_skipped) parts.push(`${res.duplicates_skipped} duplicate(s) skipped`);
-    if (failedCount) parts.push(`${failedCount} game(s) couldn't be read`);
+    const parts: string[] = [];
+    if (importedCount > 0) parts.push(`Imported ${importedCount} game${importedCount !== 1 ? "s" : ""}`);
+    if (duplicatesCount > 0) parts.push(`${duplicatesCount} duplicate${duplicatesCount !== 1 ? "s" : ""} skipped`);
+    if (invalidCount > 0) parts.push(`${invalidCount} game${invalidCount !== 1 ? "s" : ""} skipped`);
+    if (failedCount > 0 && invalidCount === 0) parts.push(`${failedCount} game${failedCount !== 1 ? "s" : ""} couldn't be read`);
+    const toastMessage = parts.join(" • ");
     const toastType =
-      res.imported_count === 0 && failedCount > 0
+      importedCount === 0 && (invalidCount > 0 || failedCount > 0)
         ? "error"
-        : res.imported_count > 0
+        : importedCount > 0
         ? "success"
         : "info";
-    pushToast(parts.join(" • "), toastType);
+    pushToast(toastMessage, toastType);
     setStreamStatus(null);
-    if (res.imported_count > 0 || failedCount === 0) {
+    if (importedCount > 0 || (invalidCount === 0 && failedCount === 0)) {
       onClose();
     } else {
-      setImportError(`${failedCount} game(s) couldn't be read. Please check the PGN format.`);
+      setImportError("No valid PGN games found. Check the text and try again.");
     }
   };
 
@@ -179,19 +187,22 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
           processed: prev?.processed || 0,
           imported: prev?.imported || 0,
           skipped: prev?.skipped || 0,
+          invalid: prev?.invalid || 0,
           target: ev.target || prev?.target || targetFallback,
           startedAtMs: prev?.startedAtMs || startedAtMs,
         }));
       } else if (ev.type === "progress") {
         const tgt = ev.target || targetFallback || 0;
-        const scanningOlder = tgt > 0 && ev.imported < tgt && ev.skipped > 0;
+        const totalSkipped = (ev.skipped || 0) + (ev.invalid || 0);
+        const scanningOlder = tgt > 0 && ev.imported < tgt && totalSkipped > 0;
         setStreamStatus({
           message: scanningOlder
             ? "Scanning older games to backfill skipped…"
             : "Importing games…",
           processed: ev.processed,
           imported: ev.imported,
-          skipped: ev.skipped,
+          skipped: totalSkipped,
+          invalid: ev.invalid || 0,
           target: tgt,
           startedAtMs,
         });
@@ -424,6 +435,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ open, onClose }) => {
                     Imported: {streamStatus.imported}
                     {streamStatus.target > 0 ? ` / ${streamStatus.target}` : ""} | Skipped:{" "}
                     {streamStatus.skipped}
+                    {streamStatus.invalid > 0 ? ` • ${streamStatus.invalid} invalid` : ""}
                     {etaSec > 0 ? ` | ~${etaSec}s left` : ""}
                   </span>
                 </div>

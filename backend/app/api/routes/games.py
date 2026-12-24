@@ -81,13 +81,19 @@ async def _persist_parsed_games(
     sample_games: List[GameSummaryResponse] = []
     imported_count = 0
     duplicates_skipped = 0
+    invalid_skipped = 0
     batch_pending = 0
     tu = target_username.strip().lower() if target_username else None
 
     for idx, item in enumerate(parsed_items):
         dhash = item["dedup_hash"]
+        # A game is considered invalid if it has no moves (ply_count == 0)
+        is_invalid = item["ply_count"] == 0
         if skip_duplicates and dhash in existing_hashes:
             duplicates_skipped += 1
+            continue
+        elif is_invalid:
+            invalid_skipped += 1
             continue
         existing_hashes.add(dhash)
 
@@ -180,6 +186,7 @@ async def _persist_parsed_games(
     return {
         "imported_count": imported_count,
         "duplicates_skipped": duplicates_skipped,
+        "invalid_skipped": invalid_skipped,
         "games": sample_games,
     }
 
@@ -342,6 +349,7 @@ async def _stream_persist_games(
 
     imported_count = 0
     duplicates_skipped = 0
+    invalid_skipped = 0
     processed = 0
     first_game_id: Optional[str] = None
     batch_pending = 0
@@ -350,8 +358,13 @@ async def _stream_persist_games(
     for item in parsed_iter:
         processed += 1
         dhash = item["dedup_hash"]
+        # A game is considered "invalid" if it has no moves or was truncated
+        # due to encountering an illegal move (ply_count == 0 or missing key moves)
+        is_invalid = item["ply_count"] == 0 or not item.get("moves")
         if skip_duplicates and dhash in existing_hashes:
             duplicates_skipped += 1
+        elif is_invalid:
+            invalid_skipped += 1
         else:
             existing_hashes.add(dhash)
             inferred_color = None
@@ -432,6 +445,7 @@ async def _stream_persist_games(
                 "processed": processed,
                 "imported": imported_count,
                 "skipped": duplicates_skipped,
+                "invalid": invalid_skipped,
             }) + "\n"
 
     await db.commit()
@@ -440,6 +454,7 @@ async def _stream_persist_games(
         "processed": processed,
         "imported_count": imported_count,
         "duplicates_skipped": duplicates_skipped,
+        "invalid_skipped": invalid_skipped,
         "games": [{"id": first_game_id}] if first_game_id else [],
     }) + "\n"
 

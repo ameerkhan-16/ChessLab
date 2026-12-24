@@ -895,7 +895,7 @@ async function importParsedGamesLocally(
     includeInAnalytics?: boolean;
     maxNewGames?: number;
     existingHashes?: Set<string>;
-    onProgress?: (info: { processed: number; imported: number; skipped: number }) => void;
+    onProgress?: (info: { processed: number; imported: number; skipped: number; invalid?: number }) => void;
   }
 ) {
   const openings = await getOpeningsBundle();
@@ -906,6 +906,7 @@ async function importParsedGamesLocally(
   }
   let importedCount = 0;
   let duplicatesSkipped = 0;
+  let invalidSkipped = 0;
   let processed = 0;
   const importedGames: GameSummary[] = [];
   const skipDup = opts.skipDuplicates !== false;
@@ -925,7 +926,12 @@ async function importParsedGamesLocally(
     processed++;
     const parsed = parseSinglePgn(chunk, openings.eco_by_epd);
     if (!parsed) {
-      duplicatesSkipped++;
+      invalidSkipped++;
+      continue;
+    }
+    // A parsed game with no moves and no result is likely not a valid chess game
+    if (parsed.ply_count === 0 && !parsed.result) {
+      invalidSkipped++;
       continue;
     }
     if (skipDup && existingHashes.has(parsed.dedup_hash)) {
@@ -959,12 +965,12 @@ async function importParsedGamesLocally(
 
     if (batch.length >= 60) {
       await flushBatch();
-      opts.onProgress?.({ processed, imported: importedCount, skipped: duplicatesSkipped });
+      opts.onProgress?.({ processed, imported: importedCount, skipped: duplicatesSkipped + invalidSkipped });
     }
   }
   await flushBatch();
-  opts.onProgress?.({ processed, imported: importedCount, skipped: duplicatesSkipped });
-  return { imported_count: importedCount, duplicates_skipped: duplicatesSkipped, games: importedGames };
+  opts.onProgress?.({ processed, imported: importedCount, skipped: duplicatesSkipped + invalidSkipped });
+  return { imported_count: importedCount, duplicates_skipped: duplicatesSkipped, invalid_skipped: invalidSkipped, games: importedGames };
 }
 
 export async function handleOfflineApiRequest<T = any>(
