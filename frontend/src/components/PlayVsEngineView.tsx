@@ -118,6 +118,7 @@ export const PlayVsEngineView: React.FC = () => {
   const [mode, setMode] = useState<"bots" | "custom_engine" | "engine_vs_engine">("bots");
   const [inFocusMatch, setInFocusMatch] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+  const [confirmResignOpen, setConfirmResignOpen] = useState(false);
   const [modeSettingsOpen, setModeSettingsOpen] = useState(false);
   const [lobbySettingsOpen, setLobbySettingsOpen] = useState(false);
   const [viewPly, setViewPly] = useState<number | null>(null);
@@ -950,7 +951,7 @@ export const PlayVsEngineView: React.FC = () => {
             {mode !== "engine_vs_engine" && !gameOver && (
               <button
                 type="button"
-                onClick={handleResign}
+                onClick={() => setConfirmResignOpen(true)}
                 title="Resign game"
                 className="h-8 px-2.5 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-medium inline-flex items-center gap-1 cursor-pointer"
               >
@@ -1442,6 +1443,42 @@ export const PlayVsEngineView: React.FC = () => {
                   className="h-8 px-3 rounded-md bg-rose-600 hover:bg-rose-500 text-white font-semibold cursor-pointer"
                 >
                   Resign &amp; Leave
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {confirmResignOpen && (
+          <div
+            className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setConfirmResignOpen(false);
+            }}
+          >
+            <div className="w-full max-w-sm rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3 text-xs">
+              <h3 className="text-sm font-semibold text-white">Resign this game?</h3>
+              <p className="text-slate-300 leading-relaxed">
+                Resigning will end your current game against{" "}
+                <strong>{mode === "bots" ? selectedBot.name : "the engine"}</strong> and record it as a loss.
+              </p>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmResignOpen(false)}
+                  className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmResignOpen(false);
+                    handleResign();
+                  }}
+                  className="h-8 px-3 rounded-md bg-rose-600 hover:bg-rose-500 text-white font-semibold cursor-pointer"
+                >
+                  Resign
                 </button>
               </div>
             </div>

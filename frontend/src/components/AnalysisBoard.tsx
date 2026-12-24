@@ -236,16 +236,16 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
             darkSquareStyle: { backgroundColor: theme.dark },
             lightSquareStyle: { backgroundColor: theme.light },
             darkSquareNotationStyle: {
-              fontSize: "9px",
-              lineHeight: 1,
+              fontSize: boardWidth <= 420 ? "7.5px" : "9px",
+              lineHeight: boardWidth <= 420 ? 0.9 : 1,
               fontWeight: 600,
-              padding: "1px 2px",
+              padding: boardWidth <= 420 ? "0px 1px" : "1px 2px",
             },
             lightSquareNotationStyle: {
-              fontSize: "9px",
-              lineHeight: 1,
+              fontSize: boardWidth <= 420 ? "7.5px" : "9px",
+              lineHeight: boardWidth <= 420 ? 0.9 : 1,
               fontWeight: 600,
-              padding: "1px 2px",
+              padding: boardWidth <= 420 ? "0px 1px" : "1px 2px",
             },
             animationDurationInMs: 180,
             onPieceDrop: ({ sourceSquare, targetSquare }) => {

@@ -1444,16 +1444,16 @@ export function App() {
       {/* Toast Notifications — hidden behind/when modals are open so headers stay visible */}
       {!settingsOpen && !importOpen && !profileModalOpen && (
         <div
-          style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)" }}
-          className="fixed left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-4 z-40 space-y-1.5 max-w-[92vw] sm:max-w-sm pointer-events-none"
+          className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+76px)] sm:bottom-4 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-4 z-40 space-y-1.5 max-w-[92vw] sm:max-w-sm pointer-events-none"
         >
           {toasts.map((t) => (
             <div
               key={t.id}
               onClick={() => dismissToast(t.id)}
+              style={t.type === "error" ? { color: "#ffffff" } : undefined}
               className={`pointer-events-auto px-3 py-2 rounded-lg border text-xs font-medium shadow-md cursor-pointer transition-colors ${
                 t.type === "error"
-                  ? "bg-rose-950/95 border-rose-500/40 text-rose-200"
+                  ? "bg-rose-700 border-rose-800 text-white"
                   : t.type === "success"
                   ? "bg-emerald-950/95 border-emerald-500/40 text-emerald-200"
                   : "bg-slate-900 border-slate-700 text-slate-200"

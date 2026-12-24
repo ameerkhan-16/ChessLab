@@ -528,7 +528,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
             </h3>
             <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
               <div className="text-[11px] text-slate-400">
-                Stored strictly on your device in local storage. Leave empty to use 100% offline coaching silently.
+                Stored on this device in the browser (and secure app preferences on Android). Leave empty to use 100% offline coaching silently.
               </div>
               <div className="flex flex-wrap gap-2 items-center">
                 <input

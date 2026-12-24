@@ -15,17 +15,32 @@ export async function hydrateStoredGeminiApiKey(): Promise<string> {
   if (isCapacitorNative()) {
     try {
       const res = await Preferences.get({ key: GEMINI_STORAGE_KEY });
-      cachedNativeKey = (res?.value || "").trim();
+      let val = (res?.value || "").trim();
+      if (!val && typeof window !== "undefined") {
+        const legacy = (localStorage.getItem(GEMINI_STORAGE_KEY) || "").trim();
+        if (legacy) {
+          val = legacy;
+          await Preferences.set({ key: GEMINI_STORAGE_KEY, value: legacy }).catch(() => {});
+        }
+      }
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.removeItem(GEMINI_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+      }
+      cachedNativeKey = val;
       return cachedNativeKey;
     } catch {
-      // fall through to localStorage
+      return cachedNativeKey || "";
     }
   }
   return getStoredGeminiApiKey();
 }
 
 export function getStoredGeminiApiKey(): string {
-  if (cachedNativeKey !== null) return cachedNativeKey;
+  if (isCapacitorNative()) return cachedNativeKey || "";
   if (typeof window === "undefined") return "";
   try {
     return (localStorage.getItem(GEMINI_STORAGE_KEY) || "").trim();
@@ -44,6 +59,12 @@ export function setStoredGeminiApiKey(key: string): void {
     } else {
       Preferences.remove({ key: GEMINI_STORAGE_KEY }).catch(() => {});
     }
+    try {
+      localStorage.removeItem(GEMINI_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    return;
   }
   writePersistedValue(GEMINI_STORAGE_KEY, clean ? clean : null);
 }
