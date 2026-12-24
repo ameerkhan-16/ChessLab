@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo } from "react";
 import { GraduationCap, Volume2, VolumeX } from "lucide-react";
+import { shortenCoachText } from "../lib/coachText";
 import { explainMoveLocally } from "../lib/offlineCoach";
 import { speakText } from "../lib/soundAndVoice";
 import { useAppStore } from "../store/useAppStore";
@@ -19,18 +20,8 @@ interface OfflineCoachBubbleProps {
   voiceChannel?: "coach" | "opening";
 }
 
-/**
- * Keep explanations concise without EVER splitting on chess move numbers (e.g. "1. e4")
- * or cutting sentences mid-word.
- */
 function sharpenExplanation(raw: string): string {
-  const clean = (raw || "").replace(/\s+/g, " ").trim();
-  if (!clean) return "";
-  // Split only at sentence boundaries where the period is NOT preceded by a digit (move number)
-  // and is followed by whitespace + an uppercase letter.
-  const sentences = clean.split(/(?<!\d)(?<=[.!?])\s+(?=[A-Z])/).filter(Boolean);
-  if (sentences.length <= 2) return clean;
-  return `${sentences[0]} ${sentences[1]}`;
+  return shortenCoachText(raw, 2);
 }
 
 /**
