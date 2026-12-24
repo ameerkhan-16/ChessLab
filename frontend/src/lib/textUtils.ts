@@ -25,6 +25,32 @@ export function getLocalDateString(date: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+
+export function formatFriendlyDate(dateStr: string | null | undefined): string {
+  const raw = (dateStr || "").trim();
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) {
+    return raw || formatFriendlyDate(getLocalDateString());
+  }
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const dt = new Date(y, m - 1, d);
+  if (Number.isNaN(dt.getTime())) return raw;
+  return `${WEEKDAY_NAMES[dt.getDay()]}, ${d} ${MONTH_NAMES[dt.getMonth()]} ${y}`;
+}
+
+export function getDailyPuzzleDateLabel(
+  puzzleDate: string | null | undefined,
+  todayStr: string = getLocalDateString()
+): string {
+  const raw = (puzzleDate || "").trim();
+  if (!raw || raw === todayStr) return "Today";
+  return formatFriendlyDate(raw);
+}
+
 /**
  * Format an estimated remaining duration in milliseconds as a concise string (e.g. "~18s left").
  */

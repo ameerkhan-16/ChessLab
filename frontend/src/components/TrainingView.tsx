@@ -41,7 +41,9 @@ import { StockfishEngineClient } from "../lib/stockfishWorker";
 import {
   buildPieceOnlyHint,
   calcPuzzleStars,
+  formatFriendlyDate,
   formatStarsText,
+  getDailyPuzzleDateLabel,
   getLocalDateString,
 } from "../lib/textUtils";
 import { useResponsiveBoardSize } from "../lib/useResponsiveBoardSize";
@@ -1274,12 +1276,19 @@ export const TrainingView: React.FC = () => {
       )}
 
       {/* 1. DAILY PUZZLE */}
-      {mode === "daily" && !puzzleSolveActive && (
+      {mode === "daily" && !puzzleSolveActive && (() => {
+        const todayStr = getLocalDateString();
+        const dailyDateLabel = getDailyPuzzleDateLabel(dailyPuzzle?.date, todayStr);
+        const isViewingToday = !dailyPuzzle?.date || dailyPuzzle.date === todayStr;
+        const dailyKey = dailyPuzzle?.puzzle_key;
+        const viewedStars = dailyKey ? (puzzleStarsMap[dailyKey] || dailyPuzzle?.best_stars || 0) : 0;
+        const isViewedSolved = dailySolved || Boolean(dailyPuzzle?.user_solved) || (dailyKey ? solvedIds.has(dailyKey) : false) || viewedStars > 0;
+        return (
         <div className="rounded-lg bg-slate-900 border border-slate-800 p-4 space-y-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-white">
               <Calendar className="w-4 h-4 text-emerald-400" />
-              Daily Puzzle • {getLocalDateString()}
+              Daily Puzzle • {dailyDateLabel}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {dailyHistory.length > 1 && (() => {
@@ -1341,9 +1350,9 @@ export const TrainingView: React.FC = () => {
                 </div>
                 <div className="text-slate-400 capitalize">
                   {dailyPuzzle.side_to_move} to move • {(dailyPuzzle.theme || "").replace(/_/g, " ")}
-                  {(puzzleStarsMap[dailyPuzzle.puzzle_key] || dailyPuzzle.best_stars || 0) > 0 && (
+                  {(viewedStars > 0) && (
                     <span className="ml-2 text-amber-300">
-                      Best: {formatStarsText(puzzleStarsMap[dailyPuzzle.puzzle_key] || dailyPuzzle.best_stars)}
+                      Best: {formatStarsText(viewedStars)}
                     </span>
                   )}
                 </div>
@@ -1353,7 +1362,9 @@ export const TrainingView: React.FC = () => {
                 onClick={() => setPuzzleSolveActive(true)}
                 className="h-9 px-4 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer shrink-0"
               >
-                {dailySolved || dailyPuzzle.user_solved ? "Replay Today's Puzzle" : "Solve Today's Puzzle"}
+                {isViewedSolved
+                  ? isViewingToday ? "Replay Today's Puzzle" : "Replay Puzzle"
+                  : isViewingToday ? "Solve Today's Puzzle" : "Solve Puzzle"}
               </button>
             </div>
           ) : (
@@ -1369,7 +1380,7 @@ export const TrainingView: React.FC = () => {
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[380px] overflow-y-auto pr-1">
                 {dailyHistory.map((dp) => {
                   const stars = puzzleStarsMap[dp.puzzle_key] || dp.best_stars || 0;
-                  const solved = Boolean(dp.user_solved || stars > 0);
+                  const solved = Boolean(dp.user_solved || solvedIds.has(dp.puzzle_key) || stars > 0);
                   return (
                     <button
                       key={dp.puzzle_key}
@@ -1396,7 +1407,7 @@ export const TrainingView: React.FC = () => {
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="font-mono text-[10.5px] text-emerald-400 shrink-0">
-                            {dp.date}
+                            {formatFriendlyDate(dp.date)}
                           </span>
                           <span className="font-mono text-[10px] px-1.5 py-0.25 rounded bg-slate-800 text-amber-300 shrink-0">
                             {dp.rating}
@@ -1419,7 +1430,8 @@ export const TrainingView: React.FC = () => {
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {mode === "daily" && puzzleSolveActive && (
         <div className="space-y-2.5">
@@ -1433,9 +1445,10 @@ export const TrainingView: React.FC = () => {
             </button>
             <div className="min-w-0 flex-1">
               <div className="font-semibold text-white text-sm truncate">
-                Daily Puzzle • {dailyPuzzle?.title || getLocalDateString()}
+                Daily Puzzle • {getDailyPuzzleDateLabel(dailyPuzzle?.date)}
               </div>
               <div className="text-[11px] text-slate-400 font-mono truncate">
+                {dailyPuzzle?.title ? `${dailyPuzzle.title} • ` : ""}
                 {dailyPuzzle?.rating || "—"} • {dailyPuzzle?.side_to_move || "white"} to move
               </div>
             </div>

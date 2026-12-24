@@ -41,6 +41,7 @@ export const ToolsAndCompareView: React.FC = () => {
   const [fenA, setFenA] = useState("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
   const [fenB, setFenB] = useState("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3");
   const [compareResult, setCompareResult] = useState<any>(null);
+  const [compareError, setCompareError] = useState<string | null>(null);
 
   // Recurring Position Search & Game Similarity
   const [searchFen, setSearchFen] = useState(
@@ -61,15 +62,39 @@ export const ToolsAndCompareView: React.FC = () => {
   const safeFenA = useMemo(() => safeBoardFen(fenA), [fenA]);
   const safeFenB = useMemo(() => safeBoardFen(fenB), [fenB]);
 
+  const updateFenA = (val: string) => {
+    setFenA(val);
+    setCompareResult(null);
+    setCompareError(null);
+  };
+
+  const updateFenB = (val: string) => {
+    setFenB(val);
+    setCompareResult(null);
+    setCompareError(null);
+  };
+
   const runCompare = async () => {
+    const trimmedA = fenA.trim();
+    const trimmedB = fenB.trim();
+    if (!trimmedA || !trimmedB || !safeBoardFen(trimmedA).valid || !safeBoardFen(trimmedB).valid) {
+      setCompareResult(null);
+      setCompareError("Invalid FEN");
+      pushToast("Invalid FEN", "error");
+      return;
+    }
     try {
       const res = await apiRequest("/api/explorer/positions/compare", {
         method: "POST",
-        body: JSON.stringify({ fen_a: fenA.trim(), fen_b: fenB.trim() }),
+        body: JSON.stringify({ fen_a: trimmedA, fen_b: trimmedB }),
       });
+      setCompareError(null);
       setCompareResult(res);
     } catch (err: any) {
-      pushToast(err?.message || "Invalid FEN", "error");
+      const msg = err?.message || "Invalid FEN";
+      setCompareResult(null);
+      setCompareError(msg);
+      pushToast(msg, "error");
     }
   };
 
@@ -166,8 +191,9 @@ export const ToolsAndCompareView: React.FC = () => {
               <label className="text-xs text-slate-400">Position A (FEN)</label>
               <input
                 type="text"
+                aria-label="Position A (FEN)"
                 value={fenA}
-                onChange={(e) => setFenA(e.target.value)}
+                onChange={(e) => updateFenA(e.target.value)}
                 className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-mono"
               />
               <div className="max-w-[260px] rounded-xl overflow-hidden border border-slate-800">
@@ -190,8 +216,9 @@ export const ToolsAndCompareView: React.FC = () => {
               <label className="text-xs text-slate-400">Position B (FEN)</label>
               <input
                 type="text"
+                aria-label="Position B (FEN)"
                 value={fenB}
-                onChange={(e) => setFenB(e.target.value)}
+                onChange={(e) => updateFenB(e.target.value)}
                 className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-mono"
               />
               <div className="max-w-[260px] rounded-xl overflow-hidden border border-slate-800">
@@ -212,7 +239,16 @@ export const ToolsAndCompareView: React.FC = () => {
             </div>
           </div>
 
-          {compareResult?.delta && (
+          {compareError && (
+            <div
+              role="alert"
+              className="text-xs text-rose-400 px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30"
+            >
+              {compareError}
+            </div>
+          )}
+
+          {!compareError && compareResult?.delta && (
             <div className="grid sm:grid-cols-4 gap-3 text-xs p-3.5 rounded-xl bg-slate-950 border border-slate-800">
               <div>
                 Material Delta (B − A):{" "}
