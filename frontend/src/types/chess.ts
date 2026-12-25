@@ -210,6 +210,17 @@ export interface GameReviewSummary {
     classification?: MoveClassification;
   }>;
   algorithm_notes?: string;
+  review_speed_preset?: ReviewSpeedPreset;
+  review_stats?: {
+    totalMs: number;
+    quickSearched: number;
+    deepSearched: number;
+    cacheHits: number;
+    skipped: number;
+    workerCount: number;
+    msPerPos: number;
+  };
+  is_refining?: boolean;
 }
 
 export interface GameReview {
@@ -280,6 +291,8 @@ export interface TrainingPuzzle {
   last_result?: string | null;
 }
 
+export type ReviewSpeedPreset = "fast" | "balanced" | "deep";
+
 export interface EngineSettings {
   engineId: EngineId;
   profile: EngineProfile;
@@ -289,6 +302,8 @@ export interface EngineSettings {
   multiPv: number;
   useMultiThread: boolean;
   autoAnalyze: boolean;
+  reviewSpeedPreset?: ReviewSpeedPreset;
+  reviewMovetimeMs?: number;
 }
 
 export interface OfflineCoachExplanation {

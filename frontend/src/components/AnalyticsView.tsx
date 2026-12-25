@@ -26,7 +26,8 @@ import {
   User,
 } from "lucide-react";
 import { apiRequest } from "../lib/api";
-import { StockfishEngineClient } from "../lib/stockfishWorker";
+import { getOpeningsBundle } from "../lib/offlineBackend";
+import { getReviewPresetDepths, StockfishEngineClient } from "../lib/stockfishWorker";
 import { estimateGameRatingClient } from "../lib/liveClassifier";
 import { formatEtaLabel } from "../lib/textUtils";
 import { CLASSIFICATION_META, getChartPalette } from "../lib/themes";
@@ -313,6 +314,11 @@ export const AnalyticsView: React.FC = () => {
     });
 
     try {
+      const openings = await getOpeningsBundle().catch(() => ({ eco_by_epd: {} as any }));
+      const presetInfo = getReviewPresetDepths(
+        engineSettings.reviewSpeedPreset || "balanced",
+        sharedBatchDepth
+      );
       await sharedBatchEngine.init(false, engineSettings.engineId, engineSettings.profile);
       for (let i = sharedBatchIndex; i < queue.length; i++) {
         await new Promise((r) => setTimeout(r, 0));
@@ -338,9 +344,12 @@ export const AnalyticsView: React.FC = () => {
             detail.moves_json,
             detail.initial_fen,
             {
-              depth: sharedBatchDepth,
-              movetimeMs: 0,
+              quickDepth: presetInfo.quickDepth,
+              depth: presetInfo.deepDepth,
+              movetimeMs: engineSettings.reviewMovetimeMs,
               engineId: engineSettings.engineId,
+              profile: engineSettings.profile,
+              ecoByEpd: openings.eco_by_epd,
               shouldCancel: () => sharedCancelFlag || sharedPauseFlag,
               onProgress: (done, total) => {
                 const overallPliesDone = totalPliesCompleted + done;

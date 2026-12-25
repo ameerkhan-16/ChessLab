@@ -56,7 +56,7 @@ async function getTrainingBundle(): Promise<TrainingBundle> {
   return trainingPromise;
 }
 
-async function getOpeningsBundle(): Promise<OpeningsBundle> {
+export async function getOpeningsBundle(): Promise<OpeningsBundle> {
   if (!openingsPromise) {
     openingsPromise = fetch("/offline-data/openings_bundle.json").then((r) => {
       if (!r.ok) throw new Error(`Failed to load openings_bundle.json (${r.status})`);

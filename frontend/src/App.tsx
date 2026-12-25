@@ -23,8 +23,11 @@ import {
 import { apiRequest, downloadFileFromApi } from "./lib/api";
 import { classifyLiveMove, cpToWinProbWhite, scoreToCpWhite } from "./lib/liveClassifier";
 import { getOrientationSides } from "./lib/material";
+import { getOpeningsBundle } from "./lib/offlineBackend";
+import { analyzeGameReviewLocal } from "./lib/offlineReviewEngine";
+import { getSavedUserRating } from "./lib/offlineStorage";
 import { classifyMoveSound, playChessSound, resetSpeechDedup, stopSpeaking } from "./lib/soundAndVoice";
-import { sharedEngine } from "./lib/stockfishWorker";
+import { getReviewPresetDepths, sharedEngine } from "./lib/stockfishWorker";
 import { formatEtaLabel } from "./lib/textUtils";
 import { useResponsiveBoardSize } from "./lib/useResponsiveBoardSize";
 import {
@@ -512,26 +515,55 @@ export function App() {
     sharedEngine.stopSearch();
     setEngineAnalyzing(false);
     const totalPositions = activeGame.moves_json.length + 1;
-    const reviewDepth = Math.min(60, Math.max(6, engineSettings.depth));
+    const presetInfo = getReviewPresetDepths(
+      engineSettings.reviewSpeedPreset || "balanced",
+      engineSettings.depth
+    );
+    const reviewDepth = presetInfo.deepDepth;
     const startedAtMs = Date.now();
     setReviewProgress({ running: true, done: 0, total: totalPositions, startedAtMs, etaMs: null });
     setAnalysisSubTab("review");
     setReviewStep("summary");
 
     try {
-      await sharedEngine.init(
-        engineSettings.useMultiThread,
-        engineSettings.engineId,
-        engineSettings.profile
-      );
-      const evals = await sharedEngine.analyzeFullGame(
+      const openings = await getOpeningsBundle().catch(() => ({ eco_by_epd: {} as any }));
+      const { evaluations: evals, stats } = await sharedEngine.analyzeFullGameWithStats(
         activeGame.moves_json,
         activeGame.initial_fen,
         {
+          quickDepth: presetInfo.quickDepth,
           depth: reviewDepth,
-          movetimeMs: 0,
+          movetimeMs: engineSettings.reviewMovetimeMs,
           engineId: engineSettings.engineId,
           profile: engineSettings.profile,
+          ecoByEpd: openings.eco_by_epd,
+          onPass1Complete: (pass1Evals) => {
+            const pass1Local = analyzeGameReviewLocal(
+              activeGame.moves_json,
+              pass1Evals,
+              openings.eco_by_epd,
+              {
+                engineName: sharedEngine.getEngineDisplayName(),
+                depth: presetInfo.quickDepth,
+                whiteElo: activeGame.white_elo,
+                blackElo: activeGame.black_elo,
+                result: activeGame.result,
+                userRating: getSavedUserRating(),
+              }
+            );
+            setActiveReview({
+              id: `rev-pass1-${activeGame.id}`,
+              game_id: activeGame.id,
+              engine_name: sharedEngine.getEngineDisplayName(),
+              depth: presetInfo.quickDepth,
+              summary: {
+                ...pass1Local.summary,
+                review_speed_preset: presetInfo.preset,
+                is_refining: true,
+              },
+              moves_analysis: pass1Local.moves_analysis,
+            });
+          },
           onProgress: (done, total) => {
             const elapsedMs = Date.now() - startedAtMs;
             const avgPerPos = done > 0 ? elapsedMs / done : 0;
@@ -554,10 +586,15 @@ export function App() {
           }),
         }
       );
+      if (res.review?.summary) {
+        res.review.summary.review_speed_preset = presetInfo.preset;
+        res.review.summary.review_stats = stats;
+        res.review.summary.is_refining = false;
+      }
       setActiveReview(res.review);
       await fetchGames();
       pushToast(
-        `Game Review complete! ${res.puzzles_created} training puzzle(s) generated.`,
+        `Game Review complete in ${(stats.totalMs / 1000).toFixed(1)}s! ${res.puzzles_created} puzzle(s) generated.`,
         "success"
       );
     } catch (err: any) {

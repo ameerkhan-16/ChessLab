@@ -50,6 +50,8 @@ export const MIRRORED_PERSISTENCE_KEYS: string[] = [
   "chesslab_engine_id",
   "chesslab_engine_profile",
   "chesslab_engine_depth",
+  "chesslab_review_speed_preset",
+  "chesslab_review_movetime_ms",
   "chesslab_sound_enabled",
   "chesslab_sound_volume",
   "chesslab_coach_voice_enabled",

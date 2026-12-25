@@ -70,6 +70,14 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
           <h3 className="text-sm font-semibold text-white flex items-center gap-2">
             <Award className="w-4 h-4 text-emerald-400 shrink-0" />
             Game Review
+            <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] font-mono text-slate-300 capitalize">
+              {summary?.review_speed_preset || engineSettings.reviewSpeedPreset || "balanced"}
+            </span>
+            {summary?.is_refining && (
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-[10px] font-mono text-amber-300 animate-pulse">
+                Refining…
+              </span>
+            )}
           </h3>
           <p className="text-xs text-slate-400 break-words">
             {game.white_player} vs {game.black_player} • {game.eco || "—"} {game.opening_name || ""}
@@ -432,6 +440,22 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                 ))}
             </div>
           </div>
+
+          {summary.review_stats && (
+            <div className="px-3 py-2 rounded-md bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-400 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Time: <strong className="text-slate-200">{(summary.review_stats.totalMs / 1000).toFixed(1)}s</strong>
+                {" "}({summary.review_stats.msPerPos.toFixed(0)} ms/pos • {summary.review_stats.workerCount}w)
+              </span>
+              <span>
+                Searched: <strong className="text-slate-200">{summary.review_stats.quickSearched}</strong> quick
+                {" + "}
+                <strong className="text-slate-200">{summary.review_stats.deepSearched}</strong> deep
+                {" • "}
+                Cache hits: <strong className="text-emerald-400">{summary.review_stats.cacheHits}</strong>
+              </span>
+            </div>
+          )}
         </>
       )}
     </div>

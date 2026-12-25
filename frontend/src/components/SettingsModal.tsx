@@ -33,7 +33,7 @@ import {
 } from "../lib/offlineStorage";
 import { APP_THEMES, BOARD_THEMES, PIECE_THEMES } from "../lib/themes";
 import { useAppStore } from "../store/useAppStore";
-import { EngineId, EngineProfile } from "../types/chess";
+import { EngineId, EngineProfile, ReviewSpeedPreset } from "../types/chess";
 
 interface SettingsModalProps {
   open: boolean;
@@ -289,6 +289,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                   </span>
                 </div>
               )}
+
+              <div className="grid sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-slate-400 mb-1">Review Speed Preset</label>
+                  <select
+                    value={engineSettings.reviewSpeedPreset || "balanced"}
+                    onChange={(e) => {
+                      const preset = e.target.value as ReviewSpeedPreset;
+                      const presetDepth = preset === "fast" ? 16 : preset === "deep" ? 22 : 18;
+                      setEngineSettings({ reviewSpeedPreset: preset, depth: presetDepth });
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
+                  >
+                    <option value="fast">Fast (Quick 10 / Deep 16)</option>
+                    <option value="balanced">Balanced (Quick 12 / Deep 18)</option>
+                    <option value="deep">Deep (Quick 14 / Deep 22)</option>
+                  </select>
+                </div>
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <span>Review Time Cap / Pos</span>
+                    <span className="font-mono text-emerald-400">
+                      {engineSettings.reviewMovetimeMs ?? 1500} ms
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={500}
+                    max={5000}
+                    step={250}
+                    value={engineSettings.reviewMovetimeMs ?? 1500}
+                    onChange={(e) => setEngineSettings({ reviewMovetimeMs: Number(e.target.value) })}
+                    className="w-full accent-emerald-500"
+                  />
+                </div>
+              </div>
 
               <div className="grid sm:grid-cols-2 gap-3 pt-1">
                 <div>

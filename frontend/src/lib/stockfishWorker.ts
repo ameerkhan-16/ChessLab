@@ -5,7 +5,45 @@ import {
   EngineLine,
   EngineProfile,
   MoveRecord,
+  ReviewSpeedPreset,
 } from "../types/chess";
+import { getCachedEval, putCachedEval } from "./evalCache";
+import {
+  cpToWinProbWhite,
+  detectOpeningFromEpds,
+  EvalInput,
+  fenToEpd,
+  isSacrificeMove,
+  scoreToCpWhite,
+} from "./offlineReviewEngine";
+
+export function getReviewPresetDepths(
+  preset: ReviewSpeedPreset = "balanced",
+  overrideDeepDepth?: number
+): { preset: ReviewSpeedPreset; quickDepth: number; deepDepth: number; label: string } {
+  const map: Record<ReviewSpeedPreset, { quickDepth: number; deepDepth: number; label: string }> = {
+    fast: { quickDepth: 10, deepDepth: 16, label: "Fast" },
+    balanced: { quickDepth: 12, deepDepth: 18, label: "Balanced" },
+    deep: { quickDepth: 14, deepDepth: 22, label: "Deep" },
+  };
+  const cfg = map[preset] || map.balanced;
+  return {
+    preset,
+    quickDepth: cfg.quickDepth,
+    deepDepth: overrideDeepDepth ? Math.max(6, Math.min(60, overrideDeepDepth)) : cfg.deepDepth,
+    label: cfg.label,
+  };
+}
+
+export interface FullGameReviewStats {
+  totalMs: number;
+  quickSearched: number;
+  deepSearched: number;
+  cacheHits: number;
+  skipped: number;
+  workerCount: number;
+  msPerPos: number;
+}
 
 export interface EngineOptionInfo {
   id: EngineId;
@@ -323,6 +361,9 @@ export class StockfishEngineClient {
                 worker.postMessage("setoption name Skill Level value 20");
                 // Request WDL support if available
                 worker.postMessage("setoption name UCI_ShowWDL value true");
+                const devMem = (typeof navigator !== "undefined" && (navigator as any).deviceMemory) || 8;
+                const hashMb = devMem <= 4 ? 32 : 64;
+                worker.postMessage(`setoption name Hash value ${hashMb}`);
                 if (resolved.isMt) {
                   const threads = Math.min(2, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
                   worker.postMessage(`setoption name Threads value ${threads}`);
@@ -592,47 +633,143 @@ export class StockfishEngineClient {
     initialFen: string,
     opts: {
       depth?: number;
+      quickDepth?: number;
       movetimeMs?: number;
       engineId?: EngineId;
       profile?: EngineProfile;
+      ecoByEpd?: Record<string, { eco: string; name: string; ply: number }>;
       onProgress?: (completed: number, total: number) => void;
+      onPass1Complete?: (
+        evaluations: EvalInput[],
+        stats: { quickSearched: number; cacheHits: number; skipped: number }
+      ) => void;
       shouldCancel?: () => boolean;
     } = {}
-  ) {
+  ): Promise<EvalInput[]> {
+    const { evaluations } = await this.analyzeFullGameWithStats(moves, initialFen, opts);
+    return evaluations;
+  }
+
+  public async analyzeFullGameWithStats(
+    moves: MoveRecord[],
+    initialFen: string,
+    opts: {
+      depth?: number;
+      quickDepth?: number;
+      movetimeMs?: number;
+      engineId?: EngineId;
+      profile?: EngineProfile;
+      ecoByEpd?: Record<string, { eco: string; name: string; ply: number }>;
+      onProgress?: (completed: number, total: number) => void;
+      onPass1Complete?: (
+        evaluations: EvalInput[],
+        stats: { quickSearched: number; cacheHits: number; skipped: number }
+      ) => void;
+      shouldCancel?: () => boolean;
+    } = {}
+  ): Promise<{ evaluations: EvalInput[]; stats: FullGameReviewStats }> {
+    const startedAt = performance.now();
     const positions: Array<{ ply: number; fen: string }> = [{ ply: 0, fen: initialFen }];
     for (const m of moves) {
       positions.push({ ply: m.ply, fen: m.fen_after });
     }
 
-    const evaluations: Array<{
-      ply: number;
-      eval_cp: number | null;
-      mate: number | null;
-      best_move_uci: string | null;
-      pv_uci: string[];
-      multipv: Array<{ eval_cp: number | null; mate: number | null; pv_uci: string[] }>;
-    }> = [];
-
-    const targetDepth = Math.max(1, Math.min(60, opts.depth ?? 16));
-    const targetMovetime = opts.movetimeMs !== undefined ? opts.movetimeMs : 0;
-
     const total = positions.length;
+    const quickDepth = Math.max(6, Math.min(30, opts.quickDepth ?? 12));
+    const deepDepth = Math.max(quickDepth, Math.min(60, opts.depth ?? 18));
+    const isMobileUa =
+      typeof navigator !== "undefined" &&
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+    const targetMovetime = opts.movetimeMs !== undefined ? opts.movetimeMs : isMobileUa ? 1500 : 3000;
+    const engineKey = opts.engineId || "stockfish-19-lite";
+
+    const coi = typeof window !== "undefined" ? Boolean(window.crossOriginIsolated) : false;
+    console.info(`[ChessLab Review] crossOriginIsolated=${coi}`);
+
+    // Detect book stretch if ecoByEpd is provided
+    let bookDepth = 0;
+    if (opts.ecoByEpd && moves.length > 0) {
+      const epds = moves.map((m) => m.epd_after || fenToEpd(m.fen_after));
+      bookDepth = detectOpeningFromEpds(epds, opts.ecoByEpd).bookDepth;
+    }
+
+    // Pre-classify every position: checkmate/stalemate, forced single legal move, book, or normal
+    const results: Array<EvalInput | null> = new Array(total).fill(null);
+    const isTerminal = new Array<boolean>(total).fill(false);
+    const copyFromNext = new Array<boolean>(total).fill(false);
+    const forcedMoveUci = new Array<string | null>(total).fill(null);
+    const isBookPos = new Array<boolean>(total).fill(false);
+
+    let skipped = 0;
     for (let i = 0; i < total; i++) {
-      if (opts.shouldCancel && opts.shouldCancel()) {
-        throw new Error("Analysis cancelled");
-      }
       const pos = positions[i];
-      const res = await this.analyzePosition(pos.fen, {
-        depth: targetDepth,
+      if (i > 0 && i <= bookDepth && opts.ecoByEpd?.[fenToEpd(pos.fen)]) {
+        isBookPos[i] = true;
+      }
+      try {
+        const b = new Chess(pos.fen);
+        if (b.isCheckmate()) {
+          results[i] = { ply: pos.ply, eval_cp: null, mate: 0, best_move_uci: null, pv_uci: [], multipv: [] };
+          isTerminal[i] = true;
+          skipped++;
+          continue;
+        }
+        if (b.isStalemate() || b.isInsufficientMaterial()) {
+          results[i] = { ply: pos.ply, eval_cp: 0, mate: null, best_move_uci: null, pv_uci: [], multipv: [] };
+          isTerminal[i] = true;
+          skipped++;
+          continue;
+        }
+        const legal = b.moves({ verbose: true });
+        if (legal.length === 1 && i < total - 1) {
+          copyFromNext[i] = true;
+          forcedMoveUci[i] = `${legal[0].from}${legal[0].to}${legal[0].promotion || ""}`;
+          skipped++;
+        }
+      } catch {
+        // ignore invalid fen
+      }
+    }
+
+    const hw = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 2;
+    const desiredPool = Math.min(4, Math.max(1, hw - 1));
+    const poolClients: StockfishEngineClient[] = [];
+    const extraClients: StockfishEngineClient[] = [];
+
+    let quickSearched = 0;
+    let deepSearched = 0;
+    let cacheHits = 0;
+
+    const searchOneOnClient = async (
+      client: StockfishEngineClient,
+      fen: string,
+      depth: number,
+      multiPv: number
+    ): Promise<{ evalItem: Omit<EvalInput, "ply">; fromCache: boolean }> => {
+      const cached = await getCachedEval(fen, depth, multiPv, engineKey);
+      if (cached) {
+        cacheHits++;
+        return {
+          evalItem: {
+            eval_cp: cached.eval_cp,
+            mate: cached.mate,
+            best_move_uci: cached.best_move_uci,
+            pv_uci: cached.pv_uci,
+            multipv: cached.multipv,
+          },
+          fromCache: true,
+        };
+      }
+      const res = await client.analyzePosition(fen, {
+        depth,
         movetimeMs: targetMovetime,
-        multiPv: 2,
+        multiPv,
         skillLevel: 20,
         limitStrength: false,
-        engineId: opts.engineId,
+        engineId: engineKey,
         profile: opts.profile,
       });
-      evaluations.push({
-        ply: pos.ply,
+      const evalItem = {
         eval_cp: res.eval_cp,
         mate: res.mate,
         best_move_uci: res.best_move_uci,
@@ -642,12 +779,176 @@ export class StockfishEngineClient {
           mate: l.mate,
           pv_uci: l.pv_uci,
         })),
-      });
-      if (opts.onProgress) {
-        opts.onProgress(i + 1, total);
+      };
+      await putCachedEval(fen, res.depth || depth, multiPv, engineKey, evalItem);
+      return { evalItem, fromCache: false };
+    };
+
+    const runContiguousPool = async (
+      tasks: Array<{ idx: number; depth: number; multiPv: number }>,
+      isDeepPass: boolean
+    ) => {
+      if (tasks.length === 0) return;
+      const workerCount = Math.min(desiredPool, tasks.length);
+      while (poolClients.length < workerCount) {
+        if (poolClients.length === 0) {
+          await this.init(false, "stockfish-19-lite", opts.profile);
+          poolClients.push(this);
+        } else {
+          const c = new StockfishEngineClient(false, "stockfish-19-lite");
+          await c.init(false, "stockfish-19-lite", opts.profile);
+          poolClients.push(c);
+          extraClients.push(c);
+        }
+      }
+      // Send ucinewgame once per game/pass start on active workers
+      for (let w = 0; w < workerCount; w++) {
+        poolClients[w].worker?.postMessage("ucinewgame");
+      }
+
+      const chunkSize = Math.ceil(tasks.length / workerCount);
+      let completedInPass = 0;
+
+      await Promise.all(
+        Array.from({ length: workerCount }, async (_, wIdx) => {
+          const client = poolClients[wIdx];
+          const slice = tasks.slice(wIdx * chunkSize, (wIdx + 1) * chunkSize);
+          for (const task of slice) {
+            if (opts.shouldCancel && opts.shouldCancel()) {
+              throw new Error("Analysis cancelled");
+            }
+            const pos = positions[task.idx];
+            const { evalItem, fromCache } = await searchOneOnClient(
+              client,
+              pos.fen,
+              task.depth,
+              task.multiPv
+            );
+            if (!fromCache) {
+              if (isDeepPass) deepSearched++;
+              else quickSearched++;
+            }
+            results[task.idx] = { ply: pos.ply, ...evalItem };
+            completedInPass++;
+            if (opts.onProgress && !isDeepPass) {
+              opts.onProgress(Math.min(total, skipped + completedInPass), total);
+            }
+          }
+        })
+      );
+    };
+
+    const fillForcedMoves = () => {
+      for (let i = total - 2; i >= 0; i--) {
+        if (!copyFromNext[i]) continue;
+        const nextEv = results[i + 1];
+        if (nextEv) {
+          results[i] = {
+            ply: positions[i].ply,
+            eval_cp: nextEv.eval_cp ?? null,
+            mate: nextEv.mate ?? null,
+            best_move_uci: forcedMoveUci[i],
+            pv_uci: forcedMoveUci[i] ? [forcedMoveUci[i]!] : [],
+            multipv: [
+              {
+                eval_cp: nextEv.eval_cp ?? null,
+                mate: nextEv.mate ?? null,
+                pv_uci: forcedMoveUci[i] ? [forcedMoveUci[i]!] : [],
+              },
+            ],
+          };
+        }
+      }
+    };
+
+    try {
+      // Pass 1: quick search
+      const pass1Tasks: Array<{ idx: number; depth: number; multiPv: number }> = [];
+      for (let i = 0; i < total; i++) {
+        if (isTerminal[i] || copyFromNext[i]) continue;
+        pass1Tasks.push({
+          idx: i,
+          depth: isBookPos[i] ? Math.min(10, quickDepth) : quickDepth,
+          multiPv: 1,
+        });
+      }
+      await runContiguousPool(pass1Tasks, false);
+      fillForcedMoves();
+
+      const pass1Evals: EvalInput[] = results.map(
+        (r, i) => r || { ply: positions[i].ply, eval_cp: 0, mate: null, best_move_uci: null, pv_uci: [], multipv: [] }
+      );
+      if (opts.onPass1Complete) {
+        opts.onPass1Complete(pass1Evals, { quickSearched, cacheHits, skipped });
+      }
+
+      // Pass 2: select positions needing deep MultiPV 2 search
+      const deepIndices = new Set<number>();
+      for (let i = 1; i < total; i++) {
+        if (isTerminal[i] || isBookPos[i]) continue;
+        const evBefore = results[i - 1];
+        const evAfter = results[i];
+        const move = moves[i - 1];
+        if (!evBefore || !evAfter || !move) continue;
+
+        const cpBefore = scoreToCpWhite(evBefore.eval_cp, evBefore.mate);
+        const cpAfter = scoreToCpWhite(evAfter.eval_cp, evAfter.mate);
+        const wBefore = cpToWinProbWhite(cpBefore);
+        const wAfter = cpToWinProbWhite(cpAfter);
+        const moverBefore = move.color === "white" ? wBefore : 100 - wBefore;
+        const moverAfter = move.color === "white" ? wAfter : 100 - wAfter;
+        const winLoss = Math.max(0, moverBefore - moverAfter);
+        const swing = Math.abs(wAfter - wBefore);
+
+        const playedNorm = (move.uci || "").trim().toLowerCase();
+        const bestNorm = (evBefore.best_move_uci || "").trim().toLowerCase();
+        const notBestWithLoss = Boolean(bestNorm && playedNorm !== bestNorm && winLoss >= 2.0);
+        const possibleBrillOrGreat =
+          swing >= 10.0 || isSacrificeMove(move.fen_before, move.uci);
+
+        if (notBestWithLoss || possibleBrillOrGreat) {
+          if (!isTerminal[i] && !copyFromNext[i] && !isBookPos[i]) {
+            deepIndices.add(i);
+          }
+          if (!isTerminal[i - 1] && !copyFromNext[i - 1] && !isBookPos[i - 1]) {
+            deepIndices.add(i - 1);
+          }
+        }
+      }
+
+      const pass2Tasks = Array.from(deepIndices)
+        .sort((a, b) => a - b)
+        .map((idx) => ({ idx, depth: deepDepth, multiPv: 2 }));
+
+      if (pass2Tasks.length > 0) {
+        await runContiguousPool(pass2Tasks, true);
+        fillForcedMoves();
+      }
+
+      const finalEvals: EvalInput[] = results.map(
+        (r, i) => r || { ply: positions[i].ply, eval_cp: 0, mate: null, best_move_uci: null, pv_uci: [], multipv: [] }
+      );
+      const totalMs = Math.round(performance.now() - startedAt);
+      const workerCount = Math.max(1, poolClients.length);
+      const msPerPos = total > 0 ? totalMs / total : 0;
+      const stats: FullGameReviewStats = {
+        totalMs,
+        quickSearched,
+        deepSearched,
+        cacheHits,
+        skipped,
+        workerCount,
+        msPerPos,
+      };
+      console.info(
+        `[ChessLab Review] ${total} positions in ${totalMs}ms (${msPerPos.toFixed(1)} ms/pos, workers=${workerCount}, quick=${quickSearched}, deep=${deepSearched}, cacheHits=${cacheHits}, skipped=${skipped})`
+      );
+      return { evaluations: finalEvals, stats };
+    } finally {
+      for (const extra of extraClients) {
+        extra.terminate();
       }
     }
-    return evaluations;
   }
 }
 

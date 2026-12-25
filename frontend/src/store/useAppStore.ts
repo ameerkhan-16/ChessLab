@@ -212,6 +212,13 @@ function getInitialActiveTab(): AppTab {
   return "analysis";
 }
 
+export function defaultReviewMovetimeMs(): number {
+  if (typeof navigator === "undefined") return 3000;
+  const ua = navigator.userAgent || "";
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  return isMobile ? 1500 : 3000;
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   user: null,
   authChecked: false,
@@ -240,6 +247,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     multiPv: 3,
     useMultiThread: false,
     autoAnalyze: true,
+    reviewSpeedPreset: (localStorage.getItem("chesslab_review_speed_preset") as any) || "balanced",
+    reviewMovetimeMs:
+      Number(localStorage.getItem("chesslab_review_movetime_ms")) || defaultReviewMovetimeMs(),
   },
   liveEval: null,
   engineAnalyzing: false,
@@ -352,6 +362,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (patch.engineId) writePersistedValue("chesslab_engine_id", patch.engineId);
       if (patch.profile) writePersistedValue("chesslab_engine_profile", patch.profile);
       if (patch.depth !== undefined) writePersistedValue("chesslab_engine_depth", String(patch.depth));
+      if (patch.reviewSpeedPreset) writePersistedValue("chesslab_review_speed_preset", patch.reviewSpeedPreset);
+      if (patch.reviewMovetimeMs !== undefined) {
+        writePersistedValue("chesslab_review_movetime_ms", String(patch.reviewMovetimeMs));
+      }
       return { engineSettings: next };
     }),
   setSoundEnabledPref: (enabled) => {
