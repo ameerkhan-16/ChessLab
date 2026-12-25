@@ -315,6 +315,7 @@ export function explainMoveLocally(params: {
     best: `${san} is the Best Move`,
     excellent: `${san} is Excellent`,
     good: `${san} is Good`,
+    tricky: `${san} is Tricky`,
     book: `${san} is a Book Move`,
     inaccuracy: `${san} is an Inaccuracy`,
     mistake: `${san} is a Mistake`,

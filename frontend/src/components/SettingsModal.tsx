@@ -22,9 +22,11 @@ import {
 } from "../lib/geminiClient";
 import { playChessSound, speakText } from "../lib/soundAndVoice";
 import {
+  getSavedUserRating,
   getServerUrl,
   isOfflineStandaloneMode,
   setOfflineStandaloneMode,
+  setSavedUserRating,
   setServerUrl,
   validateServerUrl,
   isPrivateHost,
@@ -71,6 +73,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
   const [serverUrlError, setServerUrlError] = useState<string | null>(null);
   const [serverUrlChecking, setServerUrlChecking] = useState(false);
   const [geminiKeyInput, setGeminiKeyInput] = useState(() => getStoredGeminiApiKey());
+  const [userRatingInput, setUserRatingInput] = useState<string>(() => {
+    const r = getSavedUserRating();
+    return r ? String(r) : "";
+  });
   const [geminiTestStatus, setGeminiTestStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [geminiTesting, setGeminiTesting] = useState(false);
   const apiKeySectionRef = useRef<HTMLDivElement | null>(null);
@@ -78,6 +84,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
   useEffect(() => {
     if (open) {
       setGeminiKeyInput(getStoredGeminiApiKey());
+      const r = getSavedUserRating();
+      setUserRatingInput(r ? String(r) : "");
       setGeminiTestStatus(null);
       if (settingsFocusSection === "api_key") {
         window.setTimeout(() => {
@@ -592,6 +600,52 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                   <span>{geminiTestStatus.message}</span>
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* Offline / Server Connection */}
+          <div className="space-y-2.5 pt-4 border-t border-slate-800">
+            <h3 className="text-sm font-semibold text-white">Review Profile Rating</h3>
+            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-slate-200 font-medium">Your Rating (Elo)</div>
+                <div className="text-[11px] text-slate-400">
+                  Used for rating-aware expected points &amp; Game Rating when a PGN has no Elo header.
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={100}
+                  max={3400}
+                  step={10}
+                  value={userRatingInput}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setUserRatingInput(val);
+                    const n = Number(val);
+                    if (!val.trim()) {
+                      setSavedUserRating(null);
+                    } else if (Number.isFinite(n) && n >= 100 && n <= 3400) {
+                      setSavedUserRating(n);
+                    }
+                  }}
+                  placeholder="e.g. 1200"
+                  className="w-28 h-8 px-2.5 rounded-md bg-slate-900 border border-slate-700 text-xs font-mono text-white"
+                />
+                {userRatingInput && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserRatingInput("");
+                      setSavedUserRating(null);
+                    }}
+                    className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 

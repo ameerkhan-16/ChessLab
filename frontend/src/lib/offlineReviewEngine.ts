@@ -6,6 +6,7 @@ import {
   MoveClassification,
   MoveRecord,
 } from "../types/chess";
+import { getSavedUserRating } from "./offlineStorage";
 
 const PIECE_CP: Record<string, number> = {
   p: 100,
@@ -37,21 +38,40 @@ export function tryScoreToCpWhite(evalCp: number | null | undefined, mate: numbe
   return Math.round(evalCp);
 }
 
-// v3.1 constants
-const WIN_PROB_K = 0.0025;
+// Chess.com-style rating-aware win probability constants (tunable)
+export const WIN_PROB_K = 0.0025;
 const CP_CLAMP = 3000;
 
-export function cpToWinProbWhite(cp: number): number {
-  const clamped = Math.max(-CP_CLAMP, Math.min(CP_CLAMP, cp));
-  return 100 / (1 + Math.exp(-WIN_PROB_K * clamped));
+export const RATING_K_BANDS: Array<{ maxRating: number; k: number }> = [
+  { maxRating: 800, k: 0.0014 },
+  { maxRating: 1200, k: 0.0018 },
+  { maxRating: 1600, k: 0.0022 },
+  { maxRating: 2000, k: 0.0026 },
+  { maxRating: 2400, k: 0.0031 },
+  { maxRating: Infinity, k: 0.0036 },
+];
+
+export function winProbKForRating(rating?: number | null): number {
+  if (rating === null || rating === undefined || !Number.isFinite(rating) || rating <= 0) {
+    return WIN_PROB_K;
+  }
+  for (const band of RATING_K_BANDS) {
+    if (rating < band.maxRating) return band.k;
+  }
+  return WIN_PROB_K;
 }
 
-// v3.1 constants
-const LORENTZ_ALPHA = 0.033;
+export function cpToWinProbWhite(cp: number, rating?: number | null): number {
+  const clamped = Math.max(-CP_CLAMP, Math.min(CP_CLAMP, cp));
+  const k = winProbKForRating(rating);
+  return 100 / (1 + Math.exp(-k * clamped));
+}
+
+// Per-move Lorentzian accuracy constants (tunable)
+export const LORENTZ_ALPHA = 0.033;
 const LORENTZ_EXPONENT = 2.0;
 const ACC_FLOOR = 1.0;
 const ACC_CAP = 100.0;
-const ROUND_DECIMALS = 2;
 
 export function moveAccuracyFromWinLoss(winLoss: number): number {
   // Lorentzian per-move accuracy: clamp(100 / (1 + alpha * winLoss^2), 1.0, 100.0)
@@ -200,46 +220,207 @@ export function isSacrificeMove(fenBefore: string, moveUci: string): boolean {
   }
 }
 
+const FILES = "abcdefgh";
+
+function getAttackedSquaresForPiece(
+  board: Chess,
+  fromSq: Square,
+  pieceType: string,
+  color: "w" | "b"
+): Square[] {
+  const f0 = FILES.indexOf(fromSq[0]);
+  const r0 = Number(fromSq[1]) - 1;
+  const targets: Square[] = [];
+  const addIfOnBoard = (f: number, r: number) => {
+    if (f >= 0 && f < 8 && r >= 0 && r < 8) {
+      targets.push(`${FILES[f]}${r + 1}` as Square);
+    }
+  };
+  const ray = (df: number, dr: number) => {
+    for (let step = 1; step < 8; step++) {
+      const f = f0 + df * step;
+      const r = r0 + dr * step;
+      if (f < 0 || f >= 8 || r < 0 || r >= 8) break;
+      const sq = `${FILES[f]}${r + 1}` as Square;
+      targets.push(sq);
+      if (board.get(sq)) break;
+    }
+  };
+
+  if (pieceType === "p") {
+    const dir = color === "w" ? 1 : -1;
+    addIfOnBoard(f0 - 1, r0 + dir);
+    addIfOnBoard(f0 + 1, r0 + dir);
+  } else if (pieceType === "n") {
+    for (const [df, dr] of [
+      [1, 2], [2, 1], [2, -1], [1, -2],
+      [-1, -2], [-2, -1], [-2, 1], [-1, 2],
+    ]) {
+      addIfOnBoard(f0 + df, r0 + dr);
+    }
+  } else if (pieceType === "b") {
+    for (const [df, dr] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) ray(df, dr);
+  } else if (pieceType === "r") {
+    for (const [df, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) ray(df, dr);
+  } else if (pieceType === "q") {
+    for (const [df, dr] of [
+      [1, 1], [1, -1], [-1, 1], [-1, -1],
+      [1, 0], [-1, 0], [0, 1], [0, -1],
+    ]) {
+      ray(df, dr);
+    }
+  }
+  return targets;
+}
+
 /**
- * Lichess-style game accuracy:
- * mean of (volatility-weighted average of move accuracies, harmonic mean of move accuracies).
+ * Returns true if `moveUci` creates a direct tactical threat (fork of 2+ valuable
+ * opponent pieces, or a mate-in-1 threat if the opponent passes).
+ */
+export function hasDirectTacticalThreat(fenBefore: string, moveUci: string): boolean {
+  try {
+    const board = new Chess(fenBefore);
+    const mover = board.turn();
+    const opp = mover === "w" ? "b" : "w";
+    const from = moveUci.slice(0, 2) as Square;
+    const to = moveUci.slice(2, 4) as Square;
+    const promo = moveUci.length > 4 ? moveUci[4] : undefined;
+    const mv = board.move({ from, to, promotion: promo });
+    if (!mv) return false;
+    if (board.isCheckmate()) return true;
+
+    const movedPiece = board.get(to);
+    if (movedPiece && movedPiece.color === mover) {
+      const attackerVal = PIECE_CP[movedPiece.type] || 0;
+      const attacked = getAttackedSquaresForPiece(board, to, movedPiece.type, mover);
+      let valuableTargets = 0;
+      for (const sq of attacked) {
+        const target = board.get(sq);
+        if (!target || target.color !== opp) continue;
+        const targetVal = PIECE_CP[target.type] || 0;
+        const isRoyalOrHeavy = target.type === "k" || target.type === "q" || target.type === "r";
+        const isUndefendedMinor = (target.type === "b" || target.type === "n") && !board.isAttacked(sq, opp);
+        const isHigherValue = targetVal > attackerVal;
+        if (isRoyalOrHeavy || isUndefendedMinor || isHigherValue) {
+          valuableTargets++;
+        }
+      }
+      if (valuableTargets >= 2) return true;
+    }
+
+    // Mate-in-1 threat check (if opponent is not currently in check, test flipping turn)
+    if (!board.inCheck()) {
+      const parts = board.fen().split(" ");
+      parts[1] = mover;
+      parts[3] = "-";
+      try {
+        const threatBoard = new Chess(parts.join(" "));
+        const followUps = threatBoard.moves({ verbose: true });
+        for (const f of followUps) {
+          threatBoard.move(f);
+          const mate = threatBoard.isCheckmate();
+          threatBoard.undo();
+          if (mate) return true;
+        }
+      } catch {
+        // ignore invalid flipped fen
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function losesMaterialOrAllowsMate(
+  fenBefore: string,
+  fenAfter: string,
+  moveUci: string,
+  color: "white" | "black",
+  effectiveMateAfter: number | null | undefined,
+  pvAfterUci?: string[]
+): boolean {
+  if (
+    effectiveMateAfter !== null &&
+    effectiveMateAfter !== undefined &&
+    ((color === "white" && effectiveMateAfter < 0) || (color === "black" && effectiveMateAfter > 0))
+  ) {
+    return true;
+  }
+  if (computeStaticExchangeEval(fenBefore, moveUci) <= -100) {
+    return true;
+  }
+  if (pvAfterUci && pvAfterUci.length > 0 && fenAfter) {
+    try {
+      const boardBefore = new Chess(fenBefore);
+      const mover = color === "white" ? "w" : "b";
+      const opp = mover === "w" ? "b" : "w";
+      const netBefore = materialBalance(boardBefore, mover) - materialBalance(boardBefore, opp);
+      const sim = new Chess(fenAfter);
+      const maxPlies = Math.min(4, pvAfterUci.length);
+      for (let i = 0; i < maxPlies; i++) {
+        const u = pvAfterUci[i];
+        if (!u || u.length < 4) break;
+        const m = sim.move({
+          from: u.slice(0, 2) as Square,
+          to: u.slice(2, 4) as Square,
+          promotion: u.length > 4 ? u[4] : undefined,
+        });
+        if (!m) break;
+        if (sim.isCheckmate() && sim.turn() === mover) return true;
+      }
+      const netAfter = materialBalance(sim, mover) - materialBalance(sim, opp);
+      if (netAfter - netBefore <= -100) return true;
+    } catch {
+      // ignore invalid fen/pv
+    }
+  }
+  return false;
+}
+
+/**
+ * Side game accuracy:
+ * 0.78 * volatility-weighted mean + 0.22 * harmonic mean of per-move Lorentzian accuracies.
  * Book moves are excluded.
  */
-export function computeLichessGameAccuracy(
+export function computeGameAccuracy(
   moveAccuracies: number[],
-  winProbsWhite: number[],
-  isBookFlags?: boolean[]
+  winProbsSeries: number[],
+  isBookFlags?: boolean[],
+  includeMask?: boolean[]
 ): number {
-  // v3.1: Power mean p = 0.30, exclude forced moves (legal_moves === 1) from denominator
   const n = moveAccuracies.length;
   if (n === 0) return 0.0;
 
-  const nonBookAccs: number[] = [];
-  const isStandardStart = false; // set by caller if needed
-  let bookAccCount = 0;
+  const windowSize = Math.max(2, Math.min(8, Math.round(winProbsSeries.length / 10)));
+  const plyWeights = winProbsSeries.map((_, i) => {
+    const start = Math.max(0, i - Math.floor(windowSize / 2));
+    const end = Math.min(winProbsSeries.length, start + windowSize);
+    const slice = winProbsSeries.slice(start, end);
+    if (slice.length < 2) return 1.0;
+    const mean = slice.reduce((a, b) => a + b, 0) / slice.length;
+    const variance = slice.reduce((sum, x) => sum + (x - mean) * (x - mean), 0) / slice.length;
+    return Math.max(1.0, Math.min(2.5, Math.sqrt(variance)));
+  });
 
+  const sideAccs: number[] = [];
+  const sideWeights: number[] = [];
   for (let i = 0; i < n; i++) {
-    if (isBookFlags?.[i]) {
-      bookAccCount++;
-      continue;
-    }
-    const acc = Math.max(ACC_FLOOR, Math.min(ACC_CAP, moveAccuracies[i]));
-    nonBookAccs.push(acc);
+    if (includeMask && !includeMask[i]) continue;
+    if (isBookFlags?.[i]) continue;
+    sideAccs.push(Math.max(0.0, Math.min(ACC_CAP, moveAccuracies[i])));
+    sideWeights.push(plyWeights[i] ?? 1.0);
   }
+  if (sideAccs.length === 0) return 100.0;
 
-  // Exclude forced moves (legal_moves === 1) from accuracy denominator
-  // This is handled by the caller passing only non-forced move accuracies
-
-  // Power mean with p = 0.30
-  if (nonBookAccs.length === 0) {
-    // If every move was a book move, report 100%
-    return 100.0;
-  }
-
-  const sumP = nonBookAccs.reduce((sum, a) => sum + Math.pow(a, ROUND_DECIMALS), 0);
-  const meanP = Math.pow(sumP / nonBookAccs.length, 1 / ROUND_DECIMALS);
-  const acc = Math.round(Math.max(ACC_FLOOR, Math.min(ACC_CAP, meanP)) * 100) / 100;
-  return acc;
+  const totalW = sideWeights.reduce((a, b) => a + b, 0);
+  const vwAvg =
+    totalW > 0
+      ? sideAccs.reduce((s, a, idx) => s + a * sideWeights[idx], 0) / totalW
+      : sideAccs.reduce((a, b) => a + b, 0) / sideAccs.length;
+  const harmSum = sideAccs.reduce((s, a) => s + 1.0 / Math.max(10.0, a), 0);
+  const harmMean = sideAccs.length / harmSum;
+  return Math.round(Math.max(0.0, Math.min(ACC_CAP, 0.78 * vwAvg + 0.22 * harmMean)) * 100) / 100;
 }
 
 export function formatGamePerformanceRange(rating: number, moveCount: number): string {
@@ -262,6 +443,31 @@ function uciToSan(fen: string, uci: string | null | undefined): string | null {
   }
 }
 
+// Tunable game rating constants
+export const RATING_EXPECTED_ACCURACY_BANDS: Array<{ maxRating: number; expectedAcc: number }> = [
+  { maxRating: 800, expectedAcc: 64.0 },
+  { maxRating: 1200, expectedAcc: 70.0 },
+  { maxRating: 1600, expectedAcc: 75.5 },
+  { maxRating: 2000, expectedAcc: 80.5 },
+  { maxRating: 2400, expectedAcc: 85.0 },
+  { maxRating: Infinity, expectedAcc: 89.5 },
+];
+export const GAME_RATING_STEP = 20.0;
+export const GAME_RATING_MAX_SWING = 600;
+
+export function expectedAccuracyForRating(rating: number): number {
+  for (const band of RATING_EXPECTED_ACCURACY_BANDS) {
+    if (rating < band.maxRating) return band.expectedAcc;
+  }
+  return 75.5;
+}
+
+function validElo(elo: number | null | undefined): number | null {
+  if (elo === null || elo === undefined || !Number.isFinite(elo)) return null;
+  if (elo < 200 || elo > 3200) return null;
+  return elo;
+}
+
 export function estimateGameRating(
   accuracy: number,
   acpl: number,
@@ -269,23 +475,30 @@ export function estimateGameRating(
   opponentElo?: number | null,
   resultForSide?: "win" | "loss" | "draw" | null,
   mistakeRate = 0,
-  blunderRate = 0
-): number | null {
+  blunderRate = 0,
+  playerElo?: number | null,
+  userSettingsRating?: number | null
+): number {
   const acc = Math.max(0.0, Math.min(100.0, accuracy));
+  const baseRating = validElo(playerElo) ?? validElo(userSettingsRating) ?? validElo(opponentElo);
 
-  // Anchored Elo mode: when valid Elo exists, use anchored formula
-  if (opponentElo && opponentElo >= 200 && opponentElo <= 3200) {
-    const refElo = opponentElo;
-    const expectedAcc = 66.40 + 0.00575 * refElo; // EXPECTED_ACC_INTERCEPT + EXPECTED_ACC_SLOPE * refElo
-    const ratingDelta = 45.0 * (acc - expectedAcc);
-    const perf = refElo + ratingDelta;
-    // 0 result bonus, clamped [100, 3400], rounded to nearest 10
+  if (baseRating !== null) {
+    const expectedAcc = expectedAccuracyForRating(baseRating);
+    const rawDelta = GAME_RATING_STEP * (acc - expectedAcc);
+    const clampedDelta = Math.max(-GAME_RATING_MAX_SWING, Math.min(GAME_RATING_MAX_SWING, rawDelta));
+    const perf = baseRating + clampedDelta;
     const rating = Math.round(perf / 10.0) * 10;
     return Math.max(100, Math.min(3400, rating));
   }
 
-  // Return null when unrated (no rough-estimate fallback unless explicitly flagged)
-  return null;
+  // ACPL-based fallback when neither PGN Elo nor Settings rating is available
+  const acplScore = 2400.0 - 520.0 * Math.log1p(Math.max(0.0, acpl) / 3.5);
+  const accScore = 200.0 + Math.pow(acc / 100.0, 2.2) * 2400.0;
+  let perf = 0.65 * acplScore + 0.35 * accScore;
+  const smoothedBlunderRate = moveCount > 0 && moveCount < 15 ? blunderRate * (moveCount / 15.0) : blunderRate;
+  perf -= Math.min(600.0, smoothedBlunderRate * 1100.0 + mistakeRate * 300.0);
+  const rating = Math.round(perf / 10.0) * 10;
+  return Math.max(100, Math.min(3400, rating));
 }
 
 export function detectOpeningFromEpds(
@@ -370,8 +583,10 @@ export function analyzeGameReviewLocal(
     whiteElo?: number | null;
     blackElo?: number | null;
     result?: string | null;
+    userRating?: number | null;
   } = {}
 ): { summary: GameReview["summary"]; moves_analysis: MoveAnalysis[] } {
+  const resolvedUserRating = opts.userRating === undefined ? getSavedUserRating() : opts.userRating;
   const evalByPly = new Map<number, EvalInput>();
   for (const e of evaluations) {
     evalByPly.set(Number(e.ply), e);
@@ -385,6 +600,7 @@ export function analyzeGameReviewLocal(
     best: 0,
     excellent: 0,
     good: 0,
+    tricky: 0,
     book: 0,
     inaccuracy: 0,
     mistake: 0,
@@ -450,8 +666,13 @@ export function analyzeGameReviewLocal(
         : -1
       : (evAfter.mate ?? null);
 
-    const winWhiteBefore = cpToWinProbWhite(cpWhiteBefore);
-    const winWhiteAfter = cpToWinProbWhite(cpWhiteAfter);
+    const moverRating =
+      validElo(color === "white" ? opts.whiteElo : opts.blackElo) ??
+      validElo(resolvedUserRating) ??
+      null;
+
+    const winWhiteBefore = cpToWinProbWhite(cpWhiteBefore, moverRating);
+    const winWhiteAfter = cpToWinProbWhite(cpWhiteAfter, moverRating);
 
     const winMoverBefore = color === "white" ? winWhiteBefore : 100.0 - winWhiteBefore;
     const winMoverAfter = color === "white" ? winWhiteAfter : 100.0 - winWhiteAfter;
@@ -470,8 +691,8 @@ export function analyzeGameReviewLocal(
     if (multipv.length >= 2) {
       const pv1Cp = scoreToCpWhite(multipv[0].eval_cp, multipv[0].mate);
       const pv2Cp = scoreToCpWhite(multipv[1].eval_cp, multipv[1].mate);
-      const w1 = color === "white" ? cpToWinProbWhite(pv1Cp) : 100.0 - cpToWinProbWhite(pv1Cp);
-      const w2 = color === "white" ? cpToWinProbWhite(pv2Cp) : 100.0 - cpToWinProbWhite(pv2Cp);
+      const w1 = color === "white" ? cpToWinProbWhite(pv1Cp, moverRating) : 100.0 - cpToWinProbWhite(pv1Cp, moverRating);
+      const w2 = color === "white" ? cpToWinProbWhite(pv2Cp, moverRating) : 100.0 - cpToWinProbWhite(pv2Cp, moverRating);
       secondBestGap = Math.max(0.0, w1 - w2);
     }
 
@@ -511,38 +732,73 @@ export function analyzeGameReviewLocal(
     const prevOppWasErr =
       prevMoveCls === "inaccuracy" || prevMoveCls === "mistake" || prevMoveCls === "blunder";
 
+    const isBeginner = moverRating !== null && moverRating < 1200;
+    const turnsLosingToEqual =
+      (isBestPlayed || effectiveWinLoss <= 2.0) &&
+      winMoverBefore < (isBeginner ? 35.0 : 30.0) &&
+      winMoverAfter >= 40.0;
+    const turnsEqualToWinning =
+      (isBestPlayed || effectiveWinLoss <= 2.0) &&
+      winMoverBefore >= 40.0 &&
+      winMoverBefore <= 60.0 &&
+      winMoverAfter > (isBeginner ? 65.0 : 70.0);
+    const isOnlyMove =
+      multipv.length >= 2 &&
+      (isBestPlayed || effectiveWinLoss <= 10.0) &&
+      secondBestGap >= (isBeginner ? 12.0 : 15.0);
+
+    const isTrickyPlayed =
+      !isBestPlayed &&
+      effectiveWinLoss > 2.0 &&
+      effectiveWinLoss <= 10.0 &&
+      (isSacrificeMove(fenBefore, moveItem.uci) || hasDirectTacticalThreat(fenBefore, moveItem.uci)) &&
+      !(
+        bestUci &&
+        (isSacrificeMove(fenBefore, bestUci) || hasDirectTacticalThreat(fenBefore, bestUci))
+      );
+
     let classification: MoveClassification;
     if (isCheckmateAfter) {
       classification = "best";
     } else if (isBookMove) {
       classification = "book";
     } else if (
-      (isBestPlayed || effectiveWinLoss <= 1.0) &&
-      winMoverBefore < 92.0 &&
-      winMoverAfter >= 55.0 &&
+      (isBestPlayed || effectiveWinLoss <= 2.0) &&
+      winMoverBefore < 90.0 &&
+      winMoverAfter >= 45.0 &&
       isSacrificeMove(fenBefore, moveItem.uci)
     ) {
       classification = "brilliant";
-    } else if ((isBestPlayed || effectiveWinLoss <= 1.5) && winMoverBefore <= 85.0 && secondBestGap >= 6.25) {
+    } else if (turnsLosingToEqual || turnsEqualToWinning || isOnlyMove) {
       classification = "great";
-    } else if (isBestPlayed || effectiveWinLoss <= 0.7) {
+    } else if (isBestPlayed || effectiveWinLoss <= 0.0) {
       classification = "best";
     } else if (
       (isForcedMateBefore && !isForcedMateAfter) ||
-      (prevOppWasErr && winMoverBefore >= 60.0 && effectiveWinLoss >= 11.0) ||
-      (winMoverBefore >= 68.0 && effectiveWinLoss >= 11.0 && winMoverAfter >= 40.0)
+      (prevOppWasErr && winMoverBefore >= 70.0 && effectiveWinLoss >= 10.0)
     ) {
       classification = "missed_win";
-    } else if (effectiveWinLoss <= 1.8) {
+    } else if (effectiveWinLoss <= 2.0) {
       classification = "excellent";
-    } else if (effectiveWinLoss <= 4.0) {
+    } else if (isTrickyPlayed) {
+      classification = "tricky";
+    } else if (effectiveWinLoss <= 5.0) {
       classification = "good";
-    } else if (effectiveWinLoss <= 7.5) {
+    } else if (effectiveWinLoss <= 10.0) {
       classification = "inaccuracy";
-    } else if (effectiveWinLoss <= 14.0) {
+    } else if (effectiveWinLoss <= 20.0) {
       classification = "mistake";
     } else {
-      classification = "blunder";
+      classification = losesMaterialOrAllowsMate(
+        fenBefore,
+        moveItem.fen_after,
+        moveItem.uci,
+        color,
+        effectiveMateAfter,
+        evAfter.pv_uci
+      )
+        ? "blunder"
+        : "mistake";
     }
 
     if (isBestPlayed && classification !== "book" && classification !== "brilliant" && classification !== "great") {
@@ -600,42 +856,25 @@ export function analyzeGameReviewLocal(
   const avg = (vals: number[]) =>
     vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : 0.0;
 
-  // Compute volatility weights over the FULL ply-by-ply win% series (not half-game slices)
+  // Compute side accuracy via computeGameAccuracy over the FULL ply-by-ply win% series
+  const allAccs = analyzedMoves.map((m) => m.accuracy);
   const fullWinSeries = analyzedMoves.map((m) =>
     m.color === "white" ? m.win_prob_after : 100.0 - m.win_prob_after
   );
-  const fullWindowSize = Math.max(2, Math.min(8, Math.round(fullWinSeries.length / 10)));
-  const plyWeights = fullWinSeries.map((_, i) => {
-    const start = Math.max(0, i - Math.floor(fullWindowSize / 2));
-    const end = Math.min(fullWinSeries.length, start + fullWindowSize);
-    const slice = fullWinSeries.slice(start, end);
-    if (slice.length < 2) return 1.0;
-    const mean = slice.reduce((a, b) => a + b, 0) / slice.length;
-    const variance = slice.reduce((sum, x) => sum + (x - mean) * (x - mean), 0) / slice.length;
-    return Math.max(1.0, Math.min(2.5, Math.sqrt(variance)));
-  });
+  const isBookFlags = analyzedMoves.map((m) => m.classification === "book");
 
-  const aggregateSideAccuracy = (side: "white" | "black") => {
-    const sideAccs: number[] = [];
-    const sideWeights: number[] = [];
-    for (let i = 0; i < analyzedMoves.length; i++) {
-      const m = analyzedMoves[i];
-      if (m.color !== side || m.classification === "book") continue;
-      sideAccs.push(Math.max(0.0, Math.min(100.0, m.accuracy)));
-      sideWeights.push(plyWeights[i]);
-    }
-    if (sideAccs.length === 0) return 100.0;
-    const totalW = sideWeights.reduce((a, b) => a + b, 0);
-    const vwAvg = totalW > 0
-      ? sideAccs.reduce((s, a, idx) => s + a * sideWeights[idx], 0) / totalW
-      : sideAccs.reduce((a, b) => a + b, 0) / sideAccs.length;
-    const harmSum = sideAccs.reduce((s, a) => s + 1.0 / Math.max(10.0, a), 0);
-    const harmMean = sideAccs.length / harmSum;
-    return Math.round(Math.max(0.0, Math.min(100.0, 0.78 * vwAvg + 0.22 * harmMean)) * 100) / 100;
-  };
-
-  const wAcc = aggregateSideAccuracy("white");
-  const bAcc = aggregateSideAccuracy("black");
+  const wAcc = computeGameAccuracy(
+    allAccs,
+    fullWinSeries,
+    isBookFlags,
+    analyzedMoves.map((m) => m.color === "white")
+  );
+  const bAcc = computeGameAccuracy(
+    allAccs,
+    fullWinSeries,
+    isBookFlags,
+    analyzedMoves.map((m) => m.color === "black")
+  );
   const wAcpl = avg(cpls.white);
   const bAcpl = avg(cpls.black);
   const wRes =
@@ -709,20 +948,26 @@ export function analyzeGameReviewLocal(
       wAcc,
       wAcpl,
       accuracies.white.length,
-      opts.blackElo,
+      null,
       wRes,
       accuracies.white.length ? counts.white.mistake / accuracies.white.length : 0,
-      accuracies.white.length ? counts.white.blunder / accuracies.white.length : 0
+      accuracies.white.length ? counts.white.blunder / accuracies.white.length : 0,
+      opts.whiteElo,
+      resolvedUserRating
     ),
     black_estimated_rating: estimateGameRating(
       bAcc,
       bAcpl,
       accuracies.black.length,
-      opts.whiteElo,
+      null,
       bRes,
       accuracies.black.length ? counts.black.mistake / accuracies.black.length : 0,
-      accuracies.black.length ? counts.black.blunder / accuracies.black.length : 0
+      accuracies.black.length ? counts.black.blunder / accuracies.black.length : 0,
+      opts.blackElo,
+      resolvedUserRating
     ),
+    white_rating_estimated: validElo(opts.whiteElo) === null && validElo(resolvedUserRating) === null,
+    black_rating_estimated: validElo(opts.blackElo) === null && validElo(resolvedUserRating) === null,
     classifications: counts,
     phase_breakdown: {
       white: {

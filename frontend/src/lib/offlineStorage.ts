@@ -11,6 +11,7 @@ export const STORAGE_KEYS = {
   GEMINI_API_KEY: "chesslab_gemini_api_key",
   CHESSCOM_USERNAME: "chesslab_chesscom_username",
   LICHESS_USERNAME: "chesslab_lichess_username",
+  USER_RATING: "chesslab_user_rating",
   SOLVED_PUZZLES: "chesslab_solved_puzzle_ids",
   PENDING_PUZZLES: "chesslab_pending_puzzle_ids",
   PUZZLE_STARS: "chesslab_puzzle_stars",
@@ -33,6 +34,7 @@ export const MIRRORED_PERSISTENCE_KEYS: string[] = [
   STORAGE_KEYS.GEMINI_API_KEY,
   STORAGE_KEYS.CHESSCOM_USERNAME,
   STORAGE_KEYS.LICHESS_USERNAME,
+  STORAGE_KEYS.USER_RATING,
   STORAGE_KEYS.SOLVED_PUZZLES,
   STORAGE_KEYS.PENDING_PUZZLES,
   STORAGE_KEYS.PUZZLE_STARS,
@@ -107,6 +109,22 @@ export function getSavedLichessUsername(): string {
 export function setSavedLichessUsername(username: string): void {
   const clean = username.trim();
   if (clean) safeLsSet(STORAGE_KEYS.LICHESS_USERNAME, clean);
+}
+
+export function getSavedUserRating(): number | null {
+  const raw = safeLsGet(STORAGE_KEYS.USER_RATING);
+  if (!raw) return null;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 100 || parsed > 3400) return null;
+  return Math.round(parsed);
+}
+
+export function setSavedUserRating(rating: number | null): void {
+  if (rating === null || !Number.isFinite(rating) || rating < 100 || rating > 3400) {
+    safeLsRemove(STORAGE_KEYS.USER_RATING);
+    return;
+  }
+  safeLsSet(STORAGE_KEYS.USER_RATING, String(Math.round(rating)));
 }
 
 export function getLocalPinHash(): string {

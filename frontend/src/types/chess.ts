@@ -4,6 +4,7 @@ export type MoveClassification =
   | "best"
   | "excellent"
   | "good"
+  | "tricky"
   | "book"
   | "inaccuracy"
   | "mistake"
@@ -177,6 +178,8 @@ export interface GameReviewSummary {
   black_acpl: number;
   white_estimated_rating?: number | null;
   black_estimated_rating?: number | null;
+  white_rating_estimated?: boolean;
+  black_rating_estimated?: boolean;
   classifications: {
     white: Record<MoveClassification, number>;
     black: Record<MoveClassification, number>;

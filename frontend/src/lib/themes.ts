@@ -169,6 +169,15 @@ export const CLASSIFICATION_META: Record<
     solidBg: "#95AF8A",
     border: "rgba(149, 175, 138, 0.42)",
   },
+  tricky: {
+    label: "Tricky",
+    symbol: "⚡",
+    shortIcon: "⚡",
+    color: "#9333EA",
+    bg: "rgba(147, 51, 234, 0.15)",
+    solidBg: "#9333EA",
+    border: "rgba(147, 51, 234, 0.45)",
+  },
   book: {
     label: "Book",
     symbol: "Bk",

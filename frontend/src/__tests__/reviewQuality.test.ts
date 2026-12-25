@@ -2,24 +2,24 @@ import { describe, expect, it } from "vitest";
 import { classifyLiveMove, estimateGameRatingClient, moveAccuracyFromWinLoss } from "../lib/liveClassifier";
 import {
   analyzeGameReviewLocal,
-  computeLichessGameAccuracy,
+  computeGameAccuracy,
   computeStaticExchangeEval,
+  cpToWinProbWhite,
   estimateGameRating,
   formatGamePerformanceRange,
   isSacrificeMove,
 } from "../lib/offlineReviewEngine";
 
 describe("Phase 3 game review quality", () => {
-  it("computes Lichess-style accuracy as mean of volatility-weighted average and harmonic mean, excluding book moves", () => {
+  it("computes side game accuracy via computeGameAccuracy (0.78 volatility-weighted + 0.22 harmonic mean), excluding book moves", () => {
     // 2 book moves with low accuracy must not drag down non-book accuracy
-    const acc = computeLichessGameAccuracy([20, 30, 95, 95], [50, 50, 50, 55], [true, true, false, false]);
+    const acc = computeGameAccuracy([20, 30, 95, 95], [50, 50, 50, 55], [true, true, false, false]);
     expect(acc).toBe(95);
 
-    // Mixed accuracies with v3.1 Lorentzian + power mean p=0.30
-    const mixed = computeLichessGameAccuracy([100, 100, 40], [50, 52, 70], [false, false, false]);
-    const plainAvg = (100 + 100 + 40) / 3;
-    // Under v3.1 power mean p=0.30, mixed may exceed plainAvg (unlike old harmonic mean)
+    // Mixed accuracies with Lorentzian + volatility/harmonic blend
+    const mixed = computeGameAccuracy([100, 100, 40], [50, 52, 70], [false, false, false]);
     expect(mixed).toBeGreaterThan(40);
+    expect(mixed).toBeLessThan(95);
   });
 
   it("always classifies book moves as book first and only uses missed_win for genuine misses", () => {
@@ -255,7 +255,7 @@ describe("Phase 3 game review quality", () => {
     // 10-move blunder-heavy side with frequent 15–30% win% drops
     const moveAccs = [92, 42, 18, 25, 85, 22, 15, 30, 75, 20];
     const winProbs = [50, 35, 18, 12, 10, 6, 4, 2, 2, 1];
-    const gameAcc = computeLichessGameAccuracy(moveAccs, winProbs);
+    const gameAcc = computeGameAccuracy(moveAccs, winProbs);
     expect(gameAcc).toBeLessThan(60);
 
     // v3.1 Lorentzian accuracy: 100 / (1 + 0.033 * 25^2) ≈ 4.62
@@ -283,14 +283,14 @@ describe("Phase 3 game review quality", () => {
   it("single-blunder 20-move game stays >= 70% accuracy, and short 10-move single-blunder stays realistic", () => {
     // 19 solid moves (95%) + 1 blunder (2%)
     const solid19 = Array.from({ length: 19 }, () => 95);
-    const acc20 = computeLichessGameAccuracy(
+    const acc20 = computeGameAccuracy(
       [...solid19, 2],
       Array.from({ length: 20 }, (_, i) => (i < 19 ? 52 + (i % 3) : 15))
     );
     expect(acc20).toBeGreaterThanOrEqual(70);
 
     // 10-move game with 9 solid moves + 1 blunder (matching Daniel-Ich profile)
-    const acc10 = computeLichessGameAccuracy(
+    const acc10 = computeGameAccuracy(
       [94, 92, 90, 95, 88, 91, 86, 85, 90, 5],
       [50, 51, 52, 50, 53, 55, 56, 54, 55, 18]
     );
@@ -366,5 +366,88 @@ describe("Phase 3 game review quality", () => {
     );
     expect(rev.summary.white_accuracy).toBeGreaterThan(0);
     expect(rev.summary.black_accuracy).toBeGreaterThan(0);
+  });
+
+  it("applies Chess.com-style thresholds, rating-aware win prob, non-material blunder downgrade, and Tricky/Miss/Estimated rating", () => {
+    // Rating-aware win probability: lower rating has flatter curve
+    expect(cpToWinProbWhite(200, 700)).toBeLessThan(cpToWinProbWhite(200, 2200));
+
+    // Non-engine move losing 0.5% is Excellent (not Best)
+    const startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const afterE4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
+    const rev1 = analyzeGameReviewLocal(
+      [
+        {
+          ply: 1,
+          move_number: 1,
+          color: "white",
+          san: "d4",
+          uci: "d2d4",
+          fen_before: startFen,
+          fen_after: "rnbqkbnr/pppppppp/8/8/3P4/8/PPPP1PPP/RNBQKBNR b KQkq d3 0 1",
+          epd_before: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -",
+          epd_after: "rnbqkbnr/pppppppp/8/8/3P4/8/PPPP1PPP/RNBQKBNR b KQkq -",
+        },
+      ],
+      [
+        { ply: 0, eval_cp: 20, best_move_uci: "e2e4", pv_uci: ["e2e4"] },
+        { ply: 1, eval_cp: 12, best_move_uci: "d7d5", pv_uci: ["d7d5"] },
+      ],
+      {},
+      { userRating: null }
+    );
+    expect(rev1.moves_analysis[0].classification).toBe("excellent");
+    expect(rev1.summary.white_rating_estimated).toBe(true);
+    expect(rev1.summary.white_estimated_rating).toBeGreaterThan(100);
+
+    // Move over blunder threshold (>20% win drop) that loses no material & allows no forced mate -> Mistake
+    const rev2 = analyzeGameReviewLocal(
+      [
+        {
+          ply: 1,
+          move_number: 1,
+          color: "white",
+          san: "e4",
+          uci: "e2e4",
+          fen_before: startFen,
+          fen_after: afterE4,
+          epd_before: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -",
+          epd_after: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -",
+        },
+      ],
+      [
+        { ply: 0, eval_cp: 200, best_move_uci: "d2d4", pv_uci: ["d2d4"] },
+        { ply: 1, eval_cp: -200, best_move_uci: "e7e5", pv_uci: ["e7e5"] },
+      ],
+      {},
+      { whiteElo: 1800 }
+    );
+    expect(rev2.moves_analysis[0].classification).toBe("mistake");
+    expect(rev2.summary.white_rating_estimated).toBe(false);
+    expect(Math.abs((rev2.summary.white_estimated_rating ?? 0) - 1800)).toBeLessThanOrEqual(600);
+
+    // Tricky move: Good/Inaccuracy with fork threat where best move is not a threat
+    const forkFen = "8/2k1q3/8/8/8/4N3/8/K7 w - - 0 1";
+    const rev3 = analyzeGameReviewLocal(
+      [
+        {
+          ply: 1,
+          move_number: 1,
+          color: "white",
+          san: "Nd5+",
+          uci: "e3d5",
+          fen_before: forkFen,
+          fen_after: "8/2k1q3/8/3N4/8/8/8/K7 b - - 1 1",
+          epd_before: "8/2k1q3/8/8/8/4N3/8/K7 w - -",
+          epd_after: "8/2k1q3/8/3N4/8/8/8/K7 b - -",
+        },
+      ],
+      [
+        { ply: 0, eval_cp: 0, best_move_uci: "a1b1", pv_uci: ["a1b1"] },
+        { ply: 1, eval_cp: -50, best_move_uci: "e5d5", pv_uci: ["e5d5"] },
+      ],
+      {}
+    );
+    expect(rev3.moves_analysis[0].classification).toBe("tricky");
   });
 });

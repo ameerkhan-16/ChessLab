@@ -1,6 +1,15 @@
 import { Chess } from "chess.js";
 import { MoveAnalysis, MoveClassification } from "../types/chess";
-import { isSacrificeMove } from "./offlineReviewEngine";
+import {
+  computeStaticExchangeEval,
+  cpToWinProbWhite as reviewCpToWinProbWhite,
+  estimateGameRating,
+  hasDirectTacticalThreat,
+  isSacrificeMove,
+  moveAccuracyFromWinLoss as reviewMoveAccuracyFromWinLoss,
+  scoreToCpWhite as reviewScoreToCpWhite,
+  tryScoreToCpWhite as reviewTryScoreToCpWhite,
+} from "./offlineReviewEngine";
 
 // Phase detection matching offlineReviewEngine.ts v3.1
 function determinePhase(fen: string, ply: number): "opening" | "middlegame" | "endgame" {
@@ -20,42 +29,11 @@ function determinePhase(fen: string, ply: number): "opening" | "middlegame" | "e
   return "middlegame";
 }
 
-// v3.1 constants
-const WIN_PROB_K = 0.0025;
-const CP_CLAMP = 3000;
+export const scoreToCpWhite = reviewScoreToCpWhite;
+export const tryScoreToCpWhite = reviewTryScoreToCpWhite;
+export const cpToWinProbWhite = reviewCpToWinProbWhite;
 
-export function scoreToCpWhite(evalCp: number | null | undefined, mate: number | null | undefined): number {
-  if (mate !== null && mate !== undefined) {
-    return mate > 0 ? 10000 : -10000;
-  }
-  return evalCp ?? 0;
-}
-
-export function tryScoreToCpWhite(evalCp: number | null | undefined, mate: number | null | undefined): number | null {
-  if (mate !== null && mate !== undefined) {
-    return mate > 0 ? 10000 : -10000;
-  }
-  if (evalCp === null || evalCp === undefined || isNaN(evalCp)) return null;
-  return evalCp;
-}
-
-export function cpToWinProbWhite(cpWhite: number): number {
-  const clamped = Math.max(-CP_CLAMP, Math.min(CP_CLAMP, cpWhite));
-  return 100 / (1 + Math.exp(-WIN_PROB_K * clamped));
-}
-
-const LORENTZ_ALPHA = 0.033;
-const LORENTZ_EXPONENT = 2.0;
-const ACC_FLOOR = 1.0;
-const ACC_CAP = 100.0;
-
-export function moveAccuracyFromWinLoss(winLoss: number): number {
-  // Lorentzian per-move accuracy: clamp(100 / (1 + alpha * winLoss^2), 1.0, 100.0)
-  // Checkmate delivery = 100.0
-  if (winLoss <= 0) return 100.0;
-  const raw = 100 / (1 + LORENTZ_ALPHA * Math.pow(winLoss, LORENTZ_EXPONENT));
-  return Math.round(Math.max(ACC_FLOOR, Math.min(ACC_CAP, raw)) * 100) / 100;
-}
+export const moveAccuracyFromWinLoss = reviewMoveAccuracyFromWinLoss;
 
 export function estimateGameRatingClient(
   accuracy: number,
@@ -64,23 +42,21 @@ export function estimateGameRatingClient(
   opponentElo?: number | null,
   resultForSide?: "win" | "loss" | "draw" | null,
   mistakeRate = 0,
-  blunderRate = 0
+  blunderRate = 0,
+  playerElo?: number | null,
+  userSettingsRating?: number | null
 ): number | null {
-  const acc = Math.max(0.0, Math.min(100.0, accuracy));
-
-  // Anchored Elo mode: when valid Elo exists, use anchored formula
-  if (opponentElo && opponentElo >= 200 && opponentElo <= 3200) {
-    const refElo = opponentElo;
-    const expectedAcc = 66.40 + 0.00575 * refElo; // EXPECTED_ACC_INTERCEPT + EXPECTED_ACC_SLOPE * refElo
-    const ratingDelta = 45.0 * (acc - expectedAcc);
-    const perf = refElo + ratingDelta;
-    // 0 result bonus, clamped [100, 3400], rounded to nearest 10
-    const rating = Math.round(perf / 10.0) * 10;
-    return Math.max(100, Math.min(3400, rating));
-  }
-
-  // Return null when unrated (no rough-estimate fallback unless explicitly flagged)
-  return null;
+  return estimateGameRating(
+    accuracy,
+    acpl,
+    moveCount,
+    opponentElo,
+    resultForSide,
+    mistakeRate,
+    blunderRate,
+    playerElo,
+    userSettingsRating
+  );
 }
 
 export function classifyLiveMove(params: {
@@ -153,37 +129,60 @@ export function classifyLiveMove(params: {
     params.prevOpponentClassification === "blunder";
 
   let classification: MoveClassification;
+  const allowsForcedMate =
+    effectiveMateAfter !== null &&
+    effectiveMateAfter !== undefined &&
+    ((params.color === "white" && effectiveMateAfter < 0) || (params.color === "black" && effectiveMateAfter > 0));
+  const isTrickyPlayed =
+    !isBest &&
+    effectiveWinLoss > 2.0 &&
+    effectiveWinLoss <= 10.0 &&
+    (isSacrificeMove(params.fenBefore, params.moveUci) || hasDirectTacticalThreat(params.fenBefore, params.moveUci)) &&
+    !(
+      params.bestMoveUciBefore &&
+      (isSacrificeMove(params.fenBefore, params.bestMoveUciBefore) ||
+        hasDirectTacticalThreat(params.fenBefore, params.bestMoveUciBefore))
+    );
+
   if (isCheckmateAfter) {
     classification = "best";
   } else if (params.inBook && winLoss <= 30.0) {
     classification = "book";
   } else if (
-    (isBest || effectiveWinLoss <= 1.0) &&
-    winMoverBefore < 92.0 &&
-    winMoverAfter >= 55.0 &&
+    (isBest || effectiveWinLoss <= 2.0) &&
+    winMoverBefore < 90.0 &&
+    winMoverAfter >= 45.0 &&
     isSacrificeMove(params.fenBefore, params.moveUci)
   ) {
     classification = "brilliant";
-  } else if ((isBest || effectiveWinLoss <= 1.5) && winMoverBefore <= 85 && secondGap >= 8.0) {
+  } else if (
+    ((isBest || effectiveWinLoss <= 2.0) && winMoverBefore < 30.0 && winMoverAfter >= 40.0) ||
+    ((isBest || effectiveWinLoss <= 2.0) && winMoverBefore >= 40.0 && winMoverBefore <= 60.0 && winMoverAfter > 70.0) ||
+    ((isBest || effectiveWinLoss <= 10.0) && secondGap >= 15.0)
+  ) {
     classification = "great";
-  } else if (isBest || effectiveWinLoss <= 1.0) {
+  } else if (isBest || effectiveWinLoss <= 0.0) {
     classification = "best";
   } else if (
     (isForcedMateBefore && !isForcedMateAfter) ||
-    (prevOppWasErr && winMoverBefore >= 60.0 && effectiveWinLoss >= 15.0) ||
-    (winMoverBefore >= 68.0 && effectiveWinLoss >= 15.0 && winMoverAfter >= 40.0)
+    (prevOppWasErr && winMoverBefore >= 70.0 && effectiveWinLoss >= 10.0)
   ) {
     classification = "missed_win";
-  } else if (effectiveWinLoss <= 2.5) {
+  } else if (effectiveWinLoss <= 2.0) {
     classification = "excellent";
-  } else if (effectiveWinLoss <= 5.5) {
+  } else if (isTrickyPlayed) {
+    classification = "tricky";
+  } else if (effectiveWinLoss <= 5.0) {
     classification = "good";
-  } else if (effectiveWinLoss <= 10.5) {
+  } else if (effectiveWinLoss <= 10.0) {
     classification = "inaccuracy";
   } else if (effectiveWinLoss <= 20.0) {
     classification = "mistake";
   } else {
-    classification = "blunder";
+    classification =
+      allowsForcedMate || computeStaticExchangeEval(params.fenBefore, params.moveUci) <= -100
+        ? "blunder"
+        : "mistake";
   }
 
   let acc = moveAccuracyFromWinLoss(effectiveWinLoss);

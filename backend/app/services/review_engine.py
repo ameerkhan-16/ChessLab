@@ -57,23 +57,59 @@ def try_score_to_cp_white(eval_cp: Optional[int], mate: Optional[int]) -> Option
     return int(eval_cp)
 
 
-def cp_to_win_prob_white(cp: int) -> float:
-    clamped = max(-3000, min(3000, cp))
-    return 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-0.00368208 * clamped)) - 1.0)
+WIN_PROB_K = 0.0025
+CP_CLAMP = 3000
+
+RATING_K_BANDS = [
+    (800, 0.0014),
+    (1200, 0.0018),
+    (1600, 0.0022),
+    (2000, 0.0026),
+    (2400, 0.0031),
+    (float("inf"), 0.0036),
+]
+
+LORENTZ_ALPHA = 0.033
+LORENTZ_EXPONENT = 2.0
+ACC_FLOOR = 1.0
+ACC_CAP = 100.0
+
+RATING_EXPECTED_ACCURACY_BANDS = [
+    (800, 64.0),
+    (1200, 70.0),
+    (1600, 75.5),
+    (2000, 80.5),
+    (2400, 85.0),
+    (float("inf"), 89.5),
+]
+GAME_RATING_STEP = 20.0
+GAME_RATING_MAX_SWING = 600
+
+
+def win_prob_k_for_rating(rating: Optional[int] = None) -> float:
+    if rating is None or rating <= 0:
+        return WIN_PROB_K
+    for max_rating, k in RATING_K_BANDS:
+        if rating < max_rating:
+            return k
+    return WIN_PROB_K
+
+
+def cp_to_win_prob_white(cp: int, rating: Optional[int] = None) -> float:
+    clamped = max(-CP_CLAMP, min(CP_CLAMP, cp))
+    k = win_prob_k_for_rating(rating)
+    return 100.0 / (1.0 + math.exp(-k * clamped))
 
 
 def move_accuracy_from_win_loss(win_loss: float) -> float:
     if win_loss <= 0:
         return 100.0
-    raw = 103.1668 * math.exp(-0.04354 * win_loss) - 3.1669 + 1.0
-    return round(max(0.0, min(100.0, raw)), 2)
+    raw = 100.0 / (1.0 + LORENTZ_ALPHA * (win_loss ** LORENTZ_EXPONENT))
+    return round(max(ACC_FLOOR, min(ACC_CAP, raw)), 2)
 
 
 def move_accuracy_with_context(win_loss: float, win_before: float, effective_cp_loss: int) -> float:
-    acc = move_accuracy_from_win_loss(win_loss)
-    if win_before <= 25.0 and win_loss < 8.0 and effective_cp_loss >= 80:
-        acc = max(0.0, acc - min(55.0, (effective_cp_loss - 50) * 0.14))
-    return round(acc, 2)
+    return move_accuracy_from_win_loss(win_loss)
 
 
 def _material_balance(board: chess.Board, color: chess.Color) -> int:
@@ -153,6 +189,87 @@ def _is_sacrifice_move(fen_before: str, move_uci: str) -> bool:
         return False
 
 
+def _has_direct_tactical_threat(fen_before: str, move_uci: str) -> bool:
+    try:
+        board = chess.Board(fen_before)
+        mover = board.turn
+        move = chess.Move.from_uci(move_uci)
+        if move not in board.legal_moves:
+            return False
+        board.push(move)
+        if board.is_checkmate():
+            return True
+
+        moved_piece = board.piece_at(move.to_square)
+        if moved_piece and moved_piece.color == mover:
+            attacker_val = PIECE_CP[moved_piece.piece_type]
+            valuable_targets = 0
+            for sq in board.attacks(move.to_square):
+                target = board.piece_at(sq)
+                if not target or target.color == mover:
+                    continue
+                target_val = PIECE_CP[target.piece_type]
+                is_royal_or_heavy = target.piece_type in (chess.KING, chess.QUEEN, chess.ROOK)
+                is_undefended_minor = target.piece_type in (chess.BISHOP, chess.KNIGHT) and not board.attackers(not mover, sq)
+                is_higher = target_val > attacker_val
+                if is_royal_or_heavy or is_undefended_minor or is_higher:
+                    valuable_targets += 1
+            if valuable_targets >= 2:
+                return True
+
+        if not board.is_check():
+            threat_board = board.copy(stack=False)
+            threat_board.turn = mover
+            threat_board.ep_square = None
+            for f in threat_board.legal_moves:
+                threat_board.push(f)
+                is_mate = threat_board.is_checkmate()
+                threat_board.pop()
+                if is_mate:
+                    return True
+        return False
+    except Exception:
+        return False
+
+
+def _loses_material_or_allows_mate(
+    fen_before: str,
+    fen_after: str,
+    move_uci: str,
+    color: str,
+    effective_mate_after: Optional[int],
+    pv_after_uci: Optional[List[str]] = None,
+) -> bool:
+    if effective_mate_after is not None and (
+        (color == "white" and effective_mate_after < 0)
+        or (color == "black" and effective_mate_after > 0)
+    ):
+        return True
+    if _compute_static_exchange_eval(fen_before, move_uci) <= -100:
+        return True
+    if pv_after_uci and fen_after:
+        try:
+            board_before = chess.Board(fen_before)
+            mover = chess.WHITE if color == "white" else chess.BLACK
+            net_before = _material_balance(board_before, mover) - _material_balance(board_before, not mover)
+            sim = chess.Board(fen_after)
+            for u in pv_after_uci[:4]:
+                if not u or len(u) < 4:
+                    break
+                mv = chess.Move.from_uci(u)
+                if mv not in sim.legal_moves:
+                    break
+                sim.push(mv)
+                if sim.is_checkmate() and sim.turn == mover:
+                    return True
+            net_after = _material_balance(sim, mover) - _material_balance(sim, not mover)
+            if net_after - net_before <= -100:
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def _uci_to_san(fen: str, uci: Optional[str]) -> Optional[str]:
     if not uci:
         return None
@@ -166,6 +283,19 @@ def _uci_to_san(fen: str, uci: Optional[str]) -> Optional[str]:
     return None
 
 
+def _valid_elo(elo: Optional[int]) -> Optional[int]:
+    if elo is None or elo < 200 or elo > 3200:
+        return None
+    return int(elo)
+
+
+def _expected_accuracy_for_rating(rating: int) -> float:
+    for max_rating, expected_acc in RATING_EXPECTED_ACCURACY_BANDS:
+        if rating < max_rating:
+            return expected_acc
+    return 75.5
+
+
 def estimate_game_rating(
     accuracy: float,
     acpl: float,
@@ -174,27 +304,28 @@ def estimate_game_rating(
     result_for_side: Optional[str] = None,
     mistake_rate: float = 0.0,
     blunder_rate: float = 0.0,
+    player_elo: Optional[int] = None,
+    user_settings_rating: Optional[int] = None,
 ) -> int:
-    """Estimate single-game performance rating (200-3000) matching offlineReviewEngine.ts."""
+    """Estimate single-game rating matching offlineReviewEngine.ts."""
     acc = max(0.0, min(100.0, accuracy))
-    acc_score = 100.0 + ((acc / 100.0) ** 2.35) * 2650.0
-    acpl_score = 2500.0 - 540.0 * math.log1p(max(0.0, acpl) / 3.5)
-    perf = 0.62 * acc_score + 0.38 * acpl_score
+    base_rating = _valid_elo(player_elo) or _valid_elo(user_settings_rating) or _valid_elo(opponent_elo)
+
+    if base_rating is not None:
+        expected_acc = _expected_accuracy_for_rating(base_rating)
+        raw_delta = GAME_RATING_STEP * (acc - expected_acc)
+        clamped_delta = max(-GAME_RATING_MAX_SWING, min(GAME_RATING_MAX_SWING, raw_delta))
+        perf = base_rating + clamped_delta
+        return int(max(100, min(3400, round(perf / 10.0) * 10)))
+
+    acpl_score = 2400.0 - 520.0 * math.log1p(max(0.0, acpl) / 3.5)
+    acc_score = 200.0 + ((acc / 100.0) ** 2.2) * 2400.0
+    perf = 0.65 * acpl_score + 0.35 * acc_score
     smoothed_blunder_rate = (
         blunder_rate * (move_count / 15.0) if (0 < move_count < 15) else blunder_rate
     )
-    perf -= min(700.0, smoothed_blunder_rate * 1400.0 + mistake_rate * 380.0)
-
-    if opponent_elo and 200 <= opponent_elo <= 3200:
-        res_bonus = 90.0 if result_for_side == "win" else -80.0 if result_for_side == "loss" else 5.0
-        perf = 0.85 * perf + 0.15 * (opponent_elo + res_bonus)
-
-    if move_count < 10 and accuracy >= 60.0:
-        weight = max(0.45, move_count / 10.0)
-        baseline = float(opponent_elo) if (opponent_elo and 200 <= opponent_elo <= 3200) else 1200.0
-        perf = weight * perf + (1.0 - weight) * baseline
-
-    return int(max(200, min(3000, round(perf / 10.0) * 10)))
+    perf -= min(600.0, smoothed_blunder_rate * 1100.0 + mistake_rate * 300.0)
+    return int(max(100, min(3400, round(perf / 10.0) * 10)))
 
 
 def analyze_game_review(
@@ -206,6 +337,7 @@ def analyze_game_review(
     white_elo: Optional[int] = None,
     black_elo: Optional[int] = None,
     result: Optional[str] = None,
+    user_rating: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Compute full Chess.com-style game review from per-ply Stockfish evaluations.
 
@@ -233,8 +365,8 @@ def analyze_game_review(
         })
 
     counts = {
-        "white": {k: 0 for k in ("brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "blunder", "missed_win")},
-        "black": {k: 0 for k in ("brilliant", "great", "best", "excellent", "good", "book", "inaccuracy", "mistake", "blunder", "missed_win")},
+        "white": {k: 0 for k in ("brilliant", "great", "best", "excellent", "good", "tricky", "book", "inaccuracy", "mistake", "blunder", "missed_win")},
+        "black": {k: 0 for k in ("brilliant", "great", "best", "excellent", "good", "tricky", "book", "inaccuracy", "mistake", "blunder", "missed_win")},
     }
     accuracies = {"white": [], "black": []}
     cpls = {"white": [], "black": []}
@@ -275,8 +407,9 @@ def analyze_game_review(
             else ev_after.get("mate")
         )
 
-        win_white_before = cp_to_win_prob_white(cp_white_before)
-        win_white_after = cp_to_win_prob_white(cp_white_after)
+        mover_rating = _valid_elo(white_elo if color == "white" else black_elo) or _valid_elo(user_rating)
+        win_white_before = cp_to_win_prob_white(cp_white_before, mover_rating)
+        win_white_after = cp_to_win_prob_white(cp_white_after, mover_rating)
 
         win_mover_before = win_white_before if color == "white" else (100.0 - win_white_before)
         win_mover_after = win_white_after if color == "white" else (100.0 - win_white_after)
@@ -296,8 +429,8 @@ def analyze_game_review(
         if len(multipv) >= 2:
             pv1_cp = score_to_cp_white(multipv[0].get("eval_cp"), multipv[0].get("mate"))
             pv2_cp = score_to_cp_white(multipv[1].get("eval_cp"), multipv[1].get("mate"))
-            w1 = cp_to_win_prob_white(pv1_cp) if color == "white" else 100.0 - cp_to_win_prob_white(pv1_cp)
-            w2 = cp_to_win_prob_white(pv2_cp) if color == "white" else 100.0 - cp_to_win_prob_white(pv2_cp)
+            w1 = cp_to_win_prob_white(pv1_cp, mover_rating) if color == "white" else 100.0 - cp_to_win_prob_white(pv1_cp, mover_rating)
+            w2 = cp_to_win_prob_white(pv2_cp, mover_rating) if color == "white" else 100.0 - cp_to_win_prob_white(pv2_cp, mover_rating)
             second_best_gap = max(0.0, w1 - w2)
 
         epd_after = move_item.get("epd_after") or ""
@@ -326,41 +459,78 @@ def analyze_game_review(
         prev_cls = analyzed_moves[-1]["classification"] if analyzed_moves else None
         prev_opp_err = prev_cls in ("inaccuracy", "mistake", "blunder")
 
-        # Book moves run first after checkmate: ALWAYS `book` (never miss/inaccuracy/mistake),
-        # only stripping book status on extreme blunders (> 30% win% drop).
-        is_book_move = in_book and win_loss <= 30.0
+        # Book moves run first after checkmate: require win_loss <= 2.0 so blunders are never hidden as book
+        is_book_move = in_book and win_loss <= 2.0
         if not is_book_move:
             book_latch_active = False
         effective_win_loss = 0.0 if (is_best_played or is_checkmate_after or is_book_move) else win_loss
         effective_cp_loss = 0 if (is_best_played or is_checkmate_after or is_book_move) else capped_cp_loss
+
+        is_beginner = mover_rating is not None and mover_rating < 1200
+        turns_losing_to_equal = (
+            (is_best_played or effective_win_loss <= 2.0)
+            and win_mover_before < (35.0 if is_beginner else 30.0)
+            and win_mover_after >= 40.0
+        )
+        turns_equal_to_winning = (
+            (is_best_played or effective_win_loss <= 2.0)
+            and 40.0 <= win_mover_before <= 60.0
+            and win_mover_after > (65.0 if is_beginner else 70.0)
+        )
+        is_only_move = (
+            len(multipv) >= 2
+            and (is_best_played or effective_win_loss <= 10.0)
+            and second_best_gap >= (12.0 if is_beginner else 15.0)
+        )
+        is_tricky_played = (
+            not is_best_played
+            and 2.0 < effective_win_loss <= 10.0
+            and (_is_sacrifice_move(fen_before, move_item["uci"]) or _has_direct_tactical_threat(fen_before, move_item["uci"]))
+            and not (
+                best_uci
+                and (_is_sacrifice_move(fen_before, best_uci) or _has_direct_tactical_threat(fen_before, best_uci))
+            )
+        )
 
         # Classification decision tree (book moves ALWAYS first after checkmate)
         if is_checkmate_after:
             classification = "best"
         elif is_book_move:
             classification = "book"
-        elif (is_best_played or effective_win_loss <= 1.0) and win_mover_before < 92.0 and win_mover_after >= 55.0 and _is_sacrifice_move(fen_before, move_item["uci"]):
+        elif (is_best_played or effective_win_loss <= 2.0) and win_mover_before < 90.0 and win_mover_after >= 45.0 and _is_sacrifice_move(fen_before, move_item["uci"]):
             classification = "brilliant"
-        elif (is_best_played or effective_win_loss <= 1.5) and win_mover_before <= 85.0 and second_best_gap >= 8.0:
+        elif turns_losing_to_equal or turns_equal_to_winning or is_only_move:
             classification = "great"
-        elif is_best_played or effective_win_loss <= 1.0:
+        elif is_best_played or effective_win_loss <= 0.0:
             classification = "best"
         elif (
             (is_forced_mate_before and not is_forced_mate_after)
-            or (prev_opp_err and win_mover_before >= 60.0 and effective_win_loss >= 15.0)
-            or (win_mover_before >= 68.0 and effective_win_loss >= 15.0 and win_mover_after >= 40.0)
+            or (prev_opp_err and win_mover_before >= 70.0 and effective_win_loss >= 10.0)
         ):
             classification = "missed_win"
-        elif effective_win_loss <= 2.5:
+        elif effective_win_loss <= 2.0:
             classification = "excellent"
-        elif effective_win_loss <= 5.5:
+        elif is_tricky_played:
+            classification = "tricky"
+        elif effective_win_loss <= 5.0:
             classification = "good"
-        elif effective_win_loss <= 10.5:
+        elif effective_win_loss <= 10.0:
             classification = "inaccuracy"
         elif effective_win_loss <= 20.0:
             classification = "mistake"
         else:
-            classification = "blunder"
+            classification = (
+                "blunder"
+                if _loses_material_or_allows_mate(
+                    fen_before,
+                    move_item.get("fen_after", ""),
+                    move_item["uci"],
+                    color,
+                    effective_mate_after,
+                    ev_after.get("pv_uci"),
+                )
+                else "mistake"
+            )
 
         if is_best_played and classification not in ("book", "brilliant", "great"):
             classification = "best"
@@ -492,20 +662,26 @@ def analyze_game_review(
             w_acc,
             w_acpl,
             len(accuracies["white"]),
-            black_elo,
+            None,
             w_res,
             (counts["white"]["mistake"] / len(accuracies["white"])) if accuracies["white"] else 0.0,
             (counts["white"]["blunder"] / len(accuracies["white"])) if accuracies["white"] else 0.0,
+            white_elo,
+            user_rating,
         ),
         "black_estimated_rating": estimate_game_rating(
             b_acc,
             b_acpl,
             len(accuracies["black"]),
-            white_elo,
+            None,
             b_res,
             (counts["black"]["mistake"] / len(accuracies["black"])) if accuracies["black"] else 0.0,
             (counts["black"]["blunder"] / len(accuracies["black"])) if accuracies["black"] else 0.0,
+            black_elo,
+            user_rating,
         ),
+        "white_rating_estimated": _valid_elo(white_elo) is None and _valid_elo(user_rating) is None,
+        "black_rating_estimated": _valid_elo(black_elo) is None and _valid_elo(user_rating) is None,
         "classifications": counts,
         "phase_breakdown": {
             "white": {

@@ -12,6 +12,7 @@ import {
 } from "./offlineReviewEngine";
 import {
   getDefaultOfflineUser,
+  getSavedUserRating,
   offlineStore,
   PuzzleProgressRecord,
   saveOfflineUser,
@@ -1187,6 +1188,7 @@ export async function handleOfflineApiRequest<T = any>(
           whiteElo: g.white_elo,
           blackElo: g.black_elo,
           result: g.result,
+          userRating: getSavedUserRating(),
         }
       );
       const rv: StoredOfflineReview = {

@@ -73,6 +73,13 @@ export const ClassificationBadge: React.FC<ClassificationBadgeProps> = React.mem
               strokeLinejoin="round"
             />
           );
+        case "tricky":
+          return (
+            <path
+              d="M13.2 5.4L7.8 13h4.1l-1.1 5.6 5.4-7.6h-4.1l1.1-5.6z"
+              fill={ink}
+            />
+          );
         case "book":
           return (
             <path

@@ -40,6 +40,7 @@ const ALL_CLS: MoveClassification[] = [
   "best",
   "excellent",
   "good",
+  "tricky",
   "book",
   "inaccuracy",
   "mistake",
