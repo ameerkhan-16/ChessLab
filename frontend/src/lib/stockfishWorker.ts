@@ -677,10 +677,7 @@ export class StockfishEngineClient {
     const total = positions.length;
     const quickDepth = Math.max(6, Math.min(30, opts.quickDepth ?? 12));
     const deepDepth = Math.max(quickDepth, Math.min(60, opts.depth ?? 18));
-    const isMobileUa =
-      typeof navigator !== "undefined" &&
-      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
-    const targetMovetime = opts.movetimeMs !== undefined ? opts.movetimeMs : isMobileUa ? 1500 : 3000;
+    const targetMovetime = opts.movetimeMs !== undefined ? opts.movetimeMs : 3000;
     const engineKey = opts.engineId || "stockfish-19-lite";
 
     const coi = typeof window !== "undefined" ? Boolean(window.crossOriginIsolated) : false;
@@ -780,7 +777,9 @@ export class StockfishEngineClient {
           pv_uci: l.pv_uci,
         })),
       };
-      await putCachedEval(fen, res.depth || depth, multiPv, engineKey, evalItem);
+      if (res.depth > 0 && (res.eval_cp !== null || res.mate !== null)) {
+        await putCachedEval(fen, res.depth, multiPv, engineKey, evalItem);
+      }
       return { evalItem, fromCache: false };
     };
 

@@ -311,7 +311,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                   <div className="flex justify-between mb-1">
                     <span>Review Time Cap / Pos</span>
                     <span className="font-mono text-emerald-400">
-                      {engineSettings.reviewMovetimeMs ?? 1500} ms
+                      {engineSettings.reviewMovetimeMs ?? 3000} ms
                     </span>
                   </div>
                   <input
@@ -319,7 +319,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                     min={500}
                     max={5000}
                     step={250}
-                    value={engineSettings.reviewMovetimeMs ?? 1500}
+                    value={engineSettings.reviewMovetimeMs ?? 3000}
                     onChange={(e) => setEngineSettings({ reviewMovetimeMs: Number(e.target.value) })}
                     className="w-full accent-emerald-500"
                   />

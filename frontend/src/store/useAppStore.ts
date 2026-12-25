@@ -213,10 +213,7 @@ function getInitialActiveTab(): AppTab {
 }
 
 export function defaultReviewMovetimeMs(): number {
-  if (typeof navigator === "undefined") return 3000;
-  const ua = navigator.userAgent || "";
-  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
-  return isMobile ? 1500 : 3000;
+  return 3000;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({

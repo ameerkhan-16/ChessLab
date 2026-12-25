@@ -152,7 +152,7 @@ export async function putCachedEval(
     multipv: Array<{ eval_cp: number | null; mate: number | null; pv_uci: string[] }>;
   }
 ): Promise<void> {
-  if (depth <= 0) return;
+  if (depth <= 0 || (result.eval_cp === null && result.mate === null)) return;
   const epd = fenToCacheEpd(fen);
   const lookupKey = makeEvalLookupKey(epd, multiPv, engineId);
   const key = makeEvalCacheKey(epd, depth, multiPv, engineId);
