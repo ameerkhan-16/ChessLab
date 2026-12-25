@@ -404,7 +404,9 @@ export function App() {
     }, 150);
     return () => {
       window.clearTimeout(timer);
-      sharedEngine.stopSearch();
+      if (!useAppStore.getState().reviewProgress.running) {
+        sharedEngine.stopSearch();
+      }
     };
   }, [user, activeTab, activeFen, engineSettings.autoAnalyze, reviewProgress.running, triggerPositionAnalysis]);
 
@@ -586,13 +588,13 @@ export function App() {
           }),
         }
       );
+      await fetchGames();
       if (res.review?.summary) {
         res.review.summary.review_speed_preset = presetInfo.preset;
         res.review.summary.review_stats = stats;
         res.review.summary.is_refining = false;
       }
       setActiveReview(res.review);
-      await fetchGames();
       pushToast(
         `Game Review complete in ${(stats.totalMs / 1000).toFixed(1)}s! ${res.puzzles_created} puzzle(s) generated.`,
         "success"

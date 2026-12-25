@@ -258,7 +258,7 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
             </div>
             <div className="divide-y divide-slate-800/70">
               {ORDERED_CLASSIFICATIONS.map((cls) => {
-                const meta = CLASSIFICATION_META[cls];
+                const meta = CLASSIFICATION_META[cls] || CLASSIFICATION_META.good;
                 const extraW = cls === "missed_win" ? summary.classifications.white.missed_opportunity || 0 : 0;
                 const extraB = cls === "missed_win" ? summary.classifications.black.missed_opportunity || 0 : 0;
                 const wc = (summary.classifications.white[cls] || 0) + extraW;
@@ -367,7 +367,7 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
               </div>
               <div className="space-y-1.5">
                 {summary.critical_moments.map((cm) => {
-                  const meta = CLASSIFICATION_META[cm.classification];
+                  const meta = CLASSIFICATION_META[cm.classification] || CLASSIFICATION_META.good;
                   return (
                     <button
                       key={cm.ply}
