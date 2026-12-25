@@ -43,8 +43,8 @@ export const WIN_PROB_K = 0.0025;
 const CP_CLAMP = 3000;
 
 export const RATING_K_BANDS: Array<{ maxRating: number; k: number }> = [
-  { maxRating: 800, k: 0.0014 },
-  { maxRating: 1200, k: 0.0018 },
+  { maxRating: 800, k: 0.0017 },
+  { maxRating: 1200, k: 0.0020 },
   { maxRating: 1600, k: 0.0022 },
   { maxRating: 2000, k: 0.0026 },
   { maxRating: 2400, k: 0.0031 },

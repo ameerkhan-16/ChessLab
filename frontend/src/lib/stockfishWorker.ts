@@ -796,9 +796,9 @@ export class StockfishEngineClient {
           poolClients.push(this);
         } else {
           const c = new StockfishEngineClient(false, "stockfish-19-lite");
+          extraClients.push(c);
           await c.init(false, "stockfish-19-lite", opts.profile);
           poolClients.push(c);
-          extraClients.push(c);
         }
       }
       // Send ucinewgame once per game/pass start on active workers
