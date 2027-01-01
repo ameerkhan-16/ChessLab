@@ -124,6 +124,12 @@ export function App() {
     setAnalysisFocusMode,
     inWorkspace,
     setInWorkspace,
+    reviewShowArrows,
+    reviewShowClassification,
+    reviewShowCoachBubble,
+    setReviewShowArrows,
+    setReviewShowClassification,
+    setReviewShowCoachBubble,
     selectGame,
     fetchGames,
     toasts,
@@ -640,6 +646,9 @@ export function App() {
   };
 
   const boardArrows = useMemo<Arrow[]>(() => {
+    if (reviewStep === "board" && !reviewShowArrows) {
+      return [];
+    }
     const arrows: Arrow[] = [...hintArrows];
     if (liveEval?.multipv?.length && engineSettings.autoAnalyze) {
       liveEval.multipv.slice(0, 2).forEach((line, idx) => {
@@ -654,7 +663,7 @@ export function App() {
       });
     }
     return arrows;
-  }, [hintArrows, liveEval, engineSettings.autoAnalyze]);
+  }, [hintArrows, liveEval, engineSettings.autoAnalyze, reviewStep, reviewShowArrows]);
 
   if (shareSlug) {
     return (
@@ -1048,23 +1057,31 @@ export function App() {
               )}
 
               {/* True upward-only Coach Bubble lock (Δy = 0px) + top/bottom captured material strips */}
-              <div className="pt-[152px] sm:pt-[136px] w-full max-w-full min-w-0 flex flex-col items-center">
+              <div
+                className={`${
+                  reviewStep === "board" && !reviewShowCoachBubble
+                    ? "pt-1"
+                    : "pt-[152px] sm:pt-[136px]"
+                } w-full max-w-full min-w-0 flex flex-col items-center`}
+              >
                 <div
                   className="relative w-full max-w-full min-w-0 space-y-1"
                   style={{ maxWidth: showAnalysisEvalBar ? analysisBoardWidth + 36 : analysisBoardWidth }}
                 >
-                  <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 z-10">
-                    <OfflineCoachBubble
-                      fenBefore={activeFenBefore}
-                      moveUci={activeNode.id !== "root" ? activeNode.uci : null}
-                      moveSan={activeNode.id !== "root" ? activeNode.san : null}
-                      ply={activeNode.ply}
-                      moveAnalysis={activeMoveAnalysis}
-                      openingName={activeGame?.opening_name}
-                      bestMoveUci={liveEval?.best_move_uci}
-                      voiceChannel="coach"
-                    />
-                  </div>
+                  {!(reviewStep === "board" && !reviewShowCoachBubble) && (
+                    <div className="absolute bottom-[calc(100%+8px)] left-0 right-0 z-10">
+                      <OfflineCoachBubble
+                        fenBefore={activeFenBefore}
+                        moveUci={activeNode.id !== "root" ? activeNode.uci : null}
+                        moveSan={activeNode.id !== "root" ? activeNode.san : null}
+                        ply={activeNode.ply}
+                        moveAnalysis={activeMoveAnalysis}
+                        openingName={activeGame?.opening_name}
+                        bestMoveUci={liveEval?.best_move_uci}
+                        voiceChannel="coach"
+                      />
+                    </div>
+                  )}
                   {(() => {
                     const { topSide, bottomSide } = getOrientationSides(boardOrientation);
                     const topName = topSide === "white" ? activeGame?.white_player : activeGame?.black_player;
@@ -1126,6 +1143,7 @@ export function App() {
                               arrows={boardArrows}
                               lastMoveUci={activeNode.uci}
                               moveAnalysis={activeMoveAnalysis}
+                              showClassification={reviewStep === "board" ? reviewShowClassification : true}
                               activeNode={activeNode}
                               boardWidth={analysisBoardWidth}
                             />
@@ -1295,6 +1313,7 @@ export function App() {
                   liveEval={liveEval}
                   engineAnalyzing={engineAnalyzing}
                   review={activeReview}
+                  showClassification={reviewStep === "board" ? reviewShowClassification : true}
                   customMoveAnalyses={customMoveAnalyses}
                   savedVariations={savedVariations}
                   onSelectNode={setActiveNodeId}
@@ -1478,7 +1497,39 @@ export function App() {
         showEngineDepth
         engineDepth={engineSettings.depth}
         onChangeEngineDepth={(d) => useAppStore.getState().setEngineSettings({ depth: d })}
-      />
+      >
+        {reviewStep === "board" && (
+          <div className="space-y-2">
+            <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
+              <span className="font-medium text-slate-200">Show arrows</span>
+              <input
+                type="checkbox"
+                checked={reviewShowArrows}
+                onChange={(e) => setReviewShowArrows(e.target.checked)}
+                className="accent-emerald-500"
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
+              <span className="font-medium text-slate-200">Show move classification</span>
+              <input
+                type="checkbox"
+                checked={reviewShowClassification}
+                onChange={(e) => setReviewShowClassification(e.target.checked)}
+                className="accent-emerald-500"
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
+              <span className="font-medium text-slate-200">Show coach bubble</span>
+              <input
+                type="checkbox"
+                checked={reviewShowCoachBubble}
+                onChange={(e) => setReviewShowCoachBubble(e.target.checked)}
+                className="accent-emerald-500"
+              />
+            </label>
+          </div>
+        )}
+      </WorkspaceSettingsSheet>
 
       {/* Toast Notifications — hidden behind/when modals are open so headers stay visible */}
       {!settingsOpen && !importOpen && !profileModalOpen && (

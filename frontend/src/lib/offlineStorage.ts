@@ -58,6 +58,9 @@ export const MIRRORED_PERSISTENCE_KEYS: string[] = [
   "chesslab_opening_voice_enabled",
   "chesslab_voice_volume",
   "chesslab_haptics_enabled",
+  "chesslab_review_show_arrows",
+  "chesslab_review_show_classification",
+  "chesslab_review_show_coach_bubble",
 ];
 
 function safeLsGet(key: string): string | null {
@@ -1010,3 +1013,48 @@ export const offlineStore = {
   getPuzzleProgress: (key: string) => idbGet<PuzzleProgressRecord>("puzzle_progress", key),
   putPuzzleProgress: (p: PuzzleProgressRecord) => idbPut("puzzle_progress", p, p.puzzle_key),
 };
+
+/**
+ * Wipe all local user data: localStorage, IndexedDB stores, memory fallback,
+ * and Capacitor Preferences (on Android/iOS).
+ */
+export async function clearAllLocalData(): Promise<void> {
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.clear();
+    } catch {
+      // ignore
+    }
+  }
+  for (const store of Object.keys(memFallback) as StoreName[]) {
+    memFallback[store].clear();
+  }
+  if (typeof indexedDB !== "undefined") {
+    try {
+      const db = await openDb();
+      const storeNames = Array.from(db.objectStoreNames);
+      if (storeNames.length > 0) {
+        await new Promise<void>((resolve) => {
+          const tx = db.transaction(storeNames, "readwrite");
+          for (const name of storeNames) {
+            tx.objectStore(name).clear();
+          }
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      }
+      db.close();
+      dbPromise = null;
+    } catch {
+      // ignore
+    }
+  }
+  if (isCapacitorNative()) {
+    try {
+      const { Preferences } = await import("@capacitor/preferences");
+      await Preferences.clear();
+    } catch {
+      // ignore if plugin unavailable
+    }
+  }
+}

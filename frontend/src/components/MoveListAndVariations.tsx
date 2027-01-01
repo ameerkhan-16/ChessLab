@@ -38,6 +38,7 @@ interface MoveListAndVariationsProps {
   liveEval: EngineEvalResult | null;
   engineAnalyzing: boolean;
   review: GameReview | null;
+  showClassification?: boolean;
   customMoveAnalyses?: Record<string, MoveAnalysis>;
   savedVariations: SavedVariation[];
   onSelectNode: (nodeId: string) => void;
@@ -59,6 +60,7 @@ export const MoveListAndVariations: React.FC<MoveListAndVariationsProps> = React
   liveEval,
   engineAnalyzing,
   review,
+  showClassification = true,
   customMoveAnalyses,
   savedVariations,
   onSelectNode,
@@ -161,7 +163,7 @@ export const MoveListAndVariations: React.FC<MoveListAndVariationsProps> = React
           )}
           {hasChildrenBranch && <GitBranch className="w-3 h-3 text-amber-400 shrink-0" />}
         </span>
-        {meta && rev && (
+        {showClassification && meta && rev && (
           <ClassificationBadge classification={rev.classification} size="sm" title={meta.label} />
         )}
       </button>

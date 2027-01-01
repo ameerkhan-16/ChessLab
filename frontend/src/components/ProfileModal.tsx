@@ -69,6 +69,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ open, onClose }) => 
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close profile"
             className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />

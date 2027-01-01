@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { ApiError, apiRequest, ensureArray, setAuthToken } from "../lib/api";
+import { apiRequest, ensureArray, setAuthToken } from "../lib/api";
 import {
   flushMirroredPersistenceToIdb,
   getDefaultOfflineUser,
@@ -106,6 +106,10 @@ interface AppState {
   voiceVolume: number;
   hapticsEnabled: boolean;
 
+  reviewShowArrows: boolean;
+  reviewShowClassification: boolean;
+  reviewShowCoachBubble: boolean;
+
   settingsOpen: boolean;
   settingsFocusSection: string | null;
   profileModalOpen: boolean;
@@ -134,6 +138,9 @@ interface AppState {
   setOpeningVoiceEnabledPref: (enabled: boolean) => void;
   setVoiceVolumePref: (vol: number) => void;
   setHapticsEnabledPref: (enabled: boolean) => void;
+  setReviewShowArrows: (enabled: boolean) => void;
+  setReviewShowClassification: (enabled: boolean) => void;
+  setReviewShowCoachBubble: (enabled: boolean) => void;
   setLiveEval: (ev: EngineEvalResult | null) => void;
   setEngineAnalyzing: (v: boolean) => void;
   setReviewProgress: (p: { running: boolean; done: number; total: number; startedAtMs?: number; etaMs?: number | null }) => void;
@@ -259,6 +266,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   voiceVolume: getVoiceVolume(),
   hapticsEnabled: isHapticsEnabled(),
 
+  reviewShowArrows: localStorage.getItem("chesslab_review_show_arrows") !== "0",
+  reviewShowClassification: localStorage.getItem("chesslab_review_show_classification") !== "0",
+  reviewShowCoachBubble: localStorage.getItem("chesslab_review_show_coach_bubble") !== "0",
+
   settingsOpen: false,
   settingsFocusSection: null,
   profileModalOpen: false,
@@ -312,7 +323,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     writePersistedValue("chesslab_app_theme", nextAppThemeId);
     applyDomTheme(theme, nextAppThemeId);
     set({ theme, appThemeId: nextAppThemeId });
-    if (get().user) {
+    if (get().user && !isOfflineStandaloneMode()) {
       apiRequest("/api/auth/preferences", {
         method: "PATCH",
         body: JSON.stringify({ preferences: { theme, app_theme: nextAppThemeId } }),
@@ -325,7 +336,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     writePersistedValue("chesslab_theme", info.mode);
     applyDomTheme(info.mode, appThemeId);
     set({ appThemeId, theme: info.mode });
-    if (get().user) {
+    if (get().user && !isOfflineStandaloneMode()) {
       apiRequest("/api/auth/preferences", {
         method: "PATCH",
         body: JSON.stringify({ preferences: { theme: info.mode, app_theme: appThemeId } }),
@@ -335,7 +346,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setBoardThemeId: (boardThemeId) => {
     writePersistedValue("chesslab_board_theme", boardThemeId);
     set({ boardThemeId });
-    if (get().user) {
+    if (get().user && !isOfflineStandaloneMode()) {
       apiRequest("/api/auth/preferences", {
         method: "PATCH",
         body: JSON.stringify({ preferences: { board_theme: boardThemeId } }),
@@ -345,7 +356,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setPieceThemeId: (pieceThemeId) => {
     writePersistedValue("chesslab_piece_theme", pieceThemeId);
     set({ pieceThemeId });
-    if (get().user) {
+    if (get().user && !isOfflineStandaloneMode()) {
       apiRequest("/api/auth/preferences", {
         method: "PATCH",
         body: JSON.stringify({ preferences: { piece_theme: pieceThemeId } }),
@@ -391,6 +402,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     setHapticsEnabled(enabled);
     set({ hapticsEnabled: enabled });
   },
+  setReviewShowArrows: (enabled) => {
+    writePersistedValue("chesslab_review_show_arrows", enabled ? "1" : "0");
+    set({ reviewShowArrows: enabled });
+  },
+  setReviewShowClassification: (enabled) => {
+    writePersistedValue("chesslab_review_show_classification", enabled ? "1" : "0");
+    set({ reviewShowClassification: enabled });
+  },
+  setReviewShowCoachBubble: (enabled) => {
+    writePersistedValue("chesslab_review_show_coach_bubble", enabled ? "1" : "0");
+    set({ reviewShowCoachBubble: enabled });
+  },
   setLiveEval: (liveEval) => set({ liveEval }),
   setEngineAnalyzing: (engineAnalyzing) => set({ engineAnalyzing }),
   setReviewProgress: (reviewProgress) => set({ reviewProgress }),
@@ -419,6 +442,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       openingVoiceEnabled: isOpeningVoiceEnabled(),
       voiceVolume: getVoiceVolume(),
       hapticsEnabled: isHapticsEnabled(),
+      reviewShowArrows: localStorage.getItem("chesslab_review_show_arrows") !== "0",
+      reviewShowClassification: localStorage.getItem("chesslab_review_show_classification") !== "0",
+      reviewShowCoachBubble: localStorage.getItem("chesslab_review_show_coach_bubble") !== "0",
       engineSettings: {
         ...get().engineSettings,
         engineId: (localStorage.getItem("chesslab_engine_id") as any) || get().engineSettings.engineId,
@@ -427,7 +453,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       },
     });
 
-    if (isOfflineStandaloneMode()) {
+    if (isOfflineStandaloneMode() || localStorage.getItem("chesslab_token") === "offline-local-token") {
+      setOfflineStandaloneMode(true);
       setAuthToken("offline-local-token");
       try {
         const user = await apiRequest<User>("/api/auth/me");
@@ -449,41 +476,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         return;
       }
     }
-    const token = localStorage.getItem("chesslab_token");
-    if (!token) {
-      set({ authChecked: true });
-      return;
-    }
-    setAuthToken(token);
-    try {
-      const user = await apiRequest<User>("/api/auth/me");
-      if (!user || typeof user !== "object" || typeof user.id !== "string") {
-        throw new Error("Invalid server response");
-      }
-      const localAppTheme = localStorage.getItem("chesslab_app_theme") as AppThemeId | null;
-      const localTheme = localStorage.getItem("chesslab_theme") as "dark" | "light" | null;
-      const prefAppTheme =
-        localAppTheme || (user.preferences?.app_theme as AppThemeId) || "daylight";
-      const prefTheme = localTheme || user.preferences?.theme || getAppTheme(prefAppTheme).mode;
-      applyDomTheme(prefTheme, prefAppTheme);
-      set({
-        user,
-        authChecked: true,
-        theme: prefTheme,
-        appThemeId: prefAppTheme,
-        boardThemeId: localStorage.getItem("chesslab_board_theme") || user.preferences?.board_theme || get().boardThemeId,
-        pieceThemeId: localStorage.getItem("chesslab_piece_theme") || user.preferences?.piece_theme || get().pieceThemeId,
-      });
-      await Promise.all([get().fetchCollections(), get().fetchGames()]);
-    } catch (err) {
-      // Only clear credentials on explicit auth rejection; keep local session safe on network errors.
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        setAuthToken(null);
-        set({ user: null, authChecked: true });
-      } else {
-        set({ authChecked: true });
-      }
-    }
+    // Local-only auth: never send credentials or session checks to a remote server.
+    set({ authChecked: true });
   },
 
   enterOfflineMode: async (profile) => {
@@ -513,74 +507,34 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   login: async (emailOrUsername, password) => {
-    setOfflineStandaloneMode(false);
-    const res = await apiRequest<{
-      access_token: string;
-      user: User;
-      verification_required?: boolean;
-    }>("/api/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ email_or_username: emailOrUsername, password }),
+    await get().enterOfflineMode({
+      username: emailOrUsername.trim() || "Player",
+      pin: password || undefined,
+      skipPinUpdate: !password,
     });
-    setAuthToken(res.access_token);
-    set({ user: res.user, authChecked: true, pendingVerification: null });
-    await Promise.all([get().fetchCollections(), get().fetchGames()]);
-    get().pushToast(`Welcome back, ${res.user.username}!`, "success");
   },
 
   register: async (payload) => {
-    const res = await apiRequest<{
-      access_token: string;
-      user: User;
-      verification_required?: boolean;
-      delivery_mode?: string | null;
-      dev_verification_code?: string | null;
-    }>("/api/auth/register", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    setAuthToken(res.access_token);
     const contact = payload.email || payload.phone || payload.username;
-    if (res.verification_required) {
-      set({
-        pendingVerification: {
-          contact,
-          devCode: res.dev_verification_code,
-          deliveryMode: res.delivery_mode,
-        },
-        authChecked: true,
-      });
-      return {
-        verificationRequired: true,
-        devVerificationCode: res.dev_verification_code,
-        deliveryMode: res.delivery_mode,
-        contact,
-      };
-    }
-    set({ user: res.user, authChecked: true });
-    await Promise.all([get().fetchCollections(), get().fetchGames()]);
-    get().pushToast(`Account created for ${res.user.username}!`, "success");
+    await get().enterOfflineMode({
+      username: payload.username.trim() || "Player",
+      pin: payload.password || undefined,
+      skipPinUpdate: !payload.password,
+    });
     return { verificationRequired: false, contact };
   },
 
-  verifyAccount: async (contactOrUsername, code) => {
-    const res = await apiRequest<{ verified: boolean; access_token: string; user: User }>(
-      "/api/auth/verify",
-      {
-        method: "POST",
-        body: JSON.stringify({ contact_or_username: contactOrUsername, code }),
-      }
-    );
-    setAuthToken(res.access_token);
-    set({ user: res.user, authChecked: true, pendingVerification: null });
-    await Promise.all([get().fetchCollections(), get().fetchGames()]);
-    get().pushToast(`Account verified! Welcome, ${res.user.username}!`, "success");
+  verifyAccount: async (contactOrUsername) => {
+    await get().enterOfflineMode({
+      username: contactOrUsername.trim() || "Player",
+      skipPinUpdate: true,
+    });
   },
 
   clearPendingVerification: () => set({ pendingVerification: null }),
 
   logout: () => {
-    setOfflineStandaloneMode(false);
+    setOfflineStandaloneMode(true);
     setAuthToken(null);
     set({
       user: null,

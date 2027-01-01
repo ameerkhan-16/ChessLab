@@ -31,6 +31,7 @@ interface AnalysisBoardProps {
   highlightSquares?: string[];
   lastMoveUci?: string | null;
   moveAnalysis?: MoveAnalysis | null;
+  showClassification?: boolean;
   interactive?: boolean;
   showPlayback?: boolean;
   activeNode?: VariationNode | null;
@@ -65,6 +66,7 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
   highlightSquares = [],
   lastMoveUci,
   moveAnalysis,
+  showClassification = true,
   interactive = true,
   showPlayback = true,
   boardWidth = 520,
@@ -273,7 +275,7 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
           }}
         />
 
-        {clsMeta && moveAnalysis && badgePos && (
+        {showClassification && clsMeta && moveAnalysis && badgePos && (
           <div
             className="absolute z-10 pointer-events-none flex items-center justify-center"
             style={{
@@ -339,6 +341,7 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
                 setAutoPlaying(false);
                 onNavigate("first");
               }}
+              aria-label="First move"
               title="First move (Home)"
               className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
             >
@@ -350,6 +353,7 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
                 setAutoPlaying(false);
                 onNavigate("prev");
               }}
+              aria-label="Previous move"
               title="Previous move (←)"
               className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
             >
@@ -358,6 +362,7 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
             <button
               type="button"
               onClick={() => setAutoPlaying((v) => !v)}
+              aria-label={autoPlaying ? "Pause auto-play" : "Auto-play moves"}
               title="Auto-play moves"
               className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
             >
@@ -369,6 +374,7 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
                 setAutoPlaying(false);
                 onNavigate("next");
               }}
+              aria-label="Next move"
               title="Next move (→)"
               className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
             >
@@ -380,6 +386,7 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
                 setAutoPlaying(false);
                 onNavigate("last");
               }}
+              aria-label="Last move"
               title="Last move (End)"
               className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
             >
@@ -402,6 +409,7 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
             <button
               type="button"
               onClick={onFlip}
+              aria-label="Flip board"
               title="Flip Board (F)"
               className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
             >
@@ -414,6 +422,7 @@ export const AnalysisBoard: React.FC<AnalysisBoardProps> = React.memo(({
                 if (onReset) onReset();
                 else onNavigate("first");
               }}
+              aria-label={onReset ? "Reset board and clear moves" : "Reset to start"}
               title={onReset ? "Reset board & clear moves" : "Reset to start"}
               className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
             >

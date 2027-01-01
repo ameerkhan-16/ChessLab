@@ -195,14 +195,18 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                       )}
                     </div>
                     <div>
-                      <div className="text-[10px] uppercase tracking-wider text-slate-400">Accuracy</div>
+                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                        Estimated Accuracy
+                      </div>
                       <div className="text-2xl font-mono font-semibold text-white tabular-nums">
                         {summary.white_accuracy.toFixed(1)}%
                       </div>
                     </div>
                     <div className="flex items-center justify-between pt-1 border-t border-slate-800/70 text-[11px] gap-2">
                       <span className="text-slate-400">
-                        {summary.white_rating_estimated ? "Game Rating (Estimated)" : "Game Performance"}
+                        {summary.white_rating_estimated
+                          ? "Estimated Game Rating"
+                          : "Estimated Performance"}
                       </span>
                       <span className="font-mono font-semibold text-emerald-400 tabular-nums whitespace-nowrap">
                         {formatGamePerformanceRange(whiteEst, totalMovesHalf)}
@@ -227,14 +231,18 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                       )}
                     </div>
                     <div>
-                      <div className="text-[10px] uppercase tracking-wider text-slate-400">Accuracy</div>
+                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                        Estimated Accuracy
+                      </div>
                       <div className="text-2xl font-mono font-semibold text-white tabular-nums">
                         {summary.black_accuracy.toFixed(1)}%
                       </div>
                     </div>
                     <div className="flex items-center justify-between pt-1 border-t border-slate-800/70 text-[11px] gap-2">
                       <span className="text-slate-400">
-                        {summary.black_rating_estimated ? "Game Rating (Estimated)" : "Game Performance"}
+                        {summary.black_rating_estimated
+                          ? "Estimated Game Rating"
+                          : "Estimated Performance"}
                       </span>
                       <span className="font-mono font-semibold text-emerald-400 tabular-nums whitespace-nowrap">
                         {formatGamePerformanceRange(blackEst, totalMovesHalf)}

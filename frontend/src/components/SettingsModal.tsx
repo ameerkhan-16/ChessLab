@@ -12,6 +12,7 @@ import {
   KeyRound,
   Trash2,
   CheckCircle2,
+  Eye,
 } from "lucide-react";
 import { pingServerHealth } from "../lib/api";
 import { ENGINE_CATALOG } from "../lib/stockfishWorker";
@@ -22,6 +23,7 @@ import {
 } from "../lib/geminiClient";
 import { playChessSound, speakText } from "../lib/soundAndVoice";
 import {
+  clearAllLocalData,
   getSavedUserRating,
   getServerUrl,
   isOfflineStandaloneMode,
@@ -64,9 +66,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
     setVoiceVolumePref,
     hapticsEnabled,
     setHapticsEnabledPref,
+    reviewShowArrows,
+    setReviewShowArrows,
+    reviewShowClassification,
+    setReviewShowClassification,
+    reviewShowCoachBubble,
+    setReviewShowCoachBubble,
     settingsFocusSection,
     pushToast,
     bootstrapAuth,
+    logout,
   } = useAppStore();
   const [offlineEnabled, setOfflineEnabled] = useState(() => isOfflineStandaloneMode());
   const [serverUrlInput, setServerUrlInput] = useState(() => getServerUrl());
@@ -79,6 +88,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
   });
   const [geminiTestStatus, setGeminiTestStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [geminiTesting, setGeminiTesting] = useState(false);
+  const [confirmClearData, setConfirmClearData] = useState(false);
+  const [clearingData, setClearingData] = useState(false);
   const apiKeySectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -87,6 +98,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
       const r = getSavedUserRating();
       setUserRatingInput(r ? String(r) : "");
       setGeminiTestStatus(null);
+      setConfirmClearData(false);
       if (settingsFocusSection === "api_key") {
         window.setTimeout(() => {
           apiKeySectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -108,6 +120,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close settings"
             className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -405,6 +418,60 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                 className="accent-emerald-500"
               />
             </label>
+          </div>
+
+          {/* Game Review Display Toggles */}
+          <div className="space-y-2.5 pt-4 border-t border-slate-800">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Eye className="w-4 h-4 text-emerald-400" />
+              Game Review Display (Move-by-Move)
+            </h3>
+            <div className="space-y-2">
+              <label className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div className="text-slate-200 font-medium">Show arrows</div>
+                  <div className="text-[11px] text-slate-400">
+                    Show best-move and engine arrows on the board during move-by-move review.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={reviewShowArrows}
+                  onChange={(e) => setReviewShowArrows(e.target.checked)}
+                  className="accent-emerald-500"
+                />
+              </label>
+
+              <label className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div className="text-slate-200 font-medium">Show move classification</div>
+                  <div className="text-[11px] text-slate-400">
+                    Show the move badge/classification pill on the board and move list during move-by-move review.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={reviewShowClassification}
+                  onChange={(e) => setReviewShowClassification(e.target.checked)}
+                  className="accent-emerald-500"
+                />
+              </label>
+
+              <label className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div className="text-slate-200 font-medium">Show coach bubble</div>
+                  <div className="text-[11px] text-slate-400">
+                    Show the coach chat bubble above the board during move-by-move review.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={reviewShowCoachBubble}
+                  onChange={(e) => setReviewShowCoachBubble(e.target.checked)}
+                  className="accent-emerald-500"
+                />
+              </label>
+            </div>
           </div>
 
           {/* Keyboard Shortcuts */}
@@ -826,31 +893,112 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
             </div>
           </div>
 
-          {/* Licensing */}
-          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-400 flex items-start gap-2">
+          {/* Clear All Local Data */}
+          <div className="space-y-2.5 pt-4 border-t border-slate-800">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Trash2 className="w-4 h-4 text-rose-400" />
+              Local Data &amp; Reset
+            </h3>
+            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-slate-200 font-medium">Clear All Local Data</div>
+                  <div className="text-[11px] text-slate-400">
+                    Wipes saved games, reviews, cache, settings, and device preferences.
+                  </div>
+                </div>
+                {!confirmClearData && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearData(true)}
+                    className="h-8 px-3 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium cursor-pointer"
+                  >
+                    Clear All Local Data
+                  </button>
+                )}
+              </div>
+              {confirmClearData && (
+                <div
+                  role="alertdialog"
+                  aria-label="Confirm clear all local data"
+                  className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 space-y-2"
+                >
+                  <div className="text-[11px] text-rose-200">
+                    This permanently deletes all local games, reviews, puzzles, settings, and
+                    profile data from this device. This cannot be undone.
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={clearingData}
+                      onClick={() => setConfirmClearData(false)}
+                      className="h-7 px-2.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={clearingData}
+                      onClick={async () => {
+                        setClearingData(true);
+                        await clearAllLocalData();
+                        setClearingData(false);
+                        setConfirmClearData(false);
+                        onClose();
+                        logout();
+                        pushToast("All local data cleared", "info");
+                      }}
+                      className="h-7 px-3 rounded bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white cursor-pointer"
+                    >
+                      {clearingData ? "Clearing…" : "Confirm Wipe"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Privacy, Terms & Licenses */}
+          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-400 flex items-start gap-2 leading-relaxed">
             <Shield className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            <div>
-              <div className="font-semibold text-slate-200 mb-0.5">ChessLab v4.9.2</div>
-              <strong className="text-slate-200">GPLv3 Engine Notices:</strong> ChessLab embeds
-              Stockfish 19 WASM ({" "}
-              <a
-                href="/stockfish/Copying.txt"
-                target="_blank"
-                rel="noreferrer"
-                className="text-emerald-400 underline"
-              >
-                License
-              </a>
-              ) and Fairy-Stockfish NNUE WASM ({" "}
-              <a
-                href="/engines/fairy-stockfish/Copying.txt"
-                target="_blank"
-                rel="noreferrer"
-                className="text-emerald-400 underline"
-              >
-                License
-              </a>
-              ) under GPLv3.
+            <div className="space-y-1.5">
+              <div className="font-semibold text-slate-200">
+                Privacy, Terms &amp; Licenses • ChessLab v4.9.2
+              </div>
+              <p>
+                <strong className="text-slate-300">Privacy:</strong> ChessLab is 100% local-first.
+                Your games, reviews, puzzles, and profile stay on your device (localStorage /
+                IndexedDB / Android app storage) with zero server tracking. If you optionally enter a
+                Gemini API key, coaching prompts are sent directly from your device to Google&apos;s
+                Gemini API.
+              </p>
+              <p>
+                <strong className="text-slate-300">Terms:</strong> Provided &ldquo;as-is&rdquo;
+                without warranty. Ratings and accuracy figures are estimates. ChessLab is an
+                independent app and is not affiliated with or endorsed by Chess.com or Lichess.
+              </p>
+              <p>
+                <strong className="text-slate-300">Open-Source Credits:</strong> Stockfish 19 WASM ({" "}
+                <a
+                  href="/stockfish/Copying.txt"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-emerald-400 underline"
+                >
+                  GPLv3
+                </a>
+                ), Fairy-Stockfish NNUE WASM ({" "}
+                <a
+                  href="/engines/fairy-stockfish/Copying.txt"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-emerald-400 underline"
+                >
+                  GPLv3
+                </a>
+                ), chess.js (BSD-2-Clause), react-chessboard &amp; board pieces, and Inter /
+                JetBrains Mono fonts.
+              </p>
             </div>
           </div>
         </div>
