@@ -13,6 +13,8 @@ import {
   Trash2,
   CheckCircle2,
   Eye,
+  Download,
+  Upload,
 } from "lucide-react";
 import { pingServerHealth } from "../lib/api";
 import { ENGINE_CATALOG } from "../lib/stockfishWorker";
@@ -24,9 +26,11 @@ import {
 import { playChessSound, speakText } from "../lib/soundAndVoice";
 import {
   clearAllLocalData,
+  exportLocalBackup,
   getSavedUserRating,
   getServerUrl,
   isOfflineStandaloneMode,
+  restoreLocalBackup,
   setOfflineStandaloneMode,
   setSavedUserRating,
   setServerUrl,
@@ -90,6 +94,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
   const [geminiTesting, setGeminiTesting] = useState(false);
   const [confirmClearData, setConfirmClearData] = useState(false);
   const [clearingData, setClearingData] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const apiKeySectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -99,6 +106,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
       setUserRatingInput(r ? String(r) : "");
       setGeminiTestStatus(null);
       setConfirmClearData(false);
+      setRestoreError(null);
       if (settingsFocusSection === "api_key") {
         window.setTimeout(() => {
           apiKeySectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -893,30 +901,109 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
             </div>
           </div>
 
-          {/* Clear All Local Data */}
+          {/* Local Data, Backup & Reset */}
           <div className="space-y-2.5 pt-4 border-t border-slate-800">
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
               <Trash2 className="w-4 h-4 text-rose-400" />
-              Local Data &amp; Reset
+              Local Data, Backup &amp; Reset
             </h3>
             <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="text-slate-200 font-medium">Clear All Local Data</div>
+                  <div className="text-slate-200 font-medium">Backup, Restore &amp; Reset</div>
                   <div className="text-[11px] text-slate-400">
-                    Wipes saved games, reviews, cache, settings, and device preferences.
+                    Export or restore local games, puzzle progress, and settings (API keys excluded), or wipe all device data.
                   </div>
                 </div>
-                {!confirmClearData && (
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setConfirmClearData(true)}
-                    className="h-8 px-3 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium cursor-pointer"
+                    disabled={backupBusy}
+                    onClick={async () => {
+                      setBackupBusy(true);
+                      setRestoreError(null);
+                      try {
+                        const payload = await exportLocalBackup();
+                        const blob = new Blob([JSON.stringify(payload, null, 2)], {
+                          type: "application/json",
+                        });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `chesslab-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                        pushToast(
+                          `Exported backup (${payload.data.games.length} games)`,
+                          "success"
+                        );
+                      } catch (err: any) {
+                        pushToast(err?.message || "Failed to export backup", "error");
+                      } finally {
+                        setBackupBusy(false);
+                      }
+                    }}
+                    className="h-8 px-3 rounded-md bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/35 text-emerald-300 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
-                    Clear All Local Data
+                    <Download className="w-3.5 h-3.5" />
+                    Export Backup (JSON)
                   </button>
-                )}
+                  <input
+                    ref={restoreInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    aria-label="Restore Backup JSON file"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      setBackupBusy(true);
+                      setRestoreError(null);
+                      try {
+                        const text = await file.text();
+                        const counts = await restoreLocalBackup(text);
+                        await bootstrapAuth();
+                        pushToast(
+                          `Restored ${counts.games} games and ${counts.reviews} reviews`,
+                          "success"
+                        );
+                      } catch (err: any) {
+                        const msg = err?.message || "Invalid backup file.";
+                        setRestoreError(msg);
+                        pushToast(msg, "error");
+                      } finally {
+                        setBackupBusy(false);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={backupBusy}
+                    onClick={() => restoreInputRef.current?.click()}
+                    className="h-8 px-3 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    Restore Backup (JSON)
+                  </button>
+                  {!confirmClearData && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearData(true)}
+                      className="h-8 px-3 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium cursor-pointer"
+                    >
+                      Clear All Local Data
+                    </button>
+                  )}
+                </div>
               </div>
+              {restoreError && (
+                <div role="alert" className="text-[11px] text-rose-400">
+                  {restoreError}
+                </div>
+              )}
               {confirmClearData && (
                 <div
                   role="alertdialog"

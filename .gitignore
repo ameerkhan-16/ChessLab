@@ -10,6 +10,9 @@ backend/*.db-wal
 backend/*.db-shm
 backend/.env
 .env
+.env.local
+.env.*.local
+frontend/.env*
 
 # Node / Frontend build & test output
 frontend/node_modules/

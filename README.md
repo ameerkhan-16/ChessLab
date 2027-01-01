@@ -77,3 +77,8 @@ npm test
 - **Gemini AI Coach**: Requires a valid `GEMINI_API_KEY` in `backend/.env`. When unset, the UI displays clear setup instructions and `/api/coach/status` reports `gemini_configured: false`.
 - **Multithreaded Stockfish WASM**: Browsers require `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` (`SharedArrayBuffer`). Standard local Vite dev uses single-threaded `stockfish-19-lite-single.js` by default; the Docker Nginx config enables COOP/COEP headers automatically.
 - **External Imports**: Chess.com and Lichess importers rely on public user game archives; private games or rate-limited requests return descriptive status errors.
+
+## Disclaimer & Privacy
+- **Independent Open-Source Project**: ChessLab is a personal and educational open-source project provided "as-is" without warranty. It is **not affiliated with, endorsed by, or sponsored by Chess.com or Lichess**.
+- **Engine License**: ChessLab bundles Stockfish / Fairy-Stockfish WASM under the **GNU General Public License v3 (GPLv3)** (see `THIRD_PARTY_LICENSES.md`).
+- **Local-Only Privacy**: All games, reviews, puzzle progress, and settings are stored locally on your device (`localStorage`, `IndexedDB`, or Android app storage). No user data is collected or stored on any developer server. If you optionally enter a Gemini API key in Settings, coaching prompts are sent directly from your browser/device to Google's Gemini API.

@@ -1058,3 +1058,144 @@ export async function clearAllLocalData(): Promise<void> {
     }
   }
 }
+
+export interface ChessLabBackupPayload {
+  format: "chesslab-backup";
+  version: 1;
+  exportedAt: string;
+  settings: Record<string, string>;
+  data: {
+    games: StoredOfflineGame[];
+    collections: Collection[];
+    reviews: StoredOfflineReview[];
+    variations: SavedVariation[];
+    user_puzzles: TrainingPuzzle[];
+    puzzle_progress: PuzzleProgressRecord[];
+  };
+}
+
+/**
+ * Export all local games, puzzle progress/stars, daily history, and app settings
+ * as a single JSON payload. Never includes any Gemini API key.
+ */
+export async function exportLocalBackup(): Promise<ChessLabBackupPayload> {
+  const settings: Record<string, string> = {};
+  const excludedKeys = new Set<string>([STORAGE_KEYS.GEMINI_API_KEY]);
+
+  if (typeof window !== "undefined") {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || excludedKeys.has(key)) continue;
+        if (key.startsWith("chesslab_") || MIRRORED_PERSISTENCE_KEYS.includes(key)) {
+          const val = localStorage.getItem(key);
+          if (val !== null) settings[key] = val;
+        }
+      }
+    } catch {
+      // ignore storage read errors
+    }
+  }
+
+  const [games, collections, reviews, variations, user_puzzles, puzzle_progress] = await Promise.all([
+    offlineStore.getAllGames(),
+    offlineStore.getAllCollections(),
+    offlineStore.getAllReviews(),
+    offlineStore.getAllVariations(),
+    offlineStore.getAllUserPuzzles(),
+    offlineStore.getAllPuzzleProgress(),
+  ]);
+
+  return {
+    format: "chesslab-backup",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    settings,
+    data: {
+      games,
+      collections,
+      reviews,
+      variations,
+      user_puzzles,
+      puzzle_progress,
+    },
+  };
+}
+
+/**
+ * Validate and restore a JSON backup produced by exportLocalBackup().
+ */
+export async function restoreLocalBackup(
+  rawJson: string
+): Promise<{ games: number; reviews: number; puzzles: number }> {
+  let parsed: any;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error("Invalid JSON file. Please select a valid ChessLab backup.");
+  }
+
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    parsed.format !== "chesslab-backup" ||
+    typeof parsed.version !== "number" ||
+    !parsed.data ||
+    typeof parsed.data !== "object" ||
+    !parsed.settings ||
+    typeof parsed.settings !== "object" ||
+    Array.isArray(parsed.settings)
+  ) {
+    throw new Error("Unrecognized or corrupt ChessLab backup file.");
+  }
+
+  const arrayFields = [
+    "games",
+    "collections",
+    "reviews",
+    "variations",
+    "user_puzzles",
+    "puzzle_progress",
+  ] as const;
+  for (const field of arrayFields) {
+    if (parsed.data[field] !== undefined && !Array.isArray(parsed.data[field])) {
+      throw new Error(`Corrupt backup: "${field}" must be a list.`);
+    }
+  }
+
+  const games: StoredOfflineGame[] = parsed.data.games || [];
+  const collections: Collection[] = parsed.data.collections || [];
+  const reviews: StoredOfflineReview[] = parsed.data.reviews || [];
+  const variations: SavedVariation[] = parsed.data.variations || [];
+  const userPuzzles: TrainingPuzzle[] = parsed.data.user_puzzles || [];
+  const puzzleProgress: PuzzleProgressRecord[] = parsed.data.puzzle_progress || [];
+
+  // Preserve any existing Gemini API key on device while replacing other local data
+  const existingGeminiKey = safeLsGet(STORAGE_KEYS.GEMINI_API_KEY);
+  await clearAllLocalData();
+  if (existingGeminiKey) {
+    safeLsSet(STORAGE_KEYS.GEMINI_API_KEY, existingGeminiKey);
+  }
+
+  for (const [key, val] of Object.entries(parsed.settings)) {
+    if (key === STORAGE_KEYS.GEMINI_API_KEY) continue;
+    if (typeof val === "string") {
+      writePersistedValue(key, val);
+    }
+  }
+
+  await Promise.all([
+    offlineStore.putGamesBatch(games),
+    idbPutBatch("collections", collections, (c) => c.id),
+    idbPutBatch("reviews", reviews, (r) => r.game_id),
+    idbPutBatch("variations", variations, (v) => v.id),
+    idbPutBatch("user_puzzles", userPuzzles, (p) => p.id),
+    idbPutBatch("puzzle_progress", puzzleProgress, (p) => p.puzzle_key),
+  ]);
+
+  return {
+    games: games.length,
+    reviews: reviews.length,
+    puzzles: puzzleProgress.length + userPuzzles.length,
+  };
+}
