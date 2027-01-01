@@ -8,6 +8,7 @@ const coiHeaders = {
 };
 
 export default defineConfig({
+  base: "/",
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
