@@ -1,4 +1,5 @@
 # ChessLab
+https://chess-lab-snowy.vercel.app/#/analysis
 
 A full-stack personal chess analysis, playing, game review, opening exploration, analytics, and AI coaching platform.
 
